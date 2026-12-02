@@ -57,7 +57,14 @@ export function agentApiPath(
 ): { path: string; body?: unknown } {
   const match = /^(agents\/)([^/?]+)(.*)$/.exec(path);
   if (!match) return { path, body };
-  const parts = agentIdParts(match[2]);
+  // Callers may URL-encode the client ID (`remote%3Asrv_…%3A…`); read it decoded.
+  let segment = match[2];
+  try {
+    segment = decodeURIComponent(segment);
+  } catch {
+    /* Not percent-encoded: read as written. */
+  }
+  const parts = agentIdParts(segment);
   if (!parts.host) return { path, body };
   const url = new URL(
     `${match[1]}${encodeURIComponent(parts.id)}${match[3]}`,
