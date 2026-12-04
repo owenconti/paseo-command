@@ -63,24 +63,5 @@ export const browserFollowsSetting = browserFollows.get;
 export const setBrowserFollows = browserFollows.set;
 export const useBrowserFollows = browserFollows.use;
 
-/** Whether the browser shows above the dialogue box (B; kept as you step from robot to robot and across launches). */
-const browserOpen = setting("world:browserOpen", false);
-export const browserOpenSetting = browserOpen.get;
-export const setBrowserOpen = browserOpen.set;
-export const useBrowserOpen = browserOpen.use;
-
-// `world:filesOpen` (the removed Editor tab's shown setting) stays in localStorage, ignored.
-
-/** Whether the Files tab (the workspace's changes and files, in the app's own editor: src/code/FilesPane.tsx) shows
- * beside the open agent's conversation (⇧⌘F, its tab; kept as the others are). One of the four tools shows at a time. */
-const codeOpen = setting("world:codeOpen", false);
-export const codeOpenSetting = codeOpen.get;
-export const setCodeOpen = codeOpen.set;
-export const useCodeOpen = codeOpen.use;
-
-/** Whether the open agent's workspace terminal shows beside its conversation (⇧⌘T, its tab; kept as the others are).
- * The editor, the terminal and the browser share the place: one shows. */
-const terminalOpen = setting("world:terminalOpen", false);
-export const terminalOpenSetting = terminalOpen.get;
-export const setTerminalOpen = terminalOpen.set;
-export const useTerminalOpen = terminalOpen.use;
+// `world:browserOpen`, `world:codeOpen`, `world:terminalOpen` (one tool shown for every agent) and the removed Editor
+// tab's `world:filesOpen` stay in localStorage, ignored: which tool shows is each agent's own (`crew/agentTools.ts`).

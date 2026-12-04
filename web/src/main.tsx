@@ -9,18 +9,11 @@ import { hostRank, resetHostOrder, stepHost, useHostOrder } from "./crew/hostOrd
 import {
   browserFollowsSetting,
   setBrowserFollows,
-  setBrowserOpen,
   setBrowserTools,
   useBrowserFollows,
-  useBrowserOpen,
   useBrowserTools,
-  codeOpenSetting,
-  setCodeOpen,
-  useCodeOpen,
-  setTerminalOpen,
-  terminalOpenSetting,
-  useTerminalOpen,
 } from "./browser/settings";
+import { agentTool, lastAgentTool, setAgentTool, useAgentTool, type Tool } from "./crew/agentTools";
 import { browserDo, browserKey, browserStateKnown, onBrowserEvent, postBrowserHost, tabLabel, useBoardBrowsers } from "./browser/browserBridge";
 import { takeWorktreeOpen, useWorkspaceUrl } from "./browser/workspaceUrl";
 import { focusEditor } from "./files/editorBridge";
@@ -614,13 +607,6 @@ function App() {
   const settingsShown = useSettingsShown(appMode);
   // The map's frame: Crew's place on the Command tab; its rectangle goes to the macOS app (mapBridge.ts).
   const worldFrame = useRef<HTMLDivElement>(null);
-  // The open agent's browser, beside its conversation on Crew (src/browser/BoardBrowser.tsx): B, kept as you step
-  // from agent to agent.
-  const browserOpen = useBrowserOpen();
-  // Its workspace's files beside its conversation (src/crew/CrewFiles.tsx): F; the files and the browser share the place.
-  const terminalOpen = useTerminalOpen();
-  // The Files tab (src/code/FilesPane.tsx): the workspace's changes and files in the app's own editor.
-  const codeOpen = useCodeOpen();
   // Agents' own browser tools open and drive its tabs (Settings → Browser): the macOS app is told, and registers
   // with the daemons as their browser while it is on.
   const browserTools = useBrowserTools();
@@ -784,56 +770,49 @@ function App() {
   // On Crew (the macOS app's: it draws the pages) the open agent's browser stands beside its conversation.
   // Only while the agent's own conversation shows: not New agent or Add project, which open over it while it stays selected.
   const crewBrowsing = crewShown && crewPlace !== "map" && macApp() && !!agent && !selection?.subagent && !dispatchTarget && !addingProject;
-  const codeShown = crewBrowsing && codeOpen;
+  // Which tool shows beside the conversation (the Files tab, src/code/FilesPane.tsx; the workspace's terminal; the
+  // agent's browser, src/browser/BoardBrowser.tsx) is the open agent's own (`crew/agentTools.ts`).
+  const toolKey = agent?.id;
+  const openTool = useAgentTool(toolKey);
+  const codeShown = crewBrowsing && openTool === "files";
   // A file link, or ⇧⌘G's branch changes, for a workspace: the Files tab shows beside the open agent's conversation (Command)
   // and takes the ask (`code/filesAsks.ts`).
-  const filesAsks = useRef({ agentOpen: false });
+  const filesAsks = useRef<{ agentOpen: boolean; key?: string }>({ agentOpen: false });
   filesAsks.current.agentOpen = !!agent && !selection?.subagent;
+  filesAsks.current.key = toolKey;
   useEffect(() => {
     const ask = (event: Event) => {
       if (!macApp()) return;
       if (!filesAsks.current.agentOpen) return setNotice("Open one of its agents to see the workspace’s files.");
       if (!(event as CustomEvent<FilesAsk>).detail) return;
-      setBrowserOpen(false);
-      setTerminalOpen(false);
-      setCodeOpen(true);
+      setAgentTool(filesAsks.current.key, "files");
       postAppMenu("command");
     };
     window.addEventListener(FILES_ASK_EVENT, ask);
     return () => window.removeEventListener(FILES_ASK_EVENT, ask);
   }, []);
-  const terminalShown = crewBrowsing && terminalOpen && !codeShown;
-  const browserShown = crewBrowsing && browserOpen && !terminalShown && !codeShown;
+  const terminalShown = crewBrowsing && openTool === "terminal";
+  const browserShown = crewBrowsing && openTool === "browser";
   const agentBrowser = agent ? boardBrowsers.browsers[browserKey(agent.host, daemonAgentId(agent))] : undefined;
   const browserTab = agentBrowser?.tabs.find((t) => t.id === agentBrowser.current) ?? agentBrowser?.tabs[0];
   // One of the three (files, terminal, browser) shows in the place beside the conversation: opening one closes the others.
-  const showTool = (tool: "files" | "terminal" | "browser" | null) => {
-    setCodeOpen(tool === "files");
-    setTerminalOpen(tool === "terminal");
-    setBrowserOpen(tool === "browser");
-  };
+  const showTool = (tool: Tool | null) => setAgentTool(toolKey, tool);
   const toggleBrowser = () => showTool(browserShown ? null : "browser");
   const toggleTerminal = () => showTool(terminalShown ? null : "terminal");
   const toggleCode = () => showTool(codeShown ? null : "files");
-  // The tool last shown beside a conversation: ⌥⌘B (`tools-toggle`) brings it back once the panel is hidden.
   const shownTool = codeShown ? "files" : terminalShown ? "terminal" : browserShown ? "browser" : null;
-  useEffect(() => {
-    if (shownTool) writeStore("world:lastTool", shownTool);
-  }, [shownTool]);
   // ⇧⌘F, ⇧⌘T and ⇧⌘B (the macOS app's View menu, from anywhere, ahead of the terminal and browser): the open
   // agent's Files tab, workspace terminal or browser beside its conversation, on the Command tab, with the keyboard.
   // ⇧⌘D: back to its message box.
-  const toolKeys = useRef({ agentOpen: false, codeShown, terminalShown, browserShown, shownTool });
-  Object.assign(toolKeys.current, { agentOpen: !!agent && !selection?.subagent, codeShown, terminalShown, browserShown, shownTool });
+  const toolKeys = useRef({ agentOpen: false, key: toolKey, codeShown, terminalShown, browserShown, shownTool });
+  Object.assign(toolKeys.current, { agentOpen: !!agent && !selection?.subagent, key: toolKey, codeShown, terminalShown, browserShown, shownTool });
   useEffect(() => {
     const show = (tool: "files" | "terminal" | "browser") => {
       const now = toolKeys.current;
       if (!macApp()) return setNotice(`The ${tool} beside a conversation ${tool === "files" ? "are" : "is"} the macOS app’s.`);
       if (!now.agentOpen) return setNotice(`Open an agent to show its ${tool}.`);
       postAppMenu("command");
-      setCodeOpen(tool === "files");
-      setTerminalOpen(tool === "terminal");
-      setBrowserOpen(tool === "browser");
+      setAgentTool(now.key, tool);
       // Already shown: give it the keyboard (a new one takes it as it's placed).
       if (tool === "terminal" && now.terminalShown) focusEditor();
       if (tool === "browser" && now.browserShown) browserDo("focus");
@@ -850,14 +829,11 @@ function App() {
       if (!now.agentOpen) return setNotice("Open an agent to show its tools.");
       if (now.shownTool) {
         postAppMenu("command");
-        setCodeOpen(false);
-        setTerminalOpen(false);
-        setBrowserOpen(false);
+        setAgentTool(now.key, null);
         return;
       }
-      // The Editor tab's "editor" (removed) brings back Files.
-      const last = readStore<string>("world:lastTool", "files");
-      show(last === "terminal" || last === "browser" ? last : "files");
+      // The agent's own last tool (else the last shown anywhere; the removed Editor tab's "editor" brings back Files).
+      show(lastAgentTool(now.key));
     });
     const offComposer = onAppCommand("focus-composer", () => {
       if (macApp() && toolKeys.current.agentOpen) postAppMenu("command");
@@ -911,9 +887,10 @@ function App() {
         if (!opener) return;
         if (now.open?.id === opener.id) {
           // While its files show, the Browser button counts the tab instead of taking their place.
-          if (!browserFollowsSetting() || terminalOpenSetting() || codeOpenSetting()) return;
+          const shown = agentTool(opener.id);
+          if (!browserFollowsSetting() || shown === "terminal" || shown === "files") return;
           browserDo("select", { tab: event.tab });
-          setBrowserOpen(true);
+          setAgentTool(opener.id, "browser");
           return;
         }
         if (Date.now() - (now.said.get(opener.id) ?? 0) < 30000) return;
@@ -3016,7 +2993,7 @@ function App() {
                   name={agentName(agent, workspaceOf(agent)?.branch)}
                   blocked={confirming}
                   github={integrations.github}
-                  onClose={() => setBrowserOpen(false)}
+                  onClose={() => setAgentTool(agent.id, null)}
                   onNotice={setNotice}
                 />
               </React.Suspense>

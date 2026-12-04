@@ -935,6 +935,50 @@ test("⌥⌘B (the app's View menu asks the page) hides the tools beside the con
   await page.context().close();
 });
 
+test("each agent keeps its own tool beside its conversation (or none), across agents and a reload", async () => {
+  const page = await open({ mac: true });
+  await map(page).locator(".crew-node").first().waitFor();
+  const openAgent = async (state: string) => {
+    await appEvent(page, "paseo:mode", { mode: "crew" });
+    await waitFor(() => page.locator(".crew-map").getAttribute("data-place"), (p) => p === "map", "on the Crew tab");
+    await page.locator(`.crew-node[data-state="${state}"]`).first().click();
+    await waitFor(() => page.locator(".crew-map").getAttribute("data-place"), (p) => p === "conversation", "on the Command tab");
+    await page.locator(".crew-detail .session").waitFor();
+  };
+  const selected = async () =>
+    (await page.locator(".crew-tool-tabs").count()) === 0
+      ? null
+      : (await page.locator('.crew-tool-tabs [role=tab][aria-selected="true"]').innerText()).replace(/ · \d+$/, "");
+  await openAgent("idle");
+  await appEvent(page, "paseo:command", "tools-browser");
+  await page.locator(".board-browser.crew").waitFor();
+  // Another agent: nothing shown for it yet, whatever the first shows.
+  await openAgent("running");
+  assert.equal(await selected(), null, "the second agent shows no tools");
+  await appEvent(page, "paseo:command", "tools-terminal");
+  await page.locator('.crew-editor[data-tool="terminal"]').waitFor();
+  // Back to the first: its browser again; then the second: its terminal.
+  await openAgent("idle");
+  await page.locator(".board-browser.crew").waitFor();
+  assert.equal(await selected(), "Browser");
+  await openAgent("running");
+  await page.locator('.crew-editor[data-tool="terminal"]').waitFor();
+  assert.equal(await selected(), "Terminal");
+  // Hiding the second's tools leaves the first's.
+  await page.locator(".crew-tool-tabs").getByRole("button", { name: "Hide the tools" }).click();
+  assert.equal(await selected(), null);
+  await openAgent("idle");
+  await page.locator(".board-browser.crew").waitFor();
+  // Kept across a reload.
+  await page.reload();
+  await page.locator(".crew-map").waitFor();
+  await openAgent("idle");
+  await page.locator(".board-browser.crew").waitFor();
+  await openAgent("running");
+  assert.equal(await selected(), null);
+  await page.context().close();
+});
+
 test("⌘R reloads the browser's page on show from the app's page too: its address and the conversation", async () => {
   const page = await open({ mac: true });
   await map(page).locator(".crew-node").first().waitFor();
