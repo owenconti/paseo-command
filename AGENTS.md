@@ -867,8 +867,10 @@ the component Crew's drawer is.
   takes the width; F (Files) and B still toggle; ⇧⌘F, ⇧⌘T and ⇧⌘B show each from anywhere with the keyboard, ⇧⌘D gives the
   message box the keyboard again; ⌥⌘B, View → Show or Hide Tools (`AppKeys.toggleTools`, offered the menu ahead of the views;
   the page's `tools-toggle`, ⌘K "Show / Hide the tools beside the conversation"), hides the panel (the conversation taking the
-  width, the keyboard back to the page) or shows it again with the tool last shown, `world:lastTool`, Files the first time). One shows at a time (main's `showTool`; `world:codeOpen|terminalOpen|browserOpen`: `codeOpen` is
-  the Files tab's).
+  width, the keyboard back to the page) or shows it again with the agent's tool last shown, else `world:lastTool`, Files the first time). One shows at a time (main's `showTool`), and
+  which (or none) is each agent's own (the user's ask: `web/src/crew/agentTools.ts`, `world:agentTools` in localStorage, keyed by the
+  agent's id, the 200 most recently used; an agent never shown one shows none; the old app-wide `world:codeOpen|terminalOpen|browserOpen`
+  are ignored). Tests: `e2e/crew.e2e.ts` ("each agent keeps its own tool").
   The Terminal tab is one shell per workspace (`POST /api/terminals/create` in the workspace's folder, kept as
   `terminal:workspaces` and found again while the daemon lists it; Start again once it ends), laid over its pane as the
   editor is (`EditorOverlay`). It is named "Paseo Command terminal" (`WORKSPACE_TERMINAL` in `web/server/agentPrompt.ts`),
@@ -1027,7 +1029,7 @@ Each agent has a browser of its own, tracked to it (host and daemon id): its tab
 of its conversation (the user's ask: an integrated browser attached to the agent, which the agent can open tabs in; it
 began on the Dungeon Board). Main's `crewBrowsing` (Crew shows, the macOS app, an agent open, not a subagent): B (outside a
 text field; main's `boardKeys`), ⇧⌘B (shows it), the tools' Browser tab (which counts its tabs) and ⌘K "Show …’s browser" show or hide
-it (`world:browserOpen`, kept as you step from agent to agent and across launches). ⇧⌘W hides it from anywhere (the user's
+it (for that agent only, `crew/agentTools.ts`, kept across launches). ⇧⌘W hides it from anywhere (the user's
 ask: a key that closes it): the page takes it, in a field too (`BoardBrowser.tsx`), and while a web page has the keyboard
 the app does and tells the page (`key` `hide`), which gives the keyboard back to the page. The page draws the panel
 (`web/src/browser/BoardBrowser.tsx`, `board-browser.css`, `.board-browser.crew` in `crew.css`: the app's tokens, a tab strip
