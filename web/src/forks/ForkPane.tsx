@@ -4,9 +4,11 @@
  * fork's conversation with its helper, in the standard chat input, with
  * Send back and Close in its header.
  */
-import { useMemo, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeft, CornerUpLeft, LoaderCircle, TextQuote, X } from "lucide-react";
 import { agentClientId } from "../agentIdentity";
+import { readStore, writeStore } from "../api";
+import { ResizeEdge } from "../ResizeEdge";
 import { Composer, type Outgoing } from "../Composer";
 import { PermissionCard } from "../PermissionCard";
 import { Timeline } from "../Session";
@@ -14,6 +16,12 @@ import { useAgentSession } from "../useAgentSession";
 import type { Agent } from "../types";
 import type { ForkRow } from "./api";
 import { FIRST_PROMPT_LEAD, type Quote } from "./types";
+
+/** The side pane's width, dragged on its left edge; null is the default (`--fork-pane-w` in forks.css). */
+const PANE_WIDTH = "forks:paneWidth";
+const PANE_MIN = 320;
+/** The conversation beside it keeps at least this much. */
+const CHAT_KEEP = 320;
 
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -254,17 +262,49 @@ export function ForkPane({
   onSendBack: (id: string) => void;
   onNotice: (message: string) => void;
 }) {
+  const pane = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState<number | null>(() => readStore<number | null>(PANE_WIDTH, null));
+  const session = () => pane.current?.closest<HTMLElement>(".session") ?? null;
+  const widthMax = () => Math.max(PANE_MIN, (session()?.clientWidth ?? window.innerWidth) - CHAT_KEEP);
+  const resize = (w: number | null) => {
+    const next = w === null ? null : Math.round(Math.max(PANE_MIN, Math.min(widthMax(), w)));
+    setWidth(next);
+    writeStore(PANE_WIDTH, next);
+  };
+  // Set on the session, whose padding keeps the conversation beside the pane.
+  useLayoutEffect(() => {
+    const el = session();
+    if (!el || layout !== "side" || width === null) return;
+    el.style.setProperty("--fork-pane-w", `min(${width}px, calc(100% - ${CHAT_KEEP}px))`);
+    return () => {
+      el.style.removeProperty("--fork-pane-w");
+    };
+  }, [width, layout]);
   const open = forks.filter((f) => !f.closedAt);
   const fork = shown === "draft" ? null : forks.find((f) => f.id === shown);
   const sending = !!fork && busy === `send:${fork.id}`;
   return (
     <section
+      ref={pane}
+      id="fork-pane"
       className="fork-pane"
       role="region"
       aria-label="Fork"
       data-layout={layout}
       style={forkColour(fork ? fork.colour : draftColour)}
     >
+      {layout === "side" && (
+        <ResizeEdge
+          label="Resize the fork"
+          controls="fork-pane"
+          value={width ?? pane.current?.getBoundingClientRect().width ?? 440}
+          min={PANE_MIN}
+          max={widthMax()}
+          grows="left"
+          onResize={resize}
+          onReset={() => resize(null)}
+        />
+      )}
       <header className="fork-head">
         <button type="button" className="ghost-btn" onClick={onBack}>
           <ArrowLeft size={15} />

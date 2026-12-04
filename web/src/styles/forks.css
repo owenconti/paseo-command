@@ -146,6 +146,11 @@
   width: var(--fork-pane-w);
   border-left: 1px solid var(--line);
 }
+/* Its left edge resizes it (ResizeEdge sits on a parent's right edge by default). */
+.fork-pane > .resize-edge {
+  left: -5px;
+  right: auto;
+}
 .fork-pane[data-layout="over"] {
   inset: 0;
 }

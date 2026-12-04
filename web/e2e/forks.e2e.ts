@@ -320,6 +320,31 @@ test("wide panel (≥720px): the pane sits beside the conversation", async () =>
   await close();
 });
 
+test("the side pane's left edge drags it wider, kept for next time, the conversation beside it", async () => {
+  const w = world();
+  const { page, close } = await open(w, 1400);
+  await select(page, "Each bundle lives in two places.");
+  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  const p = pane(page);
+  await p.waitFor();
+  const before = (await p.boundingBox())!;
+  const edge = p.getByRole("separator", { name: "Resize the fork" });
+  const e = (await edge.boundingBox())!;
+  await page.mouse.move(e.x + e.width / 2, e.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(e.x + e.width / 2 - 300, e.y + 200, { steps: 5 });
+  await page.mouse.up();
+  const after = (await p.boundingBox())!;
+  assert.ok(Math.abs(after.width - (before.width + 300)) <= 2, `${after.width} vs ${before.width}`);
+  const timelineBox = (await page.locator(".session > .timeline").boundingBox())!;
+  assert.ok(after.x >= timelineBox.x + timelineBox.width - 1, "the conversation keeps beside the pane");
+  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:forks:paneWidth")), String(Math.round(after.width)));
+  // Double-click puts the default back.
+  await edge.dblclick();
+  assert.ok(Math.abs((await p.boundingBox())!.width - before.width) <= 2);
+  await close();
+});
+
 async function forked(w: ReturnType<typeof world>) {
   const opened = await open(w);
   await select(opened.page, "Each bundle lives in two places.");
