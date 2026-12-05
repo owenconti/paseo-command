@@ -1,7 +1,7 @@
 /* ── Reply forks ─────────────────────────────────────────────────────
    Highlighted pieces of a reply, the pill that asks about a selection,
-   each fork's marker under its reply, and the fork's pane: beside the
-   conversation when the session is wide, over it when narrow. */
+   each fork's marker under its reply, and the fork's pane, in the
+   conversation's place. */
 :root {
   --fork-0: #e0a458;
   --fork-1: #6fa0ff;
@@ -9,7 +9,6 @@
   --fork-3: #d77ac4;
   --fork-4: #e06c6c;
   --fork-5: #a993e8;
-  --fork-pane-w: min(46%, 440px);
 }
 ::highlight(fork-0) { background-color: rgb(224 164 88 / 0.32); }
 ::highlight(fork-1) { background-color: rgb(111 160 255 / 0.3); }
@@ -127,32 +126,16 @@
   font-weight: 600;
 }
 
-/* The conversation keeps to the left of the fork, with its own gutters. */
-.session.fork-side {
-  padding-right: var(--fork-pane-w);
-}
+/* The fork in its conversation's place, header and composer too, as another agent's conversation would be. */
 .fork-pane {
   position: absolute;
+  inset: 0;
   z-index: 5;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--panel);
-}
-.fork-pane[data-layout="side"] {
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: var(--fork-pane-w);
-  border-left: 1px solid var(--line);
-}
-/* Its left edge resizes it (ResizeEdge sits on a parent's right edge by default). */
-.fork-pane > .resize-edge {
-  left: -5px;
-  right: auto;
-}
-.fork-pane[data-layout="over"] {
-  inset: 0;
+  border-top: 2px solid var(--fork);
 }
 .fork-pane > .timeline {
   flex: 1 1 0;
@@ -163,43 +146,49 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding: 10px var(--space-4) 8px calc(var(--space-4) - 6px);
+}
+.fork-crumb-sep {
+  color: var(--text-4);
+}
+.fork-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fork-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fork);
+}
+.fork-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+.fork-state[data-tone="waiting"] {
+  color: var(--crew-approval);
+  font-weight: 600;
+}
+.fork-state[data-tone="sent"] {
+  color: var(--green);
 }
 .fork-tools {
   display: flex;
   align-items: center;
   gap: 2px;
   margin-left: auto;
-}
-.fork-sent {
-  margin-right: 6px;
-  color: var(--text-4);
-  font-size: var(--fs-xs);
-}
-.fork-tabs {
-  flex-shrink: 0;
-  display: flex;
-  gap: 2px;
-  padding: 0 var(--space-4);
-  overflow-x: auto;
-  border-bottom: 1px solid var(--line);
-}
-.fork-tabs button {
-  max-width: 160px;
-  padding: 6px 8px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.fork-tabs button[aria-selected="true"] {
-  color: var(--text);
-  border-bottom-color: var(--fork);
 }
 /* What the fork was asked, above its conversation. */
 .fork-context {

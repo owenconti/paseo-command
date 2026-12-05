@@ -54,6 +54,10 @@ export function listForks(host: string | null, agentId: string): Fork[] {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+/** Every fork, of every agent and host, newest first (the crew list's tree). */
+export const allForks = (): Fork[] =>
+  read().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
 export const getFork = (id: string): Fork | undefined =>
   read().find((f) => f.id === id);
 

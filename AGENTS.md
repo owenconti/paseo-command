@@ -901,6 +901,23 @@ the component Crew's drawer is.
   with the keyboard in the pane) and dialogs; its head's button hides it; ⌘K "Show / Hide the crew list beside the
   conversation" (`crew-sidebar`); kept as `crew:sideHidden`. While the terminal or the agent's browser has the
   keyboard the app keeps ⌘ keys, so ⌘S doesn't reach it there. Tests: `e2e/crew.e2e.ts`, `src/crew/sideList.test.ts`.
+- Reply forks and subagents in the crew list (the user's pick, Dec 2026, of four prototypes of moving between forks: the
+  fork pane's tabs were hard to reason about; the others, threads under replies, a fork inbox and a switcher menu, are
+  archived with screenshots and what to borrow from each on the local branch `archive/fork-navigation-prototype`, its
+  `web/src/prototype/forks/README.md`, never pushed: it holds real conversations): under each card (`crew/SideTree.tsx`)
+  its forks (open first, newest first, each its colour, question, state from `forkState` in `forks/store.ts`: Answering…,
+  Waiting for you, Sent back, Closed; closed ones behind "N closed") and its subagents (`Agent.subagents`, running first,
+  finished past three behind "N more finished"). A tree folds to one summary row ("3 forks · 1 subagent", "N waiting" /
+  "N working"), folded by default and kept per card (`crew:sideTreeOpen`); ⌥-click or ⌘K ("Show every agent’s forks and
+  subagents in the crew list", "Fold every …") folds or unfolds them all; what is open shows even folded. A fork opens in
+  the conversation's place (`ForkPane`, `.fork-pane` over the whole `.session`, header and composer too, at any width:
+  the side layout, its resize edge and the tabs are gone), a subagent its own conversation (`openSubagent`, the
+  selection's `subagent`); the open row is marked and the card dimmed, and the card (a click) goes back to the main
+  conversation (`clearShownFork`). The fork shown is shared page state (`forks/store.ts` `showFork`/`useShownFork`, by
+  `Agent.id`), so the tree and a conversation's markers agree; a conversation's own fork changes are patched into the
+  tree at once (`patchFork`). Every agent's forks: `GET /api/forks` (`allForks` in `server/forks.ts`; the open ones with
+  their helpers' state, per reachable host), polled every 10 s while the list shows. The fork's header: "← Main
+  conversation / ● Fork · state", Send back, Close. Tests: `e2e/crew.e2e.ts`, `e2e/forks.e2e.ts`, `server/api/forks.test.ts`.
 - The session panel (`FloatingPanel`, one column; what is open as the same `CrewDetail`) no longer shows anywhere: in the
   macOS app what is open is the Command tab's (above), and a browser's page is always Crew (main's `panelAbsent` =
   `crewShown || detailEmpty || macApp()`: the panel takes no width, the bar's panel buttons go, and ⌘B does nothing). It keeps its side, width and ⌘B; choosing something (J/K, ⌘K, a

@@ -18,10 +18,10 @@ import {
 } from "./api";
 import { paintMarks, replyFor } from "./marks";
 import { nextColour, type Boundary, type Fork, type Quote } from "./types";
+import { patchFork, showFork, shownForkAgent, useShownFork, type Shown } from "./store";
 
 export const UNSUPPORTED = "Forks aren't supported on this host.";
-/** The pane: a fork, or the question being written about collected pieces. */
-export type Shown = string | "draft" | null;
+export type { Shown } from "./store";
 
 export function useReplyForks(
   agent: { id: string; host?: string },
@@ -39,13 +39,16 @@ export function useReplyForks(
   const [supported, setSupported] = useState(true);
   const [forks, setForks] = useState<ForkRow[]>([]);
   const [collected, setCollected] = useState<Quote[]>([]);
-  const [shown, setShown] = useState<Shown>(null);
+  // Shared (`store.ts`): the crew list's tree opens a fork as well as its markers here.
+  const shown = useShownFork(agent.id);
+  const setShown = (id: Shown) => showFork(agent.id, id);
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
     setForks([]);
     setCollected([]);
-    setShown(null);
+    // Another agent's fork goes; one asked for with this agent (the crew list's tree) stays.
+    if (shownForkAgent() !== agent.id) showFork(agent.id, null);
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
     const load = () =>
@@ -69,13 +72,15 @@ export function useReplyForks(
     };
   }, [agent.id, agent.host]);
 
-  const update = (fork: Fork) =>
+  const update = (fork: Fork) => {
+    patchFork(fork);
     setForks((all) => {
       const at = all.findIndex((f) => f.id === fork.id);
       const row = { ...all[at], ...fork } as ForkRow;
       if (fork.closedAt === undefined) delete row.closedAt;
       return at < 0 ? [row, ...all] : all.map((f, i) => (i === at ? row : f));
     });
+  };
 
   const draftColour = nextColour(
     forks.filter((f) => !f.closedAt).map((f) => f.colour),

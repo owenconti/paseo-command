@@ -8,6 +8,7 @@ import { Archive, ArrowLeft, ChevronDown, FolderTree, Globe, GripVertical, Termi
 import { STATE_NAMES, STATE_PRIORITY, modelName, type State } from "../model/fleet";
 import { selectionKey } from "../atlasData";
 import { targetSelection } from "../worldBridge";
+import { daemonAgentId } from "../agentIdentity";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
 import { placeText } from "../names";
@@ -292,6 +293,9 @@ export function CrewMap(props: Props) {
           order: out.length,
           agent: a,
           ...(workspace ? { workspace } : {}),
+          // Its forks are the fork record's (host, daemon id); its subagents the fleet's (SideTree.tsx).
+          ...(row ? { ids: { client: row.id, ...(row.host ? { host: row.host } : {}), daemon: daemonAgentId(row) } } : {}),
+          ...(row?.subagents?.length ? { subagents: row.subagents } : {}),
         });
       };
       for (const p of h.projects) {
@@ -383,6 +387,12 @@ export function CrewMap(props: Props) {
           items={sideItems}
           selected={selected}
           open={(key) => pick("agent", key)}
+          openSubagent={(key, subagent) => {
+            if (props.blocked) return;
+            const s = targetSelection({ kind: "agent", key }, snapshot);
+            if (s?.type === "agent") props.select({ ...s, subagent });
+          }}
+          {...(props.selection?.type === "agent" && props.selection.subagent ? { shownSubagent: props.selection.subagent } : {})}
           medals={medals}
           summaryOf={summaryOf}
           width={sideWidth}

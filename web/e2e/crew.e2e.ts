@@ -24,7 +24,7 @@ after(async () => {
 });
 
 type Sent = { type: string; [field: string]: any };
-async function open(opts: { mac?: boolean; style?: string; fleet?: typeof dungeon; usage?: Record<string, number>; lists?: Record<string, unknown>; detail?: Record<string, unknown>; accept?: (path: string, body: unknown) => unknown; timeline?: unknown[] } = {}): Promise<Page> {
+async function open(opts: { mac?: boolean; style?: string; fleet?: typeof dungeon; usage?: Record<string, number>; lists?: Record<string, unknown>; detail?: Record<string, unknown>; accept?: (path: string, body: unknown) => unknown; timeline?: unknown[]; routes?: (id: string, sub: string) => unknown } = {}): Promise<Page> {
   const fleet = opts.fleet ?? dungeon;
   const context = await newContext(browser);
   const page = await context.newPage();
@@ -62,6 +62,7 @@ async function open(opts: { mac?: boolean; style?: string; fleet?: typeof dungeo
     timeline: () => ({ items: opts.timeline ?? [{ kind: "user", text: "Tidy the README", messageId: "u1" }, { kind: "assistant", text: "Done. Shall I open the pull request?", messageId: "r1" }] }),
     accept: opts.accept ?? (() => true),
     ...(opts.lists ? { lists: opts.lists } : {}),
+    ...(opts.routes ? { routes: opts.routes } : {}),
   } as any);
   await page.goto(app.url);
   return page;
@@ -1003,5 +1004,69 @@ test("⌘R reloads the browser's page on show from the app's page too: its addre
   await page.locator(".board-browser.crew input").first().focus();
   await page.keyboard.press("Meta+r");
   await waitFor(reloads, (r) => r.length === 2, "reloaded from its address");
+  await page.context().close();
+});
+
+test("the crew list holds each agent's forks and subagents, folded; each opens in the conversation's place, the card goes back", async () => {
+  const fork = (id: string, question: string, colour: number, extra: Record<string, unknown> = {}) => ({
+    id,
+    host: null,
+    agentId: "a-api-0",
+    helperId: `helper-${id}`,
+    boundary: { messageId: "r1" },
+    quotes: [{ messageId: "r1", replyKey: "assistant::Done#1", text: "Shall I open the pull request?", start: 6, end: 36 }],
+    question,
+    colour,
+    createdAt: "2026-11-06T10:00:00Z",
+    ...extra,
+  });
+  const forks = [fork("fork_open", "Why open a PR now?", 1, { waiting: true }), fork("fork_shut", "Which branch?", 2, { closedAt: "2026-11-06T11:00:00Z" })];
+  const page = await open({
+    mac: true,
+    lists: { forks: { forks } },
+    routes: (id, sub) => (id === "a-api-0" && sub === "forks" ? { supported: true, forks } : undefined),
+  });
+  await map(page).locator(".crew-node").first().waitFor();
+  await page.locator(".crew-node", { hasText: "api agent 1" }).first().click();
+  await page.locator(".crew-detail .session").waitFor();
+  const card = page.locator('.crew-side-card[data-key]', { hasText: "api agent 1" });
+  const tree = page.getByRole("group", { name: "api agent 1: forks and subagents" });
+  // Folded: one summary row, saying what's under the card and what waits or works.
+  const summary = tree.locator(".crew-tree-summary");
+  await summary.waitFor();
+  assert.match(await summary.innerText(), /1 fork · 2 subagents[\s\S]*1 waiting[\s\S]*2 working/);
+  assert.equal(await tree.locator(".crew-tree-fork, .crew-tree-sub").count(), 0);
+  assert.equal(await summary.getAttribute("aria-expanded"), "false");
+  await summary.click();
+  await tree.getByRole("button", { name: /Why open a PR now\?/ }).waitFor();
+  assert.equal(await tree.locator(".crew-tree-sub").count(), 2);
+  await tree.getByRole("button", { name: "1 closed" }).click();
+  await tree.getByRole("button", { name: /Which branch\?/ }).waitFor();
+  // A fork opens in the conversation's place, marked in the tree; the card is the way back.
+  await tree.getByRole("button", { name: /Why open a PR now\?/ }).click();
+  const pane = page.getByRole("region", { name: "Fork" });
+  await pane.getByRole("heading", { name: "Why open a PR now?" }).waitFor();
+  await pane.getByText("Waiting for you").waitFor();
+  assert.equal(await tree.getByRole("button", { name: /Why open a PR now\?/ }).getAttribute("aria-current"), "true");
+  const [paneBox, sessionBox] = await Promise.all([pane.boundingBox(), page.locator(".crew-detail .session").boundingBox()]);
+  assert.ok(paneBox && sessionBox && Math.abs(paneBox.width - sessionBox.width) <= 1, "the whole conversation's place");
+  await card.click();
+  await pane.waitFor({ state: "detached" });
+  // A subagent opens its own conversation; the card goes back to the agent's.
+  await tree.locator(".crew-tree-sub").first().click();
+  await page.getByText("Subagent of").waitFor();
+  assert.equal(await tree.locator(".crew-tree-sub").first().getAttribute("aria-current"), "true");
+  await card.click();
+  await page.getByText("Subagent of").waitFor({ state: "detached" });
+  // Folded, the open fork still shows; ⌘K folds and unfolds every card's.
+  await tree.getByRole("button", { name: /Why open a PR now\?/ }).click();
+  await pane.waitFor();
+  await summary.click();
+  assert.equal(await tree.locator(".crew-tree-fork").count(), 1, "only the open fork shows, folded");
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("forks and subagents");
+  await palette(page).getByRole("option", { name: /Show every agent’s forks and subagents/ }).click();
+  await tree.locator(".crew-tree-sub").first().waitFor();
+  assert.equal(await summary.getAttribute("aria-expanded"), "true");
   await page.context().close();
 });

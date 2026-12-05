@@ -117,6 +117,7 @@ import { CrewDetail } from "./crew/CrewDetail";
 import { useGlanceData } from "./crew/Glance";
 import { toggleWrapSetting, useWrapSetting } from "./code/wrapSetting";
 import { SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, useCrewSide } from "./crew/sideStore";
+import { setEveryTree, useTreeCounts } from "./crew/SideTree";
 import { FILES_ASK_EVENT, askFilesTab, type FilesAsk } from "./code/filesAsks";
 import { useOpenAgentMode } from "./agentModeStore";
 import { CrewMap } from "./crew/CrewMap";
@@ -621,6 +622,8 @@ function App() {
   const crewShown = (appMode === "crew" || appMode === "command") && !settingsShown;
   const crewPlace: "map" | "conversation" | "both" = !macApp() ? "both" : appMode === "crew" ? "map" : "conversation";
   const crewSide = useCrewSide();
+  // The crew list's trees of forks and subagents (SideTree.tsx): how many show, and how many are unfolded.
+  const crewTrees = useTreeCounts();
   const filesWrap = useWrapSetting();
   const crewSideHidden = crewSide.hidden;
   // Reading an agent's conversation views it: Crew's drawer, or the session panel while it isn't hidden.
@@ -2032,6 +2035,27 @@ function App() {
                   keywords: "crew sidebar list sort order display preferences recent",
                   run: () => setCrewSideSort(o.value),
                 })),
+                // Its cards' forks and subagents, folded or not (one card's: its summary row; ⌥-click: every card's).
+                ...(!crewSideHidden && crewTrees.all > 0
+                  ? [
+                      crewTrees.open < crewTrees.all && {
+                        id: "crew-trees-unfold",
+                        group: "App",
+                        page: "Command" as const,
+                        label: "Show every agent’s forks and subagents in the crew list",
+                        keywords: "crew sidebar list forks subagents threads tree unfold expand all",
+                        run: () => setEveryTree(true),
+                      },
+                      crewTrees.open > 0 && {
+                        id: "crew-trees-fold",
+                        group: "App",
+                        page: "Command" as const,
+                        label: "Fold every agent’s forks and subagents in the crew list",
+                        keywords: "crew sidebar list forks subagents threads tree fold collapse hide all",
+                        run: () => setEveryTree(false),
+                      },
+                    ].filter((c) => c !== false)
+                  : []),
               ]
             : []),
           ...(appMode !== "crew"

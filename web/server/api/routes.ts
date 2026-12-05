@@ -25,6 +25,7 @@ import { githubRoute } from "../github/route";
 import { changesFor } from "./changes";
 import { filesAll, filesChanged, filesImage, filesRead, filesTree, filesVersion, filesWrite } from "./files";
 import {
+  allForks,
   concludeFork,
   createFork,
   forkHost,
@@ -34,6 +35,7 @@ import {
   listForks,
   markFork,
 } from "../forks";
+import type { Fork } from "../../src/forks/types";
 import { finishGame, gamesRecord, nextGame, saveGameState } from "../games";
 import { forwarded, setTailnet, tailnetStatus } from "../tailnet";
 import { importClaudeCodeOnce, recordSkillRun, skillUsage } from "../skillUsage";
@@ -286,6 +288,26 @@ export async function handleApi(
               url.searchParams.get("host"),
             );
             break;
+          case "forks": {
+            // Every agent's forks (the crew list's tree): the open ones with their helpers' state, from each host that
+            // can be reached; a host that can't keeps its forks, stateless.
+            const byHost = new Map<string | null, Fork[]>();
+            for (const f of allForks()) byHost.set(f.host ?? null, [...(byHost.get(f.host ?? null) ?? []), f]);
+            const lists = await Promise.all(
+              [...byHost].map(async ([raw, list]) => {
+                const open = list.filter((f) => !f.closedAt);
+                try {
+                  const host = await resolveHost(raw);
+                  const withState = await forksWithState(await sdk(host), host, open);
+                  return [...withState, ...list.filter((f) => f.closedAt)];
+                } catch {
+                  return list;
+                }
+              }),
+            );
+            result = { forks: lists.flat() };
+            break;
+          }
           case "linear-issue":
             result = await linearIssueFor(url.searchParams.get("key"));
             break;

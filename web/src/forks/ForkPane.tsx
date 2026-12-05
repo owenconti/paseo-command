@@ -1,27 +1,21 @@
 /**
- * A reply fork's pane: beside the conversation when the session is wide,
- * over it when narrow. It asks about the collected pieces, then holds the
- * fork's conversation with its helper, in the standard chat input, with
- * Send back and Close in its header.
+ * A reply fork's pane, in its conversation's place (header and composer too),
+ * as another agent's conversation would be. It asks about the collected
+ * pieces, then holds the fork's conversation with its helper, in the standard
+ * chat input, with a way back, Send back and Close in its header. Moving
+ * between forks is the markers' under the replies, and the crew list's tree.
  */
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, CornerUpLeft, LoaderCircle, TextQuote, X } from "lucide-react";
+import { useMemo, type CSSProperties, type ReactNode } from "react";
+import { ArrowLeft, Check, CornerUpLeft, LoaderCircle, TextQuote, X } from "lucide-react";
 import { agentClientId } from "../agentIdentity";
-import { readStore, writeStore } from "../api";
-import { ResizeEdge } from "../ResizeEdge";
 import { Composer, type Outgoing } from "../Composer";
 import { PermissionCard } from "../PermissionCard";
 import { Timeline } from "../Session";
 import { useAgentSession } from "../useAgentSession";
 import type { Agent } from "../types";
 import type { ForkRow } from "./api";
+import { forkState } from "./store";
 import { FIRST_PROMPT_LEAD, type Quote } from "./types";
-
-/** The side pane's width, dragged on its left edge; null is the default (`--fork-pane-w` in forks.css). */
-const PANE_WIDTH = "forks:paneWidth";
-const PANE_MIN = 320;
-/** The conversation beside it keeps at least this much. */
-const CHAT_KEEP = 320;
 
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -229,7 +223,6 @@ function Conversation({
 }
 
 export function ForkPane({
-  layout,
   agentId,
   host,
   forks,
@@ -237,7 +230,6 @@ export function ForkPane({
   collected,
   draftColour,
   busy,
-  onShow,
   onBack,
   onAsk,
   onRemove,
@@ -245,7 +237,6 @@ export function ForkPane({
   onSendBack,
   onNotice,
 }: {
-  layout: "side" | "over";
   /** The main agent's id. */
   agentId: string;
   host?: string;
@@ -254,7 +245,6 @@ export function ForkPane({
   collected: Quote[];
   draftColour: number;
   busy: string | null;
-  onShow: (id: string) => void;
   onBack: () => void;
   onAsk: (question: string) => Promise<boolean>;
   onRemove: (i: number) => void;
@@ -262,59 +252,39 @@ export function ForkPane({
   onSendBack: (id: string) => void;
   onNotice: (message: string) => void;
 }) {
-  const pane = useRef<HTMLElement>(null);
-  const [width, setWidth] = useState<number | null>(() => readStore<number | null>(PANE_WIDTH, null));
-  const session = () => pane.current?.closest<HTMLElement>(".session") ?? null;
-  const widthMax = () => Math.max(PANE_MIN, (session()?.clientWidth ?? window.innerWidth) - CHAT_KEEP);
-  const resize = (w: number | null) => {
-    const next = w === null ? null : Math.round(Math.max(PANE_MIN, Math.min(widthMax(), w)));
-    setWidth(next);
-    writeStore(PANE_WIDTH, next);
-  };
-  // Set on the session, whose padding keeps the conversation beside the pane.
-  useLayoutEffect(() => {
-    const el = session();
-    if (!el || layout !== "side" || width === null) return;
-    el.style.setProperty("--fork-pane-w", `min(${width}px, calc(100% - ${CHAT_KEEP}px))`);
-    return () => {
-      el.style.removeProperty("--fork-pane-w");
-    };
-  }, [width, layout]);
-  const open = forks.filter((f) => !f.closedAt);
   const fork = shown === "draft" ? null : forks.find((f) => f.id === shown);
   const sending = !!fork && busy === `send:${fork.id}`;
+  const state = fork ? forkState(fork) : null;
   return (
     <section
-      ref={pane}
-      id="fork-pane"
       className="fork-pane"
       role="region"
       aria-label="Fork"
-      data-layout={layout}
       style={forkColour(fork ? fork.colour : draftColour)}
     >
-      {layout === "side" && (
-        <ResizeEdge
-          label="Resize the fork"
-          controls="fork-pane"
-          value={width ?? pane.current?.getBoundingClientRect().width ?? 440}
-          min={PANE_MIN}
-          max={widthMax()}
-          grows="left"
-          onResize={resize}
-          onReset={() => resize(null)}
-        />
-      )}
+      {/* A breadcrumb back to the main conversation: other forks are its markers', and the crew list's. */}
       <header className="fork-head">
-        <button type="button" className="ghost-btn" onClick={onBack}>
-          <ArrowLeft size={15} />
-          Back to main
+        <button type="button" className="ghost-btn fork-back" onClick={onBack}>
+          <ArrowLeft size={14} aria-hidden="true" />
+          Main conversation
         </button>
+        <span className="fork-crumb-sep" aria-hidden="true">
+          /
+        </span>
+        <span className="fork-crumb">
+          <i className="fork-dot" aria-hidden="true" />
+          {fork || shown !== "draft" ? "Fork" : "New question"}
+          {state && (
+            <span className="fork-state" data-tone={state.tone}>
+              {state.tone === "sent" && <Check size={11} aria-hidden="true" />}
+              <span className={state.tone === "working" ? "crew-shimmer" : undefined}>
+                {state.tone === "sent" && fork?.sentBackAt ? `Sent back ${clock(fork.sentBackAt)}` : state.label}
+              </span>
+            </span>
+          )}
+        </span>
         {fork && (
           <span className="fork-tools">
-            {fork.sentBackAt && (
-              <small className="fork-sent">Sent back {clock(fork.sentBackAt)}</small>
-            )}
             <button
               type="button"
               className="ghost-btn"
@@ -334,7 +304,7 @@ export function ForkPane({
               type="button"
               className="icon-btn"
               aria-label="Close fork"
-              data-tip="Close this fork (it stays under its reply)"
+              data-tip="Close this fork (it stays under its reply and in the crew list)"
               onClick={() => onClose(fork.id)}
             >
               <X size={15} />
@@ -342,27 +312,6 @@ export function ForkPane({
           </span>
         )}
       </header>
-      {(open.length > 1 || (open.length > 0 && shown === "draft")) && (
-        <div className="fork-tabs" role="tablist" aria-label="Open forks">
-          {open.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              role="tab"
-              aria-selected={f.id === shown}
-              style={forkColour(f.colour)}
-              onClick={() => onShow(f.id)}
-            >
-              {f.question}
-            </button>
-          ))}
-          {shown === "draft" && (
-            <button type="button" role="tab" aria-selected style={forkColour(draftColour)}>
-              New question
-            </button>
-          )}
-        </div>
-      )}
       {fork ? (
         <>
           <div className="fork-context">
@@ -371,6 +320,9 @@ export function ForkPane({
           </div>
           <Conversation key={fork.id} fork={fork} host={host} onNotice={onNotice} />
         </>
+      ) : shown !== "draft" ? (
+        // Asked for before this conversation's own list of forks has come in (the crew list's tree).
+        <p className="timeline-note fork-loading">Opening the fork…</p>
       ) : (
         <Question
           agentId={agentId}

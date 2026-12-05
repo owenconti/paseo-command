@@ -153,6 +153,22 @@ test("close and reopen keep the helper; conclude asks it and returns the send-ba
   assert.ok(sent.data.sentBackAt);
 });
 
+test("every agent's forks are listed together, the open ones with their helpers' state", async () => {
+  rmSync(forksFile(), { force: true });
+  const main = mainAgent();
+  const open = (await post(`agents/${main}/forks`, { question: "Open one", quotes, boundary: { messageId: "r1" } })).data;
+  const shut = (await post(`agents/${main}/forks`, { question: "Closed one", quotes, boundary: { messageId: "r1" } })).data;
+  await post(`forks/${shut.id}/close`, {});
+  local.touch(open.helperId, { status: "running" });
+  const r = await get("forks");
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const byId = new Map(r.data.forks.map((f: { id: string }) => [f.id, f]));
+  assert.equal((byId.get(open.id) as { running?: boolean }).running, true);
+  assert.equal((byId.get(open.id) as { agentId: string }).agentId, main);
+  assert.ok((byId.get(shut.id) as { closedAt?: string }).closedAt);
+  assert.equal((byId.get(shut.id) as { running?: boolean }).running, undefined, "closed forks aren't asked about");
+});
+
 test("an unknown fork is refused", async () => {
   const r = await post("forks/fork_nope/close", {});
   assert.equal(r.status, 400);

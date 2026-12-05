@@ -26,3 +26,6 @@ export const markSent = (id: string) => act(id, "sent");
 /** The fork's conclusion, as the message the main agent is sent. */
 export const concludeFork = (id: string) =>
   api<{ text: string }>(`forks/${id}/conclude`, {});
+
+/** Every agent's forks (the crew list's tree), the open ones with whether their helper answers or waits. */
+export const listAllForks = () => api<{ forks: ForkRow[] }>("forks");

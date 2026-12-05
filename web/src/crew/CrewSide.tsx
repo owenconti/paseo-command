@@ -6,7 +6,7 @@
  *  own name), host (when not this Mac) and how long ago it was active, on a wash of its state's colour, its workspace's
  *  medallions in its corner. What is open is marked and kept in view; a click opens it, as the map's does. ⌘S (and ⌘K)
  *  hides or shows the list; its right edge resizes it. */
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, PanelLeftClose, SlidersHorizontal } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
 import { readStore, writeStore } from "../api";
@@ -15,17 +15,30 @@ import { shortAgo } from "../activity/rows";
 import { Portrait } from "./parts";
 import type { RosterAgent, RosterWorkspace } from "./roster";
 import { groupItems, type SideItem } from "./sideList";
+import { SideTree } from "./SideTree";
+import { clearShownFork, forkAgentKey, showFork, useAllForks, useShownForkAnywhere } from "../forks/store";
+import type { Subagent } from "../types";
 import { SIDE, SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, useCrewSide } from "./sideStore";
 
 const COLLAPSED = "crew:sideCollapsed";
 
-export type SideCard = SideItem & { agent: RosterAgent; workspace?: RosterWorkspace };
+export type SideCard = SideItem & {
+  agent: RosterAgent;
+  workspace?: RosterWorkspace;
+  /** The agent's page id (`Agent.id`), host and daemon id, for its forks; its subagents. */
+  ids?: { client: string; host?: string; daemon: string };
+  subagents?: Subagent[];
+};
 
 type Props = {
   items: SideCard[];
   /** The open agent's key, marked. */
   selected: string | null;
   open: (key: string) => void;
+  /** Open one of an agent's subagents' conversations. */
+  openSubagent: (key: string, subagentId: string) => void;
+  /** The open agent's subagent whose conversation shows, if any. */
+  shownSubagent?: string;
   medals: (w: RosterWorkspace, size: number) => ReactNode;
   /** What a running agent is doing, in a sentence. */
   summaryOf: (a: RosterAgent) => string | undefined;
@@ -73,7 +86,7 @@ export function CrewSide(props: Props) {
   /** ↑/↓ (Home/End) move through its cards and group heads. */
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.metaKey || e.altKey || menu) return;
-    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>(".crew-side-card, .crew-side-group-head") ?? [])];
+    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>(".crew-side-card, .crew-side-group-head, .crew-tree-row") ?? [])];
     if (!rows.length) return;
     e.preventDefault();
     const at = rows.indexOf(document.activeElement as HTMLButtonElement);
@@ -87,6 +100,9 @@ export function CrewSide(props: Props) {
   useEffect(() => onOrder?.(shownKeys ? shownKeys.split("\n") : []), [shownKeys, onOrder]);
   useEffect(() => () => onOrder?.(null), [onOrder]);
   const now = Date.now();
+  // Each card's forks and subagents (SideTree.tsx), and which of them is open.
+  const allForks = useAllForks();
+  const shownFork = useShownForkAnywhere();
 
   const card = (item: SideCard) => {
     const a = item.agent;
@@ -101,14 +117,20 @@ export function CrewSide(props: Props) {
       group !== "project" && item.project ? item.project.name : "",
     ].filter(Boolean);
     const ago = item.active || item.created ? shortAgo((item.active ?? item.created)!, now) : "";
+    const here = props.selected === a.key;
+    const ids = item.ids;
     return (
+      <Fragment key={a.key}>
       <button
-        key={a.key}
         className="crew-side-card"
         data-key={a.key}
         data-state={a.state}
         aria-current={props.selected === a.key ? "true" : undefined}
-        onClick={() => props.open(a.key)}
+        onClick={() => {
+          // The card is its main conversation: a fork or subagent shown in its place goes.
+          clearShownFork();
+          props.open(a.key);
+        }}
       >
         <Portrait agent={a} size={40} />
         <span className="crew-side-card-text">
@@ -142,6 +164,26 @@ export function CrewSide(props: Props) {
           )}
         </span>
       </button>
+      {ids && (
+        <SideTree
+          treeKey={a.key}
+          name={a.name}
+          forks={allForks.get(forkAgentKey(ids.host, ids.daemon)) ?? []}
+          subagents={item.subagents ?? []}
+          shownFork={here && shownFork?.agent === ids.client ? shownFork.id : null}
+          shownSubagent={here ? (props.shownSubagent ?? null) : null}
+          onFork={(id) => {
+            showFork(ids.client, id);
+            // From another agent, or one of this one's subagents: its own conversation, where the fork shows.
+            if (!here || props.shownSubagent) props.open(a.key);
+          }}
+          onSubagent={(id) => {
+            clearShownFork();
+            props.openSubagent(a.key, id);
+          }}
+        />
+      )}
+      </Fragment>
     );
   };
 

@@ -109,7 +109,6 @@ import {
 import { SubagentsControl } from "./Subagents";
 import { HeaderLinks } from "./HeaderLinks";
 import type { DraftSettings } from "./Dispatch";
-import { SPLIT_MIN } from "./panelGeometry";
 import { ForkPill } from "./forks/ForkPill";
 import { ForkPane, ForkPieces } from "./forks/ForkPane";
 import { useReplyForks } from "./forks/useReplyForks";
@@ -395,16 +394,6 @@ export function SessionView({
   const root = useRef<HTMLDivElement>(null);
   // Linear keys, PR numbers and the workspace's file paths in the conversation link themselves.
   const autolinks = useAutolinks(workspace);
-  const [wide, setWide] = useState(false);
-  useLayoutEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    const measure = () => setWide(el.clientWidth >= SPLIT_MIN);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
   const forks = useReplyForks(agent, { root, onNotice, repaint: entries });
   const { open: openFork } = forks;
   // Escape, where the surface owns it: an open fork goes back to the conversation first.
@@ -446,7 +435,6 @@ export function SessionView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [forks.forks],
   );
-  const forkLayout = wide ? "side" : "over";
 
   /** "clear" is "fresh" keeping the agent's settings, without asking. */
   const archiveNow = async (next: Confirm | "clear") => {
@@ -484,7 +472,7 @@ export function SessionView({
   return (
     <div
       ref={root}
-      className={`session${surface?.className ? ` ${surface.className}` : ""}${forks.shown ? ` fork-${forkLayout}` : ""}`}
+      className={`session${surface?.className ? ` ${surface.className}` : ""}${forks.shown ? " fork-open" : ""}`}
       onClickCapture={(e) => {
         if (!openFileLink(e, workspace, onNotice)) openInAppBrowser(e);
       }}
@@ -728,7 +716,6 @@ export function SessionView({
       />
       {forks.shown && (
         <ForkPane
-          layout={forkLayout}
           agentId={agent.id}
           host={agent.host}
           forks={forks.forks}
@@ -736,7 +723,6 @@ export function SessionView({
           collected={forks.collected}
           draftColour={forks.draftColour}
           busy={forks.busy}
-          onShow={forks.show}
           onBack={forks.back}
           onAsk={forks.ask}
           onRemove={forks.removeCollected}

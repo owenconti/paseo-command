@@ -1570,3 +1570,194 @@
 .crew-side > .resize-edge {
   right: -4px;
 }
+
+/* An agent's forks and subagents under its crew-list card (SideTree.tsx): a rail down from the card, a summary row that
+   folds it, each row's state; the open one marked, the card then dimmed as the way back to the main conversation. */
+.crew-tree {
+  position: relative;
+  margin: -2px 0 2px;
+  padding-left: 16px;
+}
+.crew-tree::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  bottom: 14px;
+  left: 7px;
+  width: 1px;
+  background: var(--line);
+}
+.crew-tree ul {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crew-tree li {
+  position: relative;
+}
+.crew-tree li::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -9px;
+  width: 7px;
+  height: 1px;
+  background: var(--line);
+}
+.crew-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.crew-tree-row:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+.crew-tree-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.crew-tree-fork[aria-current="true"] {
+  border-color: color-mix(in srgb, var(--fork) 55%, var(--line));
+  background: color-mix(in srgb, var(--fork) 14%, var(--surface));
+  box-shadow: inset 2px 0 0 var(--fork);
+  color: var(--text);
+}
+.crew-tree-sub[aria-current="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--text);
+}
+.crew-tree-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fork);
+}
+.crew-tree-dot.draft {
+  background: transparent;
+  border: 1.5px dashed var(--text-3);
+}
+.crew-tree-fork[data-closed] {
+  opacity: 0.6;
+}
+.crew-tree-fork[data-closed] .crew-tree-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--fork);
+}
+.crew-tree-bot {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+.crew-tree-sub[aria-current="true"] .crew-tree-bot {
+  color: var(--accent);
+}
+.crew-tree-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.crew-tree-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crew-tree-fork .crew-tree-name {
+  color: var(--text);
+}
+.crew-tree-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: var(--fs-2xs, 11px);
+}
+.crew-tree-meta time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.crew-tree-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.crew-tree-state[data-tone="waiting"] {
+  color: var(--crew-approval);
+  font-weight: 600;
+}
+.crew-tree-state[data-tone="sent"] {
+  color: var(--green);
+}
+.crew-tree-summary,
+.crew-tree-fold {
+  color: var(--text-3);
+}
+.crew-tree-summary .crew-tree-name {
+  flex: 0 1 auto;
+}
+.crew-tree-chevron {
+  flex-shrink: 0;
+  transition: rotate 120ms ease;
+}
+.crew-tree-row[aria-expanded="true"] .crew-tree-chevron {
+  rotate: 90deg;
+}
+.crew-tree-badge {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: var(--fs-2xs, 11px);
+  line-height: 16px;
+}
+.crew-tree-badge + .crew-tree-badge {
+  margin-left: 0;
+}
+.crew-tree-badge[data-tone="waiting"] {
+  background: color-mix(in srgb, var(--crew-approval) 18%, transparent);
+  color: var(--crew-approval);
+  font-weight: 600;
+}
+.crew-tree-badge[data-tone="working"] {
+  background: color-mix(in srgb, var(--crew-running) 16%, transparent);
+  color: var(--crew-running);
+}
+.crew-tree-label {
+  padding: 6px 6px 1px;
+  color: var(--text-4);
+  font-size: calc(var(--fs-xs) - 1px);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.crew-tree li.crew-tree-label::before {
+  display: none;
+}
+/* A fork or subagent open in its place: the card is the way back, not where you are. */
+.crew-side-card[aria-current="true"]:has(+ .crew-tree[data-away]) {
+  border-color: var(--line);
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .crew-tree-chevron {
+    transition: none;
+  }
+}
