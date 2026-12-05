@@ -112,6 +112,8 @@ import type { DraftSettings } from "./Dispatch";
 import { ForkPill } from "./forks/ForkPill";
 import { ForkPane, ForkPieces } from "./forks/ForkPane";
 import { forkName } from "./forks/types";
+import { useForkLayout } from "./forks/layoutSetting";
+import { SPLIT_MIN } from "./panelGeometry";
 import { useReplyForks } from "./forks/useReplyForks";
 import type { ForkRow } from "./forks/api";
 import type { Asks } from "./asks/types";
@@ -395,6 +397,19 @@ export function SessionView({
   const root = useRef<HTMLDivElement>(null);
   // Linear keys, PR numbers and the workspace's file paths in the conversation link themselves.
   const autolinks = useAutolinks(workspace);
+  // Wide enough for a fork beside the conversation (where the setting asks for it; else in its place).
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const measure = () => setWide(el.clientWidth >= SPLIT_MIN);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const forkSetting = useForkLayout();
+  const forkLayout = forkSetting === "beside" && wide ? "side" : "over";
   const forks = useReplyForks(agent, { root, onNotice, repaint: entries });
   const { open: openFork } = forks;
   // Escape, where the surface owns it: an open fork goes back to the conversation first.
@@ -473,7 +488,7 @@ export function SessionView({
   return (
     <div
       ref={root}
-      className={`session${surface?.className ? ` ${surface.className}` : ""}${forks.shown ? " fork-open" : ""}`}
+      className={`session${surface?.className ? ` ${surface.className}` : ""}${forks.shown ? ` fork-open fork-${forkLayout}` : ""}`}
       onClickCapture={(e) => {
         if (!openFileLink(e, workspace, onNotice)) openInAppBrowser(e);
       }}
@@ -717,6 +732,7 @@ export function SessionView({
       />
       {forks.shown && (
         <ForkPane
+          layout={forkLayout}
           agentId={agent.id}
           host={agent.host}
           forks={forks.forks}

@@ -44,6 +44,14 @@ async function waitFor<T>(read: () => T | undefined, ms = 10000): Promise<T> {
     await sleep(100);
   }
 }
+/** Until `check` holds (10 s at most). */
+async function until(check: () => Promise<boolean>, ms = 10000) {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error("Timed out waiting");
+    await sleep(100);
+  }
+}
 function world(
   opts: { running?: boolean; supported?: boolean; waiting?: boolean; startOnConclude?: boolean } = {},
 ) {
@@ -320,6 +328,50 @@ test("at any width the fork takes the conversation's place, header and composer 
   assert.ok(Math.abs(paneBox.x - sessionBox.x) <= 1 && Math.abs(paneBox.width - sessionBox.width) <= 1, "the whole conversation's width");
   assert.equal(await p.getByRole("tab").count(), 0);
   await p.getByText("New question").waitFor();
+  await close();
+});
+
+test("the header's button opens forks beside the conversation instead, resizable and kept; and back", async () => {
+  const w = world();
+  const { page, close } = await open(w, 1400);
+  await select(page, "Each bundle lives in two places.");
+  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  const p = pane(page);
+  await p.waitFor();
+  assert.equal(await p.getAttribute("data-layout"), "over");
+  await p.getByRole("button", { name: /Open forks beside the conversation/ }).click();
+  await until(async () => (await p.getAttribute("data-layout")) === "side");
+  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:forks:layout")), '"beside"');
+  const before = (await p.boundingBox())!;
+  const timeline = (await page.locator(".session > .timeline").boundingBox())!;
+  assert.ok(before.x >= timeline.x + timeline.width - 1, "the conversation keeps to the fork's left");
+  // Its left edge drags it wider; double-click puts the default back.
+  const edge = p.getByRole("separator", { name: "Resize the fork" });
+  const e = (await edge.boundingBox())!;
+  await page.mouse.move(e.x + e.width / 2, e.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(e.x + e.width / 2 - 300, e.y + 200, { steps: 5 });
+  await page.mouse.up();
+  const after = (await p.boundingBox())!;
+  assert.ok(Math.abs(after.width - (before.width + 300)) <= 2, `${after.width} vs ${before.width}`);
+  await edge.dblclick();
+  assert.ok(Math.abs((await p.boundingBox())!.width - before.width) <= 2);
+  // And back to the conversation's place.
+  await p.getByRole("button", { name: "Open forks in the conversation's place" }).click();
+  await until(async () => (await p.getAttribute("data-layout")) === "over");
+  await close();
+});
+
+test("beside, a narrow conversation still has the fork in its place", async () => {
+  const w = world();
+  const { page, close } = await open(w, undefined, 600);
+  await page.evaluate(() => localStorage.setItem("paseo-command:forks:layout", '"beside"'));
+  await page.reload();
+  await page.locator(".msg.assistant").first().waitFor();
+  await select(page, "Each bundle lives in two places.");
+  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await pane(page).waitFor();
+  assert.equal(await pane(page).getAttribute("data-layout"), "over");
   await close();
 });
 

@@ -910,8 +910,10 @@ the component Crew's drawer is.
   finished past three behind "N more finished"). A tree folds to one summary row ("3 forks · 1 subagent", "N waiting" /
   "N working"), folded by default and kept per card (`crew:sideTreeOpen`); ⌥-click or ⌘K ("Show every agent’s forks and
   subagents in the crew list", "Fold every …") folds or unfolds them all; what is open shows even folded. A fork opens in
-  the conversation's place (`ForkPane`, `.fork-pane` over the whole `.session`, header and composer too, at any width:
-  the side layout, its resize edge and the tabs are gone), a subagent its own conversation (`openSubagent`, the
+  the conversation's place (`ForkPane`, `.fork-pane` over the whole `.session`, header and composer too; the tabs are
+  gone), or beside it (the user's ask: the fork header's button, ⌘K "Open forks beside the conversation" / "…in the
+  conversation’s place", `forks/layoutSetting.ts`, `forks:layout` in localStorage, in place by default; beside only where
+  the conversation is at least `SPLIT_MIN` wide, its left edge resizing it, `forks:paneWidth`), a subagent its own conversation (`openSubagent`, the
   selection's `subagent`); the open row is marked and the card dimmed, and the card (a click) goes back to the main
   conversation (`clearShownFork`). The fork shown is shared page state (`forks/store.ts` `showFork`/`useShownFork`, by
   `Agent.id`), so the tree and a conversation's markers agree; a conversation's own fork changes are patched into the

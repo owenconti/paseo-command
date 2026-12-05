@@ -1,12 +1,16 @@
 /**
  * A reply fork's pane, in its conversation's place (header and composer too),
- * as another agent's conversation would be. It asks about the collected
+ * as another agent's conversation would be, or beside it, resizable (its
+ * header's button and ⌘K choose, `layoutSetting.ts`). It asks about the collected
  * pieces, then holds the fork's conversation with its helper, in the standard
  * chat input, with a way back, Send back and Close in its header. Moving
  * between forks is the markers' under the replies, and the crew list's tree.
  */
-import { useMemo, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Check, CornerUpLeft, LoaderCircle, TextQuote, X } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowLeft, Check, CornerUpLeft, LoaderCircle, Maximize2, PanelRight, TextQuote, X } from "lucide-react";
+import { readStore, writeStore } from "../api";
+import { ResizeEdge } from "../ResizeEdge";
+import { setForkLayout, useForkLayout } from "./layoutSetting";
 import { agentClientId } from "../agentIdentity";
 import { Composer, type Outgoing } from "../Composer";
 import { PermissionCard } from "../PermissionCard";
@@ -17,6 +21,12 @@ import type { ForkRow } from "./api";
 import { forkState } from "./store";
 import { FIRST_PROMPT_LEAD, forkName, type Quote } from "./types";
 import { InlineName } from "../InlineName";
+
+/** Beside the conversation: its width, dragged on its left edge; null is the default (`--fork-pane-w` in forks.css). */
+const PANE_WIDTH = "forks:paneWidth";
+const PANE_MIN = 320;
+/** The conversation beside it keeps at least this much. */
+const CHAT_KEEP = 320;
 
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -224,6 +234,7 @@ function Conversation({
 }
 
 export function ForkPane({
+  layout,
   agentId,
   host,
   forks,
@@ -239,6 +250,8 @@ export function ForkPane({
   onSendBack,
   onNotice,
 }: {
+  /** In the conversation's place ("over"), or beside it ("side": the setting, where the conversation is wide enough). */
+  layout: "side" | "over";
   /** The main agent's id. */
   agentId: string;
   host?: string;
@@ -259,13 +272,62 @@ export function ForkPane({
   const fork = shown === "draft" ? null : forks.find((f) => f.id === shown);
   const sending = !!fork && busy === `send:${fork.id}`;
   const state = fork ? forkState(fork) : null;
+  const setting = useForkLayout();
+  const pane = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState<number | null>(() => readStore<number | null>(PANE_WIDTH, null));
+  const session = () => pane.current?.closest<HTMLElement>(".session") ?? null;
+  const widthMax = () => Math.max(PANE_MIN, (session()?.clientWidth ?? window.innerWidth) - CHAT_KEEP);
+  const resize = (w: number | null) => {
+    const next = w === null ? null : Math.round(Math.max(PANE_MIN, Math.min(widthMax(), w)));
+    setWidth(next);
+    writeStore(PANE_WIDTH, next);
+  };
+  // Set on the session, whose padding keeps the conversation beside the pane.
+  useLayoutEffect(() => {
+    const el = session();
+    if (!el || layout !== "side" || width === null) return;
+    el.style.setProperty("--fork-pane-w", `min(${width}px, calc(100% - ${CHAT_KEEP}px))`);
+    return () => {
+      el.style.removeProperty("--fork-pane-w");
+    };
+  }, [width, layout]);
+  // Its width as drawn, for the edge to start a drag from (measured, as a render may come before the layout changes it).
+  const [drawn, setDrawn] = useState(440);
+  useLayoutEffect(() => {
+    const el = pane.current;
+    if (!el || layout !== "side") return;
+    const measure = () => setDrawn(el.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [layout]);
+  const beside = setting === "beside";
+  const layoutTip = beside
+    ? "Open forks in the conversation's place"
+    : `Open forks beside the conversation${layout === "over" ? " (where it's wide enough)" : ""}`;
   return (
     <section
+      ref={pane}
+      id="fork-pane"
       className="fork-pane"
       role="region"
       aria-label="Fork"
+      data-layout={layout}
       style={forkColour(fork ? fork.colour : draftColour)}
     >
+      {layout === "side" && (
+        <ResizeEdge
+          label="Resize the fork"
+          controls="fork-pane"
+          value={width ?? drawn}
+          min={PANE_MIN}
+          max={widthMax()}
+          grows="left"
+          onResize={resize}
+          onReset={() => resize(null)}
+        />
+      )}
       {/* A breadcrumb back to the main conversation: other forks are its markers', and the crew list's. */}
       <header className="fork-head">
         <button type="button" className="ghost-btn fork-back" onClick={onBack}>
@@ -287,8 +349,19 @@ export function ForkPane({
             </span>
           )}
         </span>
+        <span className="fork-tools">
+          {/* Where forks open: in the conversation's place, or beside it (kept for every fork). */}
+          <button
+            type="button"
+            className="icon-btn fork-layout"
+            aria-label={layoutTip}
+            data-tip={layoutTip}
+            onClick={() => setForkLayout(beside ? "replace" : "beside")}
+          >
+            {beside ? <Maximize2 size={14} /> : <PanelRight size={15} />}
+          </button>
         {fork && (
-          <span className="fork-tools">
+          <>
             <button
               type="button"
               className="ghost-btn"
@@ -313,8 +386,9 @@ export function ForkPane({
             >
               <X size={15} />
             </button>
-          </span>
+          </>
         )}
+        </span>
       </header>
       {fork ? (
         <>

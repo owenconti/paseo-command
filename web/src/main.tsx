@@ -119,6 +119,7 @@ import { toggleWrapSetting, useWrapSetting } from "./code/wrapSetting";
 import { SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, useCrewSide } from "./crew/sideStore";
 import { setEveryTree, useTreeCounts } from "./crew/SideTree";
 import { useShownForkAnywhere } from "./forks/store";
+import { setForkLayout, useForkLayout } from "./forks/layoutSetting";
 import { FILES_ASK_EVENT, askFilesTab, type FilesAsk } from "./code/filesAsks";
 import { useOpenAgentMode } from "./agentModeStore";
 import { CrewMap } from "./crew/CrewMap";
@@ -627,6 +628,7 @@ function App() {
   const crewTrees = useTreeCounts();
   // The fork shown in place of the open agent's conversation (forks/store.ts), for ⌘K's Rename.
   const shownFork = useShownForkAnywhere();
+  const forkLayout = useForkLayout();
   const filesWrap = useWrapSetting();
   const crewSideHidden = crewSide.hidden;
   // Reading an agent's conversation views it: Crew's drawer, or the session panel while it isn't hidden.
@@ -1569,6 +1571,15 @@ function App() {
             },
           ]
         : []),
+      // Where forks open (forks/layoutSetting.ts; the fork header's button): kept for every fork.
+      {
+        id: "fork-layout",
+        group: "Actions",
+        page: "Command" as const,
+        label: forkLayout === "beside" ? "Open forks in the conversation’s place" : "Open forks beside the conversation",
+        keywords: "fork thread side pane beside replace full layout split",
+        run: () => setForkLayout(forkLayout === "beside" ? "replace" : "beside"),
+      },
       ...(live
         ? [
             {
