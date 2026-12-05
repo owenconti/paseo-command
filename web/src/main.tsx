@@ -118,6 +118,7 @@ import { useGlanceData } from "./crew/Glance";
 import { toggleWrapSetting, useWrapSetting } from "./code/wrapSetting";
 import { SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, useCrewSide } from "./crew/sideStore";
 import { setEveryTree, useTreeCounts } from "./crew/SideTree";
+import { useShownForkAnywhere } from "./forks/store";
 import { FILES_ASK_EVENT, askFilesTab, type FilesAsk } from "./code/filesAsks";
 import { useOpenAgentMode } from "./agentModeStore";
 import { CrewMap } from "./crew/CrewMap";
@@ -624,6 +625,8 @@ function App() {
   const crewSide = useCrewSide();
   // The crew list's trees of forks and subagents (SideTree.tsx): how many show, and how many are unfolded.
   const crewTrees = useTreeCounts();
+  // The fork shown in place of the open agent's conversation (forks/store.ts), for ⌘K's Rename.
+  const shownFork = useShownForkAnywhere();
   const filesWrap = useWrapSetting();
   const crewSideHidden = crewSide.hidden;
   // Reading an agent's conversation views it: Crew's drawer, or the session panel while it isn't hidden.
@@ -1579,6 +1582,19 @@ function App() {
                 requestRename(target.kind, target.key);
               },
             },
+            // The fork shown in its conversation's place: its heading's name (ForkPane's InlineName).
+            ...(shownFork && shownFork.agent === a.id && shownFork.id !== "draft"
+              ? [
+                  {
+                    id: "rename-fork",
+                    group: "Actions",
+                    page: "Command" as const,
+                    label: "Rename the fork…",
+                    keywords: "fork thread title name side conversation",
+                    run: () => requestRename("fork", shownFork.id),
+                  },
+                ]
+              : []),
             ...(!running
               ? [
                   {

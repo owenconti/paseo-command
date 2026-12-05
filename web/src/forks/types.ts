@@ -30,11 +30,18 @@ export type Fork = {
   boundary: Boundary;
   quotes: Quote[];
   question: string;
+  /** A name given to it (renamed in its heading or ⌘K); its question otherwise. */
+  title?: string;
   colour: number;
   createdAt: string;
   closedAt?: string;
   sentBackAt?: string;
 };
+
+/** What a fork is called: its given name, else its question. */
+export const forkName = (f: Pick<Fork, "title" | "question">) => f.title || f.question;
+/** The longest name a fork is given. */
+export const MAX_FORK_NAME = 200;
 
 /** The lowest colour not in use, else round the palette. */
 export function nextColour(used: number[]): number {

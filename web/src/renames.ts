@@ -17,7 +17,7 @@ import { soundEvent } from "./soundCues";
 /** The longest name the server accepts (the daemon's agent title limit). */
 export const MAX_NAME = 200;
 
-export type RenameKind = "agent" | "workspace" | "project";
+export type RenameKind = "agent" | "workspace" | "project" | "fork";
 type Override = { name: string; saved: boolean; at: number };
 
 /** How long a saved name is shown before the fleet must have it. */
@@ -187,6 +187,8 @@ const RENAME_PATH: Record<RenameKind, string> = {
   agent: "agents",
   workspace: "workspaces",
   project: "projects",
+  // A fork's name is kept by its conversation (useReplyForks' `rename`); the route takes `name` too.
+  fork: "forks",
 };
 
 /**

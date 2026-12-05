@@ -13,6 +13,7 @@ import {
   createFork,
   listForks,
   markSent,
+  renameFork,
   reopenFork,
   type ForkRow,
 } from "./api";
@@ -183,6 +184,15 @@ export function useReplyForks(
     }
   };
 
+  const rename = async (id: string, title: string) => {
+    try {
+      update(await renameFork(id, title));
+    } catch (e) {
+      soundEvent("actionFailed");
+      onNotice(errorMessage(e));
+    }
+  };
+
   /** Ask the fork for its conclusion and send it to the main agent through
    *  its queue: delivered once it isn't working (it may start a turn while
    *  the conclusion is written), after anything queued before, never
@@ -218,6 +228,7 @@ export function useReplyForks(
     ask,
     open,
     close,
+    rename,
     back: () => setShown(null),
     show: setShown,
     sendBack,

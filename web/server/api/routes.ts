@@ -34,6 +34,7 @@ import {
   forksWithState,
   listForks,
   markFork,
+  renameFork,
 } from "../forks";
 import type { Fork } from "../../src/forks/types";
 import { finishGame, gamesRecord, nextGame, saveGameState } from "../games";
@@ -583,6 +584,7 @@ export async function handleApi(
             result = await concludeFork(await sdk(host), fork);
           } else if (action === "close" || action === "reopen" || action === "sent")
             result = markFork(fork, action);
+          else if (action === "rename") result = renameFork(fork, body.title ?? body.name);
           else return reply(404, { error: "Unknown endpoint" });
         } else if (agentAction)
           result = await agentCommand(parts[2], parts[1], body, mark);

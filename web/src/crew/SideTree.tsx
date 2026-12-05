@@ -9,6 +9,7 @@ import { readStore, writeStore } from "../api";
 import { shortAgo } from "../activity/rows";
 import { forkState } from "../forks/store";
 import type { ForkRow } from "../forks/api";
+import { forkName } from "../forks/types";
 import { subagentFacts, subagentOrder, subagentStatus, subagentWorking } from "../Subagents";
 import type { Subagent } from "../types";
 
@@ -107,12 +108,12 @@ export function SideTree({
           style={colour(f.colour)}
           data-closed={f.closedAt ? "" : undefined}
           aria-current={shownFork === f.id ? "true" : undefined}
-          title={f.question}
+          title={f.title ? `${f.title}\n${f.question}` : f.question}
           onClick={() => onFork(f.id)}
         >
           <i className="crew-tree-dot" aria-hidden="true" />
           <span className="crew-tree-text">
-            <span className="crew-tree-name">{f.question}</span>
+            <span className="crew-tree-name">{forkName(f)}</span>
             <span className="crew-tree-meta">
               <span className="crew-tree-state" data-tone={state.tone}>
                 {state.tone === "sent" && <Check size={11} aria-hidden="true" />}

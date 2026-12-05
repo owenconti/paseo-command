@@ -23,6 +23,9 @@ export const closeFork = (id: string) => act(id, "close");
 export const reopenFork = (id: string) => act(id, "reopen");
 export const markSent = (id: string) => act(id, "sent");
 
+/** Names the fork ("" goes back to its question). */
+export const renameFork = (id: string, title: string) => api<Fork>(`forks/${id}/rename`, { title });
+
 /** The fork's conclusion, as the message the main agent is sent. */
 export const concludeFork = (id: string) =>
   api<{ text: string }>(`forks/${id}/conclude`, {});

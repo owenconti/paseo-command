@@ -196,11 +196,21 @@
   padding: 4px var(--space-4) 10px;
   border-bottom: 1px solid var(--line);
 }
-.fork-context h3 {
+/* Its name (InlineName: the pencil on hover renames it), and the question beneath once it has a name. */
+.fork-context .inline-name {
   margin: 0 0 8px;
+}
+.fork-context .inline-name h2 {
+  margin: 0;
   font-size: var(--fs-md);
   font-weight: 600;
+  line-height: 1.35;
   color: var(--text);
+}
+.fork-context .fork-asked {
+  margin: -4px 0 8px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }
 .fork-start {
   flex: 1 1 0;

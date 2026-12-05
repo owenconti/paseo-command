@@ -169,6 +169,22 @@ test("every agent's forks are listed together, the open ones with their helpers'
   assert.equal((byId.get(shut.id) as { running?: boolean }).running, undefined, "closed forks aren't asked about");
 });
 
+test("rename: a fork takes a name (spaces collapsed); empty or its question goes back to the question", async () => {
+  const main = mainAgent();
+  const fork = (await post(`agents/${main}/forks`, { question: "Why two places?", quotes, boundary: { messageId: "r1" } })).data;
+  const named = await post(`forks/${fork.id}/rename`, { title: "  Bundle   storage " });
+  assert.equal(named.status, 200, JSON.stringify(named.data));
+  assert.equal(named.data.title, "Bundle storage");
+  assert.equal(named.data.question, "Why two places?");
+  const listed = await get(`agents/${main}/forks`);
+  assert.equal(listed.data.forks.find((f: { id: string }) => f.id === fork.id).title, "Bundle storage");
+  assert.equal((await post(`forks/${fork.id}/rename`, { title: "" })).data.title, undefined);
+  await post(`forks/${fork.id}/rename`, { title: "Named" });
+  assert.equal((await post(`forks/${fork.id}/rename`, { title: "Why two places?" })).data.title, undefined);
+  assert.equal((await post(`forks/${fork.id}/rename`, { title: "x".repeat(201) })).status, 400);
+  assert.equal((await post(`forks/${fork.id}/rename`, { title: 5 })).status, 400);
+});
+
 test("an unknown fork is refused", async () => {
   const r = await post("forks/fork_nope/close", {});
   assert.equal(r.status, 400);

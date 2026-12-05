@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import {
   FIRST_PROMPT_LEAD,
   FORK_LABEL,
+  MAX_FORK_NAME,
   nextColour,
   type Boundary,
   type Fork,
@@ -258,6 +259,17 @@ export function markFork(fork: Fork, action: "close" | "reopen" | "sent") {
   if (action === "close") next.closedAt = new Date().toISOString();
   if (action === "reopen") delete next.closedAt;
   if (action === "sent") next.sentBackAt = new Date().toISOString();
+  return saveFork(next);
+}
+
+/** Names the fork (spaces collapsed, at most MAX_FORK_NAME); an empty name, or its question, goes back to the question. */
+export function renameFork(fork: Fork, raw: unknown) {
+  if (typeof raw !== "string") throw new Error("A fork's name must be text.");
+  const title = raw.replace(/\s+/g, " ").trim();
+  if (title.length > MAX_FORK_NAME) throw new Error(`A fork's name is at most ${MAX_FORK_NAME} characters.`);
+  const next = { ...fork };
+  if (!title || title === fork.question) delete next.title;
+  else next.title = title;
   return saveFork(next);
 }
 

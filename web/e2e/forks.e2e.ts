@@ -120,6 +120,10 @@ function world(
         if (m[2] === "close") fork.closedAt = new Date().toISOString();
         if (m[2] === "reopen") delete fork.closedAt;
         if (m[2] === "sent") fork.sentBackAt = new Date().toISOString();
+        if (m[2] === "rename") {
+          if (body.title && body.title !== fork.question) (fork as any).title = body.title;
+          else delete (fork as any).title;
+        }
         return fork;
       }
       if (path === "/api/agents/a1/send" || path === "/api/agents/h1/send") return true;
@@ -405,6 +409,31 @@ test("close leaves a marker; clicking it reopens the fork", async () => {
   await marker.click();
   await waitFor(() => w.posts.find((p) => p.path === "/api/forks/fork_1/reopen"));
   await pane(page).getByText("Fork answer about bundles.").waitFor();
+  await close();
+});
+
+test("a fork is renamed in its heading (the pencil, or ⌘K); its marker takes the name, its question stays beneath", async () => {
+  const w = world();
+  const { page, close } = await forked(w);
+  const p = pane(page);
+  await p.getByRole("heading", { name: "Why two places?" }).hover();
+  await p.getByRole("button", { name: "Rename fork" }).click();
+  const field = p.getByRole("textbox", { name: "Rename fork" });
+  await field.fill("Bundle storage");
+  await field.press("Enter");
+  const renamed = await waitFor(() => w.posts.find((x) => x.path === "/api/forks/fork_1/rename"));
+  assert.equal(renamed.body.title, "Bundle storage");
+  await p.getByRole("heading", { name: "Bundle storage" }).waitFor();
+  await p.locator(".fork-asked", { hasText: "Why two places?" }).waitFor();
+  // ⌘K asks for the same field.
+  await page.keyboard.press("Meta+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("combobox").fill("rename the fork");
+  await palette.getByRole("option", { name: /Rename the fork/ }).click();
+  await p.getByRole("textbox", { name: "Rename fork" }).waitFor();
+  await page.keyboard.press("Escape");
+  await p.getByRole("button", { name: "Main conversation" }).click();
+  await page.getByRole("button", { name: /Fork: Bundle storage/ }).waitFor();
   await close();
 });
 

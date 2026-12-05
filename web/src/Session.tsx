@@ -111,6 +111,7 @@ import { HeaderLinks } from "./HeaderLinks";
 import type { DraftSettings } from "./Dispatch";
 import { ForkPill } from "./forks/ForkPill";
 import { ForkPane, ForkPieces } from "./forks/ForkPane";
+import { forkName } from "./forks/types";
 import { useReplyForks } from "./forks/useReplyForks";
 import type { ForkRow } from "./forks/api";
 import type { Asks } from "./asks/types";
@@ -422,10 +423,10 @@ export function SessionView({
               type="button"
               className={`fork-marker${f.closedAt ? " closed" : ""}`}
               style={{ "--fork": `var(--fork-${f.colour})` } as CSSProperties}
-              aria-label={`Fork: ${f.question.slice(0, 40)}${f.waiting ? " · waiting" : ""}`}
+              aria-label={`Fork: ${forkName(f).slice(0, 40)}${f.waiting ? " · waiting" : ""}`}
               onClick={() => void openFork(f.id)}
             >
-              {f.question.slice(0, 40)}
+              {forkName(f).slice(0, 40)}
               {f.waiting && <span className="waiting">waiting</span>}
             </button>
           ))}
@@ -727,6 +728,7 @@ export function SessionView({
           onAsk={forks.ask}
           onRemove={forks.removeCollected}
           onClose={(id) => void forks.close(id)}
+          onRename={(id, title) => void forks.rename(id, title)}
           onSendBack={(id) => void forks.sendBack(id, { running })}
           onNotice={onNotice}
         />

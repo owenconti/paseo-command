@@ -15,7 +15,8 @@ import { useAgentSession } from "../useAgentSession";
 import type { Agent } from "../types";
 import type { ForkRow } from "./api";
 import { forkState } from "./store";
-import { FIRST_PROMPT_LEAD, type Quote } from "./types";
+import { FIRST_PROMPT_LEAD, forkName, type Quote } from "./types";
+import { InlineName } from "../InlineName";
 
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -155,7 +156,7 @@ function Conversation({
       id,
       daemonId: fork.helperId,
       shortId: fork.helperId.slice(0, 7),
-      name: fork.question,
+      name: forkName(fork),
       provider: s.detail?.Provider || "claude",
       status: s.running ? "running" : s.detail?.Status || "idle",
       cwd: s.detail?.Cwd || "",
@@ -234,6 +235,7 @@ export function ForkPane({
   onAsk,
   onRemove,
   onClose,
+  onRename,
   onSendBack,
   onNotice,
 }: {
@@ -249,6 +251,8 @@ export function ForkPane({
   onAsk: (question: string) => Promise<boolean>;
   onRemove: (i: number) => void;
   onClose: (id: string) => void;
+  /** Names the fork ("" or its question: back to the question). */
+  onRename: (id: string, title: string) => void;
   onSendBack: (id: string) => void;
   onNotice: (message: string) => void;
 }) {
@@ -315,7 +319,15 @@ export function ForkPane({
       {fork ? (
         <>
           <div className="fork-context">
-            <h3>{fork.question}</h3>
+            {/* Its name, renamed in place (the pencil, a double-click or ⌘K); a named fork keeps its question beneath. */}
+            <InlineName
+              kind="fork"
+              renameKey={fork.id}
+              shown={forkName(fork)}
+              value={forkName(fork)}
+              onSave={(name) => onRename(fork.id, name)}
+            />
+            {fork.title && <p className="fork-asked">{fork.question}</p>}
             <ForkPieces quotes={fork.quotes} label="Asked about" colour={fork.colour} />
           </div>
           <Conversation key={fork.id} fork={fork} host={host} onNotice={onNotice} />

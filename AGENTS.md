@@ -917,7 +917,11 @@ the component Crew's drawer is.
   `Agent.id`), so the tree and a conversation's markers agree; a conversation's own fork changes are patched into the
   tree at once (`patchFork`). Every agent's forks: `GET /api/forks` (`allForks` in `server/forks.ts`; the open ones with
   their helpers' state, per reachable host), polled every 10 s while the list shows. The fork's header: "← Main
-  conversation / ● Fork · state", Send back, Close. Tests: `e2e/crew.e2e.ts`, `e2e/forks.e2e.ts`, `server/api/forks.test.ts`.
+  conversation / ● Fork · state", Send back, Close. A fork is renamed in its heading (the user's ask: `InlineName`, kind
+  `fork`: the pencil, a double-click, or ⌘K "Rename the fork…" while one shows); `POST /api/forks/:id/rename {title}`
+  (`renameFork`: spaces collapsed, at most 200; empty, or its question, goes back to the question) keeps `title` on the
+  record, and `forkName` (`forks/types.ts`) shows it in the tree, the markers and the heading, the question beneath once
+  named. Tests: `e2e/crew.e2e.ts`, `e2e/forks.e2e.ts`, `server/api/forks.test.ts`.
 - The session panel (`FloatingPanel`, one column; what is open as the same `CrewDetail`) no longer shows anywhere: in the
   macOS app what is open is the Command tab's (above), and a browser's page is always Crew (main's `panelAbsent` =
   `crewShown || detailEmpty || macApp()`: the panel takes no width, the bar's panel buttons go, and ⌘B does nothing). It keeps its side, width and ⌘B; choosing something (J/K, ⌘K, a
