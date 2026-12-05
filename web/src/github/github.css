@@ -409,8 +409,55 @@
   vertical-align: 1px;
   color: color-mix(in srgb, var(--label) 55%, var(--text-strong));
 }
+.gh-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
 .gh-labels .gh-label {
-  margin: 0 4px 4px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  margin: 0;
+}
+/* The ×, its room kept, shown on the label's hover or focus. */
+.gh-label-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+}
+.gh-label:hover .gh-label-remove,
+.gh-label-remove:focus-visible {
+  opacity: 1;
+}
+.gh-label-remove:hover {
+  background: color-mix(in srgb, var(--label) 30%, transparent);
+}
+.gh-label-remove:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+/* A label's colour in its picker. */
+.gh-label-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1px solid color-mix(in srgb, var(--label) 70%, var(--text-strong));
+  border-radius: 50%;
+  background: var(--label);
 }
 .gh-repo {
   flex-shrink: 0;

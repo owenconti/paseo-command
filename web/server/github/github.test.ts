@@ -83,6 +83,8 @@ test("a PR's detail: files, conversation, threads, commits, checks and reviewers
   assert.deepEqual(pr.reviewers, [{ kind: "user", login: "me", name: "Me", requested: true, verdict: null }]);
   assert.deepEqual(pr.assignees, [{ login: "ada", name: "Ada", avatarUrl: "https://avatars.githubusercontent.com/u/1?v=4" }]);
   assert.deepEqual((fake.calls[0]!.body as { variables: unknown }).variables, { owner: "owen", name: "app", number: 7 });
+  assert.deepEqual(pr.labels, [{ name: "bug", color: "d73a4a" }]);
+  assert.equal(pr.canLabel, true, "WRITE on the repository");
 });
 
 test("a PR's review threads: where each is, its hunk, its state, its comments' reviews, in the same query", async () => {
@@ -318,6 +320,13 @@ test("writes send exactly what was asked, and clear the PR's cached read", async
   assert.deepEqual(fake.writes.at(-1), { method: "POST", path: "repos/owen/app/issues/7/assignees", input: { assignees: ["me"] } });
   await ask("/api/github/m/assignees", "POST", { repo: "owen/app", number: 7, action: "remove", users: ["ada"] });
   assert.deepEqual(fake.writes.at(-1), { method: "DELETE", path: "repos/owen/app/issues/7/assignees", input: { assignees: ["ada"] } });
+  await ask("/api/github/m/labels", "POST", { repo: "owen/app", number: 7, action: "add", labels: ["bug", "Bug", "needs review"] });
+  assert.deepEqual(fake.writes.at(-1), { method: "POST", path: "repos/owen/app/issues/7/labels", input: { labels: ["bug", "needs review"] } });
+  await ask("/api/github/m/labels", "POST", { repo: "owen/app", number: 7, action: "remove", labels: ["bug", "area/ui ✨"] });
+  assert.deepEqual(fake.writes.slice(-2), [
+    { method: "DELETE", path: "repos/owen/app/issues/7/labels/bug", input: undefined },
+    { method: "DELETE", path: `repos/owen/app/issues/7/labels/${encodeURIComponent("area/ui ✨")}`, input: undefined },
+  ]);
   // The PR is read again after a write.
   const before = fake.calls.length;
   await ask("/api/github/q/pr?repo=owen/app&number=7");
@@ -365,6 +374,19 @@ test("write inputs are checked field by field", async () => {
   assert.throws(() => checkWrite("assignees", { repo: "owen/app", number: 7, action: "add", users: [] }));
   assert.throws(() => checkWrite("assignees", { repo: "owen/app", number: 7, action: "add", users: Array.from({ length: 11 }, (_, i) => `u${i}`) }));
   assert.throws(() => checkWrite("assignees", { repo: "owen/app", number: 7, action: "add", users: ["ada"], teams: [] }));
+  const labels = { repo: "owen/app", number: 7, action: "add", labels: ["bug"] };
+  assert.doesNotThrow(() => checkWrite("labels", labels));
+  for (const bad of [
+    { ...labels, labels: [] },
+    { ...labels, labels: ["   "] },
+    { ...labels, labels: ["a\nb"] },
+    { ...labels, labels: ["x".repeat(101)] },
+    { ...labels, labels: Array.from({ length: 101 }, (_, i) => `l${i}`) },
+    { ...labels, labels: "bug" },
+    { ...labels, action: "set" },
+    { ...labels, users: [] },
+  ])
+    assert.throws(() => checkWrite("labels", bad), JSON.stringify(bad).slice(0, 80));
   assert.equal((await ask("/api/github/m/review", "POST", { ...review, event: "MERGE" })).status, 400);
   assert.equal((await ask("/api/github/m/squash", "POST", review)).status, 404);
   assert.equal((await ask("/api/github/m/merge", "POST", review)).status, 400);
@@ -664,6 +686,33 @@ test("a repository's teams, for its reviewers: by name, none when the token can'
   assert.deepEqual((await ask("/api/github/q/teams?repo=owen/app")).body, { repo: "owen/app", teams: [] });
   assert.equal((await ask("/api/github/q/teams?repo=nope")).status, 400);
   assert.equal((await ask("/api/github/q/teams?repo=owen/app&x=1")).status, 400);
+});
+
+test("a repository's labels, for a PR's label picker: by name, with their colours and descriptions", async () => {
+  fake.labels.set("acme/web", [
+    { name: "needs review", color: "FBCA04", description: " Waiting on someone " },
+    { name: "bug", color: "d73a4a", description: "" },
+    { name: "odd", color: "red" },
+    { name: "", color: "000000" },
+  ]);
+  const r = await ask("/api/github/q/labels?repo=acme/web");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body, {
+    repo: "acme/web",
+    labels: [
+      { name: "bug", color: "d73a4a" },
+      { name: "needs review", color: "FBCA04", description: "Waiting on someone" },
+      { name: "odd", color: "888888" },
+    ],
+  });
+  assert.equal(fake.calls.at(-1)!.path, "repos/acme/web/labels");
+  assert.equal((await ask("/api/github/q/labels?repo=nope")).status, 400);
+  // A PR's own labels: all of them (the list rows read 10), and whether the token may change them.
+  const pr = fakePr({ number: 8 });
+  fake.prs.set("owen/app#8", { ...pr, allLabels: { nodes: [{ name: "bug", color: "d73a4a" }, { name: "ui", color: "1d76db" }] }, baseRepo: { ...(pr.baseRepo as object), viewerPermission: "READ" } });
+  const detail = (await ask("/api/github/q/pr?repo=owen/app&number=8")).body;
+  assert.deepEqual(detail.labels.map((l: { name: string }) => l.name), ["bug", "ui"]);
+  assert.equal(detail.canLabel, false, "READ can't label");
 });
 
 test("searches keep under GitHub's 30 a minute, answering the last answer meanwhile", async () => {

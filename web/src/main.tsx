@@ -2403,6 +2403,7 @@ function App() {
                             ]
                           : []),
                         command("github-assignees", "Assign…", "assign assignee assignees unassign people person owner pull request"),
+                        ...(v.pr.canLabel ? [command("github-labels", "Edit labels…", "label labels tag tags add remove pull request")] : []),
                         ...v.pr.actions.map((a) => command("github-merge", a.label, `pull request ${PR_ACTION_WORDS[a.action.kind]}`, undefined, a.action)),
                         ...(v.pr.open
                           ? [

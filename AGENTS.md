@@ -525,7 +525,13 @@ and GitHub publication; report the published version and release link.
   request or remove reviews and assign or unassign; a row re-requests a reviewer's review or removes a request or an assignee
   (`POST /api/github/m/reviewers` over REST `requested_reviewers`, `m/assignees` over `issues/:n/assignees`, `action` add or remove,
   each login and team slug checked); shown at once, put back with a notice if GitHub refuses (`withReviewers`, `withAssignees`);
-  ⌘K "Request review…" (open PRs) and "Assign…". Merge (`MergeBox.tsx`, `merge.ts`), GitHub's merge box: merged by whom, closed, or each
+  ⌘K "Request review…" (open PRs) and "Assign…". Then Labels (the user's ask): the PR's labels (all of them, `allLabels` in the
+  `q/pr` read; list rows read 10), each with a × on hover, and a gear opening a picker of the repository's labels (`GET
+  /api/github/q/labels?repo=`, `readLabels`, REST `repos/:repo/labels`, by name, with colour and description, to `LABELS_MAX` 300, kept as
+  the people are) to add or remove them (`POST /api/github/m/labels`, `action` add (REST `issues/:n/labels`) or remove (a `DELETE` per
+  label; one already gone counts as removed), each name checked by `LABEL_NAME`); shown at once, put back with a notice if GitHub refuses
+  (`withLabels`); the gear, the × and ⌘K "Edit labels…" only where the token may label (`canLabel`: triage or above, the base
+  repository's `viewerPermission`). Merge (`MergeBox.tsx`, `merge.ts`), GitHub's merge box: merged by whom, closed, or each
   thing blocking it (draft, conflicts, behind, changes requested, review required, checks failing or pending, else the base branch's rules;
   failing checks that aren't required only warn), auto-merge (its method, who turned it on, when) and the merge queue (position, state), then
   a button for each action that applies (`mergeActions`): only where it applies and the token may, from the `q/pr` read's `merge`

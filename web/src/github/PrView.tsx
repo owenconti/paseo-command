@@ -31,10 +31,10 @@ export type PrToOpen = { repo: string; number: number; title: string; url: strin
 import type { PaseoMatch, PrHead } from "./paseo";
 import { mergeLeads, type MergeAction } from "./merge";
 import { MergeHeader, MergeSection, useMergeBox, type MergeBox } from "./MergeBox";
-import { Assignees, ChecksSummary, Reviewers, type PeopleChange, type PickerControl } from "./PrSide";
+import { Assignees, ChecksSummary, Labels, Reviewers, type LabelChange, type PeopleChange, type PickerControl } from "./PrSide";
 import { conversationOf } from "./conversation";
 import { ConversationThread } from "./ThreadView";
-import type { DraftComment, Person, PrDetail, PrDiff, PrReviewer, ReviewEvent, ReviewThread, Viewer } from "./types";
+import type { DraftComment, Label, Person, PrDetail, PrDiff, PrReviewer, ReviewEvent, ReviewThread, Viewer } from "./types";
 
 const VERDICT_LABEL: Record<ReviewEvent, string> = {
   COMMENT: "Comment",
@@ -55,13 +55,15 @@ const REVIEW_STATE_LABEL = { approved: "approved these changes", changes: "reque
 export type PrViewApi = {
   openReview: (verdict?: ReviewEvent) => void;
   focusComment: () => void;
-  /** Opens the Reviewers or Assignees picker (on Conversation). */
-  editPeople: (which: "reviewers" | "assignees") => void;
+  /** Opens the Reviewers, Assignees or Labels picker (on Conversation). */
+  editSide: (which: SideSection) => void;
   /** One of the merge box's actions (`merge.ts`): a merge, auto-merge or close opens its confirmation. */
   mergeAction: (action: MergeAction) => void;
   /** The Conversation's line comments: resolved ones shown or folded, every review's threads folded or unfolded. */
   threads: (what: ThreadsCommand) => void;
 };
+
+export type SideSection = "reviewers" | "assignees" | "labels";
 
 export type ThreadsCommand = "show-resolved" | "hide-resolved" | "fold" | "unfold";
 /** What ⌘K says of the Conversation's line comments. */
@@ -96,6 +98,19 @@ export function withAssignees(pr: PrDetail, c: PeopleChange): PrDetail {
   if (c.action === "remove") return { ...pr, assignees: pr.assignees.filter((a) => !c.users.some((u) => same(u.login, a.login))) };
   const added = c.users.filter((u) => !pr.assignees.some((a) => same(a.login, u.login))).map(personOf);
   return { ...pr, assignees: [...pr.assignees, ...added] };
+}
+
+/** The PR with a labels change shown. */
+export function withLabels(pr: PrDetail, c: LabelChange): PrDetail {
+  const touched = (l: Label) => c.labels.some((x) => x.name === l.name);
+  if (c.action === "remove") return { ...pr, labels: pr.labels.filter((l) => !touched(l)) };
+  return { ...pr, labels: [...pr.labels, ...c.labels.filter((x) => !pr.labels.some((l) => l.name === x.name))] };
+}
+
+/** Puts back what a refused labels change touched, from the PR as it was, leaving the others as they are now. */
+function undoLabels(before: PrDetail, c: LabelChange) {
+  const touched = (l: Label) => c.labels.some((x) => x.name === l.name);
+  return (now: PrDetail): PrDetail => ({ ...now, labels: [...now.labels.filter((l) => !touched(l)), ...before.labels.filter(touched)] });
 }
 
 /** Puts back what a refused change touched, from the PR as it was, leaving everything else as it is now. */
@@ -210,9 +225,11 @@ function Conversation({
   onComment,
   onReviewers,
   onAssignees,
+  onLabels,
   onExternal,
   reviewersControl,
   assigneesControl,
+  labelsControl,
   mergeBox,
   showResolved,
   folded,
@@ -235,9 +252,11 @@ function Conversation({
   onComment: (body: string) => Promise<boolean>;
   onReviewers: (change: PeopleChange) => void;
   onAssignees: (change: PeopleChange) => void;
+  onLabels: (change: LabelChange) => void;
   onExternal: (url: string) => void;
   reviewersControl: React.MutableRefObject<PickerControl | null>;
   assigneesControl: React.MutableRefObject<PickerControl | null>;
+  labelsControl: React.MutableRefObject<PickerControl | null>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -391,18 +410,7 @@ function Conversation({
       <aside className="gh-conversation-side" aria-label="About this pull request">
         <Reviewers pr={pr} onChange={onReviewers} control={reviewersControl} />
         <Assignees pr={pr} onChange={onAssignees} control={assigneesControl} />
-        {pr.labels.length > 0 && (
-          <>
-            <h4>Labels</h4>
-            <p className="gh-labels">
-              {pr.labels.map((l) => (
-                <span key={l.name} className="gh-label" style={{ ["--label" as string]: `#${l.color}` }}>
-                  {l.name}
-                </span>
-              ))}
-            </p>
-          </>
-        )}
+        <Labels pr={pr} onChange={onLabels} control={labelsControl} />
         <h4>Merge</h4>
         <MergeSection pr={pr} box={mergeBox} />
         {pr.checkRuns.length > 0 && (
@@ -676,6 +684,21 @@ export function PrView({
   );
   const onReviewers = useCallback((c: PeopleChange) => changePeople("reviewers", c), [changePeople]);
   const onAssignees = useCallback((c: PeopleChange) => changePeople("assignees", c), [changePeople]);
+  const labelsControl = useRef<PickerControl | null>(null);
+  const onLabels = useCallback(
+    (c: LabelChange) => {
+      if (!pr || !c.labels.length) return;
+      const before = pr;
+      patch<PrDetail>(prPath, (p) => withLabels(p, c));
+      const labels = c.labels.map((l) => l.name);
+      githubWrite("labels", { repo, number, action: c.action, labels }).then(afterWrite, (e) => {
+        patch<PrDetail>(prPath, undoLabels(before, c));
+        const what = `${c.action === "add" ? "add" : "remove"} the label${labels.length > 1 ? "s" : ""} ${labels.join(", ")}`;
+        onNotice(`Couldn’t ${what}: ${errorMessage(e)}`);
+      });
+    },
+    [pr, prPath, repo, number, afterWrite, onNotice],
+  );
 
   const mergeBox = useMergeBox({ pr, prPath, onNotice });
   // One panel at a time beneath the header's buttons.
@@ -727,9 +750,10 @@ export function PrView({
       if (v && !(pr?.viewerIsAuthor && v !== "COMMENT")) setVerdict(v);
       setReviewOpen(true);
     },
-    editPeople: (which) => {
+    editSide: (which) => {
       setTab("conversation");
-      setTimeout(() => (which === "reviewers" ? reviewersControl : assigneesControl).current?.open(), 0);
+      const control = { reviewers: reviewersControl, assignees: assigneesControl, labels: labelsControl }[which];
+      setTimeout(() => control.current?.open(), 0);
     },
     mergeAction: (a) => mergeBox.run(a),
     threads: (what) => {
@@ -894,9 +918,11 @@ export function PrView({
               onComment={comment}
               onReviewers={onReviewers}
               onAssignees={onAssignees}
+              onLabels={onLabels}
               onExternal={onExternal}
               reviewersControl={reviewersControl}
               assigneesControl={assigneesControl}
+              labelsControl={labelsControl}
               mergeBox={mergeBox}
               showResolved={showResolved}
               folded={folded}

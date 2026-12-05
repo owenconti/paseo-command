@@ -207,6 +207,8 @@ export type FakeGithub = {
   members: Map<string, Raw[]>;
   /** The teams with access to a repository, by `owner/name`, as REST lists them (`{ slug, name }`), or GitHub's refusal. */
   teams: Map<string, Raw[] | FakeAnswer>;
+  /** A repository's labels, by `owner/name`, as REST lists them (`{ name, color, description }`), or GitHub's refusal. */
+  labels: Map<string, Raw[] | FakeAnswer>;
   /** The viewer's repositories, repositories by `owner/name` (lowercase), and owners' (by lowercase login), for the repos query. */
   viewerRepos: Raw[];
   repos: Map<string, Raw>;
@@ -270,6 +272,7 @@ export function installFakeGithub(opts: { enabled?: boolean; token?: string | nu
     people: new Map(),
     members: new Map(),
     teams: new Map(),
+    labels: new Map(),
     viewerRepos: [],
     repos: new Map(),
     owners: new Map(),
@@ -405,6 +408,11 @@ export function installFakeGithub(opts: { enabled?: boolean; token?: string | nu
     if (req.method === "GET" && teams) {
       const t = fake.teams.get(teams[1]!);
       return t === undefined ? { json: [] } : Array.isArray(t) ? { json: t } : t;
+    }
+    const labels = /^repos\/([\w.-]+\/[\w.-]+)\/labels$/.exec(req.path);
+    if (req.method === "GET" && labels) {
+      const l = fake.labels.get(labels[1]!);
+      return l === undefined ? { json: [] } : Array.isArray(l) ? { json: l } : l;
     }
     const rules = /^repos\/([\w.-]+\/[\w.-]+)\/rules\/branches\/(.+)$/.exec(req.path);
     if (req.method === "GET" && rules) {

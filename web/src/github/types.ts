@@ -96,8 +96,15 @@ export type PrRow = {
   reviewDecision: ReviewDecision | null;
   checks: ChecksState | null;
   yourReview: YourReview | null;
-  labels: { name: string; color: string }[];
+  labels: Label[];
 };
+
+/** A label: its name, its colour (six hex digits, no #) and, from the repository's list, its description. */
+export type Label = { name: string; color: string; description?: string };
+/** `GET /api/github/q/labels?repo=owner/name`: the repository's labels by name (at most `LABELS_MAX`; `more` when it has others). */
+export type RepoLabels = { repo: string; labels: Label[]; more?: boolean };
+/** A label's name as GitHub allows it: up to 100 characters, no control characters, not only spaces. */
+export const LABEL_NAME = /^(?=.*\S)[^\u0000-\u001f\u007f]{1,100}$/;
 
 /**
  * `GET /api/github/q/prs?scope=…`: open PRs, most recently updated first (at most 50).
@@ -259,6 +266,8 @@ export type PrDetail = PrRow & {
   /** Who's asked to review (people and teams) and who has reviewed, with their latest verdict; never the author. */
   reviewers: PrReviewer[];
   assignees: Person[];
+  /** Whether the token may add and remove its labels (triage, write, maintain or admin on the repository). */
+  canLabel: boolean;
   /** What its merge box shows and allows (`merge.ts` says what's blocking it). */
   merge: PrMerge;
 };
@@ -361,6 +370,8 @@ export type GithubWriteInputs = {
   reviewers: { repo: string; number: number; action: "add" | "remove"; users: string[]; teams: string[] };
   /** Assigns people to the PR, or unassigns them. */
   assignees: { repo: string; number: number; action: "add" | "remove"; users: string[] };
+  /** Adds labels to the PR, or removes them, by name. */
+  labels: { repo: string; number: number; action: "add" | "remove"; labels: string[] };
   /**
    * Merges it with one of the repository's methods (title and message for merge and squash), at `headSha`
    * (the head it was read at, so nothing pushed since merges unseen). An administrator's merge goes past unmet requirements.
@@ -390,6 +401,7 @@ export const GITHUB_WRITES: GithubWriteName[] = [
   "viewed",
   "reviewers",
   "assignees",
+  "labels",
   "merge",
   "autoMerge",
   "queue",
@@ -402,6 +414,8 @@ export const GITHUB_WRITES: GithubWriteName[] = [
 /** At most this many people (or teams) in one reviewers or assignees write, as GitHub allows (10 assignees, 15 reviewers). */
 export const MAX_REVIEWERS = 15;
 export const MAX_ASSIGNEES = 10;
+/** At most this many labels in one labels write (GitHub allows 100 on a pull request). */
+export const MAX_LABELS = 100;
 /** A team's slug. */
 export const TEAM_SLUG = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 export type GithubWriteResult = { ok: true; url?: string; stars?: GithubStars; /** A merge: GitHub merged it (false: it was queued or auto-merge took it). */ merged?: boolean };

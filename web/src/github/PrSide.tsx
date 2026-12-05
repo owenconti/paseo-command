@@ -3,9 +3,9 @@ import { ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, Circle
 import { Picker, type PickerOption } from "../Picker";
 import { readPath, useGithubRead } from "./api";
 import { Avatar, ChecksIcon, CHECKS_LABEL } from "./bits";
-import type { Person, PrCheck, PrDetail, PrReviewer, RepoPeople, RepoTeams, ReviewVerdict, Team } from "./types";
+import type { Label, Person, PrCheck, PrDetail, PrReviewer, RepoLabels, RepoPeople, RepoTeams, ReviewVerdict, Team } from "./types";
 
-/** The PR side panel's people (reviewers, assignees) and checks: what GitHub's sidebar and merge box show. */
+/** The PR side panel's people (reviewers, assignees), labels and checks: what GitHub's sidebar and merge box show. */
 
 /** People and teams to ask or assign (`add`), or no longer (`remove`), as the picker or a row names them. */
 export type PeopleChange = { action: "add" | "remove"; users: Person[]; teams: Team[] };
@@ -308,6 +308,90 @@ function AssigneePicker({ pr, onChange, onClose }: { pr: PrDetail; onChange: (ch
       onClose={onClose}
     />
   );
+}
+
+// ── Labels ───────────────────────────────────────────────────────────────────
+/** Labels to add to the PR (`add`) or take off it (`remove`), as the picker or a label's × names them. */
+export type LabelChange = { action: "add" | "remove"; labels: Label[] };
+
+const labelColor = (l: Label) => ({ ["--label" as string]: `#${l.color}` });
+
+/**
+ * Labels: the PR's, each removable from its ×; the gear's picker (the
+ * repository's labels) adds and removes them. Neither shows where the token
+ * may not label (below triage on the repository).
+ */
+export function Labels({
+  pr,
+  onChange,
+  control,
+}: {
+  pr: PrDetail;
+  onChange: (change: LabelChange) => void;
+  control?: React.MutableRefObject<PickerControl | null>;
+}) {
+  return (
+    <>
+      <SectionHead
+        title="Labels"
+        tip="Edit labels…"
+        disabled={!pr.canLabel}
+        control={control}
+        picker={(close) => <LabelPicker pr={pr} onChange={onChange} onClose={close} />}
+      />
+      {pr.labels.length ? (
+        <ul className="gh-labels" aria-label="Labels">
+          {pr.labels.map((l) => (
+            <li key={l.name} className="gh-label" style={labelColor(l)} data-tip={l.description}>
+              {l.name}
+              {pr.canLabel && (
+                <button
+                  className="gh-label-remove"
+                  aria-label={`Remove the label ${l.name}`}
+                  data-tip="Remove label"
+                  onClick={() => onChange({ action: "remove", labels: [l] })}
+                >
+                  <X size={10} aria-hidden="true" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="gh-hint">No labels</p>
+      )}
+    </>
+  );
+}
+
+/** The repository's labels by name, then any of the PR's it didn't list; those on the PR ticked. */
+function LabelPicker({ pr, onChange, onClose }: { pr: PrDetail; onChange: (change: LabelChange) => void; onClose: () => void }) {
+  const repoLabels = useGithubRead<RepoLabels>(readPath("labels", { repo: pr.repo }));
+  const known = new Map<string, Label>();
+  for (const l of [...(repoLabels.data?.labels ?? []), ...pr.labels]) if (!known.has(l.name)) known.set(l.name, l);
+  const options: PickerOption<string>[] = [...known.values()].map((l) => ({
+    value: l.name,
+    text: l.name,
+    icon: <span className="gh-label-dot" style={labelColor(l)} aria-hidden="true" />,
+    ...(l.description ? { hint: l.description, keywords: l.description } : {}),
+  }));
+  const chosen = pr.labels.map((l) => l.name);
+  const note = repoLabels.unavailable
+    ?? (repoLabels.loading && !repoLabels.data
+      ? `Loading ${pr.repo}'s labels…`
+      : repoLabels.data?.more
+        ? `Showing ${pr.repo}'s first ${repoLabels.data.labels.length} labels`
+        : repoLabels.data && !options.length
+          ? `${pr.repo} has no labels`
+          : undefined);
+  const pick = (value: string[]) => {
+    const of = (names: string[]) => names.map((n) => known.get(n)!);
+    const added = value.filter((n) => !chosen.includes(n));
+    const removed = chosen.filter((n) => !value.includes(n));
+    if (added.length) onChange({ action: "add", labels: of(added) });
+    if (removed.length) onChange({ action: "remove", labels: of(removed) });
+  };
+  return <Picker label="Labels" options={options} value={chosen} multiple note={note} onPick={(value) => pick(value as string[])} onClose={onClose} />;
 }
 
 // ── Checks ───────────────────────────────────────────────────────────────────

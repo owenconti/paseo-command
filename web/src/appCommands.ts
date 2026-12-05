@@ -64,6 +64,7 @@ export type AppCommand =
   | "github-conversation-order"
   | "github-reviewers"
   | "github-assignees"
+  | "github-labels"
   | "github-next-file"
   | "github-diff-sidebar"
   | "github-next-comment"

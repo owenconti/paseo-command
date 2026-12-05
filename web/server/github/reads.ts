@@ -10,11 +10,14 @@
  *   repoSearch?q=…     repositories by name, `owner/name` or owner: those known first, then GitHub's search
  *   people?repo=…      who its people filters offer: you, recent PRs' authors, its assignable users
  *   teams?repo=…       the teams with access to it, for its reviewer picker (REST; none for a personal repository)
- *   pr?repo=&number=   one PR: body, files (viewed or not), conversation, threads, commits, checks, reviewers, assignees, merge box
+ *   labels?repo=…      its labels, for a PR's label picker (REST)
+ *   pr?repo=&number=   one PR: body, files (viewed or not), conversation, threads, commits, checks, reviewers, assignees, labels, merge box
  *   diff?repo=&number= its diff, parsed (GitHub's diff media type; its file patches when the diff is too large for it)
  */
 import { parseUnifiedDiff } from "../../src/github/diff";
 import {
+  LABEL_NAME,
+  type Label,
   MERGE_METHODS,
   OWNER,
   REPO,
@@ -35,6 +38,7 @@ import {
   type PrRow,
   type PrScope,
   type PrState,
+  type RepoLabels,
   type RepoList,
   type RepoMentions,
   type RepoPeople,
@@ -152,10 +156,18 @@ export function rowOf(v: unknown): PrRow | null {
     reviewDecision: decisionOf(p.reviewDecision),
     checks: rollupOf(rollup),
     yourReview: reviewStateOf(rec(p.viewerLatestReview).state),
-    labels: nodes(p.labels)
-      .map((l) => ({ name: clip(str(l.name), 100), color: /^[0-9a-f]{6}$/i.test(str(l.color)) ? str(l.color) : "888888" }))
-      .filter((l) => l.name),
+    labels: labelsOf(nodes(p.labels)),
   };
+}
+
+/** GitHub's labels (GraphQL nodes or REST items) as Labels: those with a name GitHub allows, a colour (grey without one) and any description. */
+export function labelsOf(list: unknown[]): Label[] {
+  return list.map(rec).flatMap((l) => {
+    const name = str(l.name);
+    if (!LABEL_NAME.test(name)) return [];
+    const description = str(l.description).trim();
+    return [{ name, color: /^[0-9a-f]{6}$/i.test(str(l.color)) ? str(l.color) : "888888", ...(description ? { description: clip(description, 200) } : {}) }];
+  });
 }
 
 // ── viewer ───────────────────────────────────────────────────────────────────
@@ -568,6 +580,24 @@ export function readTeams(repo: string, fresh = false): Promise<RepoTeams> {
   );
 }
 
+// ── labels ───────────────────────────────────────────────────────────────────
+export const LABELS_MAX = 300;
+/** Who may add and remove a PR's labels: triage and above on its repository. */
+const LABELERS = ["ADMIN", "MAINTAIN", "WRITE", "TRIAGE"];
+/** A repository's labels (REST `repos/:repo/labels`, 100 a page to `LABELS_MAX`), by name, for the PR's label picker. Kept as long as the people are. */
+export function readLabels(repo: string, fresh = false): Promise<RepoLabels> {
+  return cached(
+    `labels:${repo.toLowerCase()}`,
+    fresh,
+    async () => {
+      const list = await githubPaged<unknown>(`repos/${repo}/labels?per_page=100`, LABELS_MAX + 1);
+      const labels = labelsOf(list.slice(0, LABELS_MAX)).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      return { repo, labels, ...(list.length > LABELS_MAX ? { more: true } : {}) };
+    },
+    PEOPLE_TTL_MS,
+  );
+}
+
 // ── pr ───────────────────────────────────────────────────────────────────────
 /** What the PR's merge box needs: its merge state, the repository's methods and what the token may do. */
 const MERGE_FIELDS = `
@@ -593,6 +623,7 @@ const FILES = "files(first: 100, after: $after) { nodes { path additions deletio
 export const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String, $threadsAfter: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     ${ROW}
+    allLabels: labels(first: 100) { nodes { name color } }
     body bodyHTML headRefOid mergeable viewerDidAuthor headRepository { nameWithOwner }
     ${FILES}
     timelineComments: comments(last: 100) { nodes { id ${AUTHOR} body bodyHTML createdAt url } }
@@ -952,6 +983,8 @@ export function detailOf(p: Raw, extraFiles: Raw[] = [], rules?: BranchRules, ex
     assignees: nodes(p.assignees)
       .map(personOf)
       .filter((a): a is Person => a !== null),
+    ...(p.allLabels ? { labels: labelsOf(nodes(p.allLabels)) } : {}),
+    canLabel: LABELERS.includes(str(rec(p.baseRepo).viewerPermission)),
     merge: mergeOf(p, rules),
   };
 }

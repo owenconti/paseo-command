@@ -8,7 +8,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Browser, Page } from "playwright";
-import type { DiffFile, PrCheck, PrDetail, PrDiff, PrList, PrRow, RepoList, RepoPeople, RepoSearch, RepoTeams, ReviewThread } from "../src/github/types";
+import type { DiffFile, PrCheck, PrDetail, PrDiff, PrList, PrRow, RepoList, RepoPeople, RepoLabels, RepoSearch, RepoTeams, ReviewThread } from "../src/github/types";
 import { small } from "./fleets";
 import { launch, mockApi, newContext, startApp, waitFor, appEvent } from "./harness";
 
@@ -112,6 +112,7 @@ const detail = (r: PrRow): PrDetail => ({
   checkRuns: [{ name: "test", state: "passing" }],
   reviewers: [{ kind: "user", login: "me", requested: true, verdict: null }],
   assignees: [],
+  canLabel: true,
   merge: {
     status: "clean",
     methods: ["merge", "squash"],
@@ -172,6 +173,14 @@ const RENDERED: Partial<PrDetail> = {
   ],
 };
 const TEAMS: RepoTeams = { repo: "acme/atlas", teams: [{ slug: "map-team", name: "Map team" }] };
+const LABELS: RepoLabels = {
+  repo: "acme/atlas",
+  labels: [
+    { name: "bug", color: "d73a4a", description: "Something isn't working" },
+    { name: "map", color: "1d76db" },
+    { name: "needs review", color: "fbca04", description: "Waiting on a reviewer" },
+  ],
+};
 /** #12's checks: one failing, one running, seven passing and a skipped one. */
 const CHECKS: PrCheck[] = [
   ...Array.from({ length: 7 }, (_, i): PrCheck => ({ name: `unit ${i + 1}`, state: "passing", source: "CI", startedAt: ago(20), completedAt: ago(18), url: `https://github.com/acme/atlas/actions/runs/${i + 1}` })),
@@ -236,6 +245,12 @@ async function setUp(
         for (const p of prs.values()) for (const t of p.threads) if (t.id === reply.threadId) t.isResolved = !!reply.resolved;
       if (pr && entry.path.endsWith("/m/assignees"))
         pr.assignees = w.action === "add" ? [...pr.assignees, ...w.users!.map((login) => ({ login }))] : pr.assignees.filter((a) => !w.users!.includes(a.login));
+      const l = entry.body as { labels?: string[] };
+      if (pr && entry.path.endsWith("/m/labels"))
+        pr.labels =
+          w.action === "add"
+            ? [...pr.labels, ...l.labels!.map((name) => LABELS.labels.find((x) => x.name === name)!)]
+            : pr.labels.filter((x) => !l.labels!.includes(x.name));
       if (pr && entry.path.endsWith("/m/reviewers")) {
         const items = [...w.users!.map((login) => ({ kind: "user" as const, login })), ...w.teams!.map((login) => ({ kind: "team" as const, login }))];
         for (const item of items) {
@@ -253,6 +268,7 @@ async function setUp(
     if (name === "repoSearch") return route.fulfill({ json: found(u.searchParams.get("q") ?? "") });
     if (name === "people") return route.fulfill({ json: { ...PEOPLE, repo: u.searchParams.get("repo")! } });
     if (name === "teams") return route.fulfill({ json: TEAMS });
+    if (name === "labels") return route.fulfill({ json: LABELS });
     if (name === "mentions")
       return route.fulfill({
         json: { repo: u.searchParams.get("repo")!, org: true, people: [{ login: "ada", name: "Ada Lovelace" }, { login: "adam" }, { login: "bob" }, { login: "sam", name: "Sam Rivera" }] },
@@ -286,6 +302,7 @@ async function setUp(
             { kind: "user", login: "bob", requested: false, verdict: "approved" },
           ],
           assignees: [sam],
+          labels: [LABELS.labels[1]!],
         });
       return route.fulfill({ json: d });
     }
@@ -1018,6 +1035,75 @@ test("A PR's reviewers and assignees are edited in place, rolled back if GitHub 
     await palette.getByRole("combobox", { name: "Search commands" }).fill("Request review");
     await palette.getByRole("option", { name: /^Request review…/ }).click();
     await page.getByRole("listbox", { name: "Request a review" }).waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test("A PR's labels are added and removed in place, rolled back if GitHub refuses; read only without triage", async () => {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const refuse = new Set<string>();
+  const { writes } = await setUp(page, {
+    refuse,
+    detail: (d) => {
+      if (d.number === 13) d.canLabel = false;
+    },
+  });
+  try {
+    await page.goto(app.url);
+    await page.locator(".crew-board").waitFor({ state: "attached" });
+    await showGithub(page);
+    const view = page.locator(".github-view");
+    await view.locator(".gh-row", { hasText: "Add the GitHub tab" }).click();
+    const side = view.getByRole("complementary", { name: "About this pull request" });
+    const labels = side.getByRole("list", { name: "Labels" });
+    const names = () => labels.locator(".gh-label").allTextContents();
+    await labels.locator(".gh-label").first().waitFor();
+    assert.deepEqual(await names(), ["map"]);
+
+    // The gear's picker: the repository's labels, the PR's ticked; picking one adds it.
+    await side.getByRole("button", { name: "Edit labels…" }).click();
+    const picker = page.getByRole("listbox", { name: "Labels" });
+    await picker.getByRole("option", { name: /^bug/ }).waitFor();
+    assert.equal(await picker.getByRole("option", { name: /^map/ }).getAttribute("aria-selected"), "true");
+    await picker.getByRole("option", { name: /^bug/ }).click();
+    await waitFor(names, (n) => n.join() === "map,bug", "the label shown at once");
+    await waitFor(() => Promise.resolve(writes.length), (n) => n === 1, "the labels write");
+    assert.deepEqual(writes[0], { path: "/api/github/m/labels", query: {}, body: { repo: "acme/atlas", number: 12, action: "add", labels: ["bug"] } });
+    // Unticking one removes it.
+    await picker.getByRole("option", { name: /^map/ }).click();
+    await waitFor(() => Promise.resolve(writes.length), (n) => n === 2, "the removal");
+    assert.deepEqual(writes[1]!.body, { repo: "acme/atlas", number: 12, action: "remove", labels: ["map"] });
+    await page.keyboard.press("Escape");
+    await picker.waitFor({ state: "detached" });
+    await waitFor(names, (n) => n.join() === "bug", "map taken off");
+
+    // A label's × removes it; refused, it's put back and the notice says why.
+    refuse.add("/api/github/m/labels");
+    await labels.locator(".gh-label", { hasText: "bug" }).hover();
+    await labels.getByRole("button", { name: "Remove the label bug" }).click();
+    await page.locator(".toast", { hasText: "Couldn’t remove the label bug:" }).waitFor();
+    await waitFor(names, (n) => n.join() === "bug", "the label put back");
+
+    // ⌘K's Edit labels… opens the picker.
+    await page.keyboard.press("Meta+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await palette.getByRole("combobox", { name: "Search commands" }).fill("Edit labels");
+    await palette.getByRole("option", { name: /^Edit labels…/ }).click();
+    await picker.waitFor();
+    await page.keyboard.press("Escape");
+    await picker.waitFor({ state: "detached" });
+
+    // Without triage on the repository: no gear, no ×, no ⌘K entry.
+    await page.keyboard.press("Escape");
+    await view.locator(".gh-row", { hasText: "Fix the shoreline" }).click();
+    await side.getByText("No labels").waitFor();
+    assert.equal(await side.getByRole("button", { name: "Edit labels…" }).count(), 0);
+    await page.keyboard.press("Meta+k");
+    await palette.getByRole("combobox", { name: "Search commands" }).fill("Edit labels");
+    assert.equal(await palette.getByRole("option", { name: /^Edit labels…/ }).count(), 0);
   } finally {
     await context.close();
   }

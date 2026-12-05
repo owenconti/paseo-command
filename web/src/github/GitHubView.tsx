@@ -60,6 +60,8 @@ export type GithubViewState = {
     url: string;
     title: string;
     viewerIsAuthor: boolean;
+    /** Whether the token may add and remove its labels. */
+    canLabel: boolean;
     open: boolean;
     pending: number;
     headRef: string;
@@ -388,10 +390,13 @@ export function GitHubView({
         prApi.current?.mergeAction(a);
       }),
       onAppCommand("github-reviewers", () => {
-        if (c().place.kind === "pr") prApi.current?.editPeople("reviewers");
+        if (c().place.kind === "pr") prApi.current?.editSide("reviewers");
       }),
       onAppCommand("github-assignees", () => {
-        if (c().place.kind === "pr") prApi.current?.editPeople("assignees");
+        if (c().place.kind === "pr") prApi.current?.editSide("assignees");
+      }),
+      onAppCommand("github-labels", () => {
+        if (c().place.kind === "pr" && c().openPr.pr?.canLabel) prApi.current?.editSide("labels");
       }),
       onAppCommand("github-diff-sidebar", (arg) => {
         if (c().diffShown) c().toggleDiffSidebar(arg === "files" || arg === "comments" ? arg : undefined);
@@ -456,6 +461,7 @@ export function GitHubView({
               url: pr.url,
               title: pr.title,
               viewerIsAuthor: pr.viewerIsAuthor,
+              canLabel: pr.canLabel,
               open: pr.state === "open" || pr.state === "draft",
               pending: openPr.pending,
               headRef: pr.headRef,

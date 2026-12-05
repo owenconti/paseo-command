@@ -8,6 +8,8 @@
  */
 import {
   GITHUB_WRITES,
+  LABEL_NAME,
+  MAX_LABELS,
   MERGE_METHODS,
   type MergeMethod,
   MAX_ASSIGNEES,
@@ -72,7 +74,7 @@ function action(v: unknown): "add" | "remove" {
   if (v !== "add" && v !== "remove") throw invalid("Invalid action");
   return v;
 }
-/** Logins (or team slugs), each once, at most `max`. */
+/** Logins, team slugs or label names, each once (case aside), at most `max`. */
 function names(v: unknown, what: string, pattern: RegExp, max: number): string[] {
   if (!Array.isArray(v) || v.length > max) throw invalid(`At most ${max} ${what} at once`);
   const out: string[] = [];
@@ -169,6 +171,12 @@ export function checkWrite<N extends GithubWriteName>(name: N, raw: unknown): Gi
       const users = names(o.users, "people", OWNER, MAX_ASSIGNEES);
       if (!users.length) throw invalid("Name someone to assign");
       return { repo: repoOf(o.repo), number: positive(o.number, "number"), action: action(o.action), users } as GithubWriteInputs[N];
+    }
+    case "labels": {
+      const o = fields(raw, ["repo", "number", "action", "labels"]);
+      const labels = names(o.labels, "labels", LABEL_NAME, MAX_LABELS);
+      if (!labels.length) throw invalid("Name a label");
+      return { repo: repoOf(o.repo), number: positive(o.number, "number"), action: action(o.action), labels } as GithubWriteInputs[N];
     }
     case "merge": {
       const o = fields(raw, ["repo", "number", "prId", "method", "headSha"], ["title", "message"]);
@@ -323,6 +331,20 @@ export async function githubWrite(name: GithubWriteName, raw: unknown): Promise<
     case "assignees": {
       const w = checkWrite("assignees", raw);
       await githubRest(w.action === "add" ? "POST" : "DELETE", `repos/${w.repo}/issues/${w.number}/assignees`, { assignees: w.users });
+      forgetPr(w.repo, w.number);
+      return { ok: true };
+    }
+    case "labels": {
+      const w = checkWrite("labels", raw);
+      if (w.action === "add") await post(`repos/${w.repo}/issues/${w.number}/labels`, { labels: w.labels });
+      else
+        for (const label of w.labels)
+          try {
+            await githubRest("DELETE", `repos/${w.repo}/issues/${w.number}/labels/${encodeURIComponent(label)}`);
+          } catch (e) {
+            // Already gone (someone else took it off): what was asked is so.
+            if (!(e instanceof GithubApiError && e.kind === "not-found")) throw e;
+          }
       forgetPr(w.repo, w.number);
       return { ok: true };
     }
