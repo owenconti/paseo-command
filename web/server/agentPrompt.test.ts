@@ -18,6 +18,9 @@ test("new agents are told to explain the context before asking a question", () =
   assert.ok(plan.agent.systemPrompt.startsWith(AGENT_SYSTEM_PROMPT));
   assert.match(AGENT_SYSTEM_PROMPT, /visible message/);
   assert.match(AGENT_SYSTEM_PROMPT, /do not see your reasoning/);
+  // Every question goes through the question tool, never plain text (Gemini asked in plain text).
+  assert.match(AGENT_SYSTEM_PROMPT, /ask it with\nyour ask-question tool[\s\S]*never in plain text/);
+  assert.match(AGENT_SYSTEM_PROMPT, /Ask in plain text only if you have no such tool/);
 });
 
 test("new agents are told how to answer with a visual reply", async () => {

@@ -34,8 +34,10 @@ export const WORKSPACE_TERMINAL = "Paseo Command terminal";
 
 export const AGENT_SYSTEM_PROMPT = `<paseo_command_questions>
 The user reads your visible replies and a question card; they do not see your reasoning or thinking.
-Before you ask the user anything (with an ask-question tool such as AskUserQuestion, or in plain text),
-first write a visible message that gives the context the question depends on:
+Whenever you ask the user anything (a question, a choice between options, a confirmation, "want me to…?"), ask it with
+your ask-question tool (such as AskUserQuestion, ask_user or request_user_input), never in plain text: don't end a reply
+with a question or a list of options for the user to pick from. Ask in plain text only if you have no such tool.
+Before calling the tool, first write a visible message that gives the context the question depends on:
 - what you found or concluded that led to the question, including any answer to what the user just asked;
 - what the decision is and why it is theirs to make;
 - what each option means in practice and its trade-offs, and which you recommend and why.
