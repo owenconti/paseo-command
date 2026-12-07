@@ -199,6 +199,17 @@ and GitHub publication; report the published version and release link.
   preserving other credentials in an atomic owner-only file. Saved values never return to the page.
   The same `settings.json` keeps the Linear workspace (`linearWorkspace`; `GET`/`POST /api/settings`,
   `web/server/settings.ts`), which the page once kept in localStorage and moves into the file on load.
+- Orchestrate (the user's ask: their personal `orchestrate` skill, built in): an agent dispatched from New agent
+  (`dispatchPlan`'s `DISPATCH_SYSTEM_PROMPT`; not forks or helpers, which keep `AGENT_SYSTEM_PROMPT`) is told
+  `ORCHESTRATE_PROMPT` (`web/server/agentPrompt.ts`): it is the main session of the skill's three layers (one long-lived
+  orchestrator, then a worker and a reviewer per unit), any build request going through them. Changed from the skill at
+  the user's ask: no preset models (every agent of the run takes the session's provider, model and thinking, read with
+  `paseo inspect "$PASEO_AGENT_ID" --json`), and every agent of the run is started by its parent on the same daemon with
+  the label `paseo-command.subagent=true` (`ORCHESTRATED_LABEL`). `rootAgent` (`web/server/live/hostRows.ts`) never lists
+  such an agent, though it works in a worktree of its own: it is nested in its nearest listed ancestor's subagents (the
+  crew list's tree, `parent` naming the orchestrator for a worker), and a workspace holding only such agents isn't a card.
+  Unlabelled children in another workspace (a handoff's) still list as before. The agents it starts get no Paseo Command
+  prompt, so they never orchestrate in turn. Tests: `server/agentPrompt.test.ts`, `server/live/hostRows.test.ts`.
 - Terminals: the mode bar's Terminal tab (`TerminalDrawer.swift`: its tabs, splits and panes) was removed at the user's
   request, as the side and bottom terminal panels were before it; don't add it back unless asked. The app's terminals are
   the workspace's Terminal tab beside a conversation (see Focus, below; `TerminalSession.swift`, laid over

@@ -14,6 +14,9 @@ import type {
   WorkspaceRecord,
 } from "./client";
 import { FORK_LABEL } from "../../src/forks/types";
+import { ORCHESTRATED_LABEL } from "../agentPrompt";
+
+export { ORCHESTRATED_LABEL };
 import {
   runningSubagent,
   subagentRow,
@@ -32,7 +35,8 @@ const label = (agent: AgentRecord | undefined, name: string) => {
 /**
  * Whether the Paseo app lists this agent (its `isWorkspaceRootAgent`): a
  * subagent, labelled with a parent on the same host, is listed only when it
- * works in another workspace than its parent.
+ * works in another workspace than its parent, and never when an orchestrated
+ * run marked it (`ORCHESTRATED_LABEL`).
  */
 export function rootAgent(
   agent: AgentRecord,
@@ -40,6 +44,7 @@ export function rootAgent(
   serverId?: string,
 ) {
   if (!childAgent(agent, serverId)) return true;
+  if (label(agent, ORCHESTRATED_LABEL)) return false;
   const parent = byId.get(label(agent, "paseo.parent-agent-id"))?.agent;
   return Boolean(
     agent.workspaceId &&
@@ -250,10 +255,26 @@ export function hostRows(input: {
       ...(unread !== undefined ? { unread } : {}),
     };
   });
+  // An orchestrated run's worktrees hold only its subagents: they're the
+  // parent's, so their workspaces aren't cards of their own.
+  const held = new Set(entries.map((e) => String(e.agent.workspaceId ?? "")));
+  const subagentOnly = new Set(
+    [...byId.values()]
+      .filter(
+        (e) =>
+          !listed.has(e.agent.id) &&
+          label(e.agent, ORCHESTRATED_LABEL) &&
+          e.agent.workspaceId &&
+          !held.has(String(e.agent.workspaceId)),
+      )
+      .map((e) => String(e.agent.workspaceId)),
+  );
   return {
     agents,
     projects,
-    workspaces: workspaces.filter((w) => w.workspaceId),
+    workspaces: workspaces.filter(
+      (w) => w.workspaceId && !subagentOnly.has(w.workspaceId),
+    ),
     permissions: permissionRows(entries.map((e) => e.agent)),
   };
 }

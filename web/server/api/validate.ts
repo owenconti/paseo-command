@@ -3,7 +3,7 @@ import {
   behavior as validBehavior,
   images as validImages,
 } from "../daemon";
-import { AGENT_SYSTEM_PROMPT } from "../agentPrompt";
+import { DISPATCH_SYSTEM_PROMPT } from "../agentPrompt";
 import { providerAndModel } from "../rows";
 
 /** A request body: a JSON object, its fields not yet validated. */
@@ -280,7 +280,7 @@ export function dispatchPlan(
       ...(present(body.messageId)
         ? { clientMessageId: id(body.messageId) }
         : {}),
-      systemPrompt: AGENT_SYSTEM_PROMPT,
+      systemPrompt: DISPATCH_SYSTEM_PROMPT,
       ...(imgs?.length ? { images: imgs } : {}),
     },
   };
