@@ -170,6 +170,7 @@ export function CrewSide(props: Props) {
           name={a.name}
           forks={allForks.get(forkAgentKey(ids.host, ids.daemon)) ?? []}
           subagents={item.subagents ?? []}
+          model={a.model}
           shownFork={here && shownFork?.agent === ids.client ? shownFork.id : null}
           shownSubagent={here ? (props.shownSubagent ?? null) : null}
           onFork={(id) => {

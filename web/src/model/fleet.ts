@@ -96,20 +96,23 @@ export const MODEL_COLORS: Record<Model, number> = {
   lime: 0xa3d640,
   blue: 0x398cdb,
 };
-const PALETTE: Model[] = ["teal", "violet", "lime", "blue"];
+/** Other providers' model colours: blue is Gemini's alone. */
+const PALETTE: Model[] = ["teal", "violet", "lime"];
 
-/** Robot colour for a provider/model string: Claude's orange, ChatGPT's white.
+/** Robot colour for a provider/model string: Claude's orange, ChatGPT's white, Gemini's blue.
  * Other providers keep a stable colour of their own. */
 export function modelColor(model: string): Model {
   const m = model.toLowerCase();
   if (/claude|opus|sonnet|haiku|fable|anthropic/.test(m)) return "orange";
   if (/gpt|codex|openai|chatgpt|astra|\bsol\b/.test(m)) return "white";
+  if (/gemini|google|antigravity/.test(m)) return "blue";
   return PALETTE[seedOf(m) % PALETTE.length]!;
 }
 /** The family a robot colour stands for, where it is one maker's. */
 export const MODEL_FAMILY: Partial<Record<Model, string>> = {
   orange: "Claude",
   white: "ChatGPT",
+  blue: "Gemini",
 };
 /** `claude/claude-opus-5-5` → `Claude Opus 5.5`. */
 export function modelName(model: string): string {
@@ -149,13 +152,13 @@ export const STATE_MARK: Partial<Record<State, string>> = {
   failed: "mark-failure",
   done: "mark-done",
 };
-/** Other providers' robot colours (the robot sheet has more than the model palette). */
-const OTHER_ROBOTS = ["blue", "purple", "green", "yellow", "red", "grey", "teal", "pink"];
-/** A robot's colour for its provider/model: Claude orange, ChatGPT white, and any other
- * provider a stable colour of its own (by the provider's name, so its models share it). */
+/** Other providers' robot colours (the robot sheet has more than the model palette; blue is Gemini's). */
+const OTHER_ROBOTS = ["purple", "green", "yellow", "red", "grey", "teal", "pink"];
+/** A robot's colour for its provider/model: Claude orange, ChatGPT white, Gemini blue, and any
+ * other provider a stable colour of its own (by the provider's name, so its models share it). */
 export function robotColor(model: string): string {
   const base = modelColor(model);
-  if (base === "orange" || base === "white") return base;
+  if (base === "orange" || base === "white" || base === "blue") return base;
   const provider = (model.split("/")[0] || model).toLowerCase();
   return OTHER_ROBOTS[seedOf(provider) % OTHER_ROBOTS.length]!;
 }

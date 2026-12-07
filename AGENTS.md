@@ -33,7 +33,8 @@ The React app and official SDK API are in `web/`; the macOS app (`native/`, the 
 top bar, the workspace's terminal beside an agent's conversation and the agent's browser. The map is Crew (below), which the page
 draws itself, in a plain browser too; the other maps (Islands, Overworld, the Dungeon Board) were removed at the user's
 request, their art kept in `rendering/` (no code). Do not add further worlds unless asked.
-Robots keep model colours (Claude orange, ChatGPT/Codex white; other providers keep a stable colour of their own).
+Robots keep model colours (Claude orange, ChatGPT/Codex white, Gemini (and Antigravity) blue; other providers keep a stable colour
+of their own, never blue: `modelColor`, `robotColor` in `web/src/model/fleet.ts`).
 Real state must remain truthful: distinguish running, idle, completed/unread, approval,
 question, failure and offline. Test daemon mutations against fake daemons only.
 
@@ -924,7 +925,8 @@ the component Crew's drawer is.
   `web/src/prototype/forks/README.md`, never pushed: it holds real conversations): under each card (`crew/SideTree.tsx`)
   its forks (open first, newest first, each its colour, question, state from `forkState` in `forks/store.ts`: Answering…,
   Waiting for you, Sent back, Closed; closed ones behind "N closed") and its subagents (`Agent.subagents`, running first,
-  finished past three behind "N more finished"). A tree folds to one summary row ("3 forks · 1 subagent", "N waiting" /
+  finished past three behind "N more finished"; each row's icon a 20 px `Robot` in its model's colour, working while it runs:
+  `subagentColor` in `crew/sheets.ts`, its own model, else a daemon child's provider, else its agent's). A tree folds to one summary row ("3 forks · 1 subagent", "N waiting" /
   "N working"), folded by default and kept per card (`crew:sideTreeOpen`); ⌥-click or ⌘K ("Show every agent’s forks and
   subagents in the crew list", "Fold every …") folds or unfolds them all; what is open shows even folded. A fork opens in
   the conversation's place (`ForkPane`, `.fork-pane` over the whole `.session`, header and composer too; the tabs are

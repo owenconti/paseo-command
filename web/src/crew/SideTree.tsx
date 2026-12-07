@@ -4,7 +4,7 @@
  *  the main conversation. Folded to one summary row by default ("3 forks · 1 subagent", with what is working or waiting),
  *  kept per agent (`crew:sideTreeOpen`); ⌥-click, or ⌘K, folds or unfolds every card's. What is open shows even folded. */
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from "react";
-import { Bot, Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { readStore, writeStore } from "../api";
 import { shortAgo } from "../activity/rows";
 import { forkState } from "../forks/store";
@@ -12,6 +12,8 @@ import type { ForkRow } from "../forks/api";
 import { forkName } from "../forks/types";
 import { subagentFacts, subagentOrder, subagentStatus, subagentWorking } from "../Subagents";
 import type { Subagent } from "../types";
+import { Robot } from "./parts";
+import { subagentColor } from "./sheets";
 
 const OPEN = "crew:sideTreeOpen";
 let unfolded = new Set(readStore<string[]>(OPEN, []));
@@ -61,6 +63,7 @@ export function SideTree({
   name,
   forks,
   subagents,
+  model,
   shownFork,
   shownSubagent,
   onFork,
@@ -72,6 +75,8 @@ export function SideTree({
   name: string;
   forks: ForkRow[];
   subagents: Subagent[];
+  /** The agent's provider/model: a subagent whose own isn't known is drawn in its colour. */
+  model: string;
   /** The fork shown in its conversation's place, or "draft"; null when its main conversation (or nothing) shows. */
   shownFork: string | null;
   /** Its subagent whose conversation is open. */
@@ -138,7 +143,9 @@ export function SideTree({
           title={`${s.name}${facts ? ` · ${facts}` : ""}`}
           onClick={() => onSubagent(s.id)}
         >
-          <Bot size={13} aria-hidden="true" className="crew-tree-bot" />
+          <span className="crew-tree-bot">
+            <Robot color={subagentColor(s, model)} state={running ? "running" : status === "failed" ? "failed" : "idle"} size={20} />
+          </span>
           <span className="crew-tree-text">
             <span className="crew-tree-name">{s.name}</span>
             <span className="crew-tree-meta">

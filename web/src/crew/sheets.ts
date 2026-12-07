@@ -7,6 +7,7 @@ import { robotColor, ROBOT_OF, STATE_GLOW, STATE_MARK } from "../model/fleet";
 import { modelColor, type State } from "../model/fleet";
 import { prFlags, type PrFlag } from "../model/prStatus";
 import type { ProbeVerdict } from "../model/probe";
+import type { Subagent } from "../types";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 export type SheetName = "robots" | "status";
@@ -50,6 +51,11 @@ export const droneFrames = (color: string) =>
 /** A robot's colour by its provider/model, as on the board: Claude orange, ChatGPT white, others their own. */
 export const robotColorOf = (model: string) => robotColor(model || "unknown");
 /** Each running subagent's drone colour: its own model's where the daemon says, else its agent's. */
+/** A subagent's robot colour: its own model's, else a daemon child's provider's (its `kind`), else its agent's
+ *  (a provider subagent runs on its agent's model unless told otherwise). */
+export const subagentColor = (s: Pick<Subagent, "model" | "kind" | "source">, agentModel: string) =>
+  robotColorOf(s.model || (s.source === "agent" ? (s.kind ?? "") : "") || agentModel);
+
 export function droneColors(agentModel: string, count: number, models: readonly string[] = []): string[] {
   return Array.from({ length: count }, (_, i) => {
     const m = models[i];

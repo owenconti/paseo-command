@@ -1040,6 +1040,9 @@ test("the crew list holds each agent's forks and subagents, folded; each opens i
   await summary.click();
   await tree.getByRole("button", { name: /Why open a PR now\?/ }).waitFor();
   assert.equal(await tree.locator(".crew-tree-sub").count(), 2);
+  // Each subagent is a small robot in its model's colour, working while it runs.
+  assert.equal(await tree.locator(".crew-tree-sub .crew-tree-bot .crew-bot").count(), 2);
+  if (process.env.SHOT) await tree.screenshot({ path: process.env.SHOT });
   await tree.getByRole("button", { name: "1 closed" }).click();
   await tree.getByRole("button", { name: /Which branch\?/ }).waitFor();
   // A fork opens in the conversation's place, marked in the tree; the card is the way back.

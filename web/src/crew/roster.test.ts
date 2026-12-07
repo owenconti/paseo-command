@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { AtlasData } from "../model/fleet";
 import { buildRoster, hostAgents, hostSpans, projectAgents, stateTally } from "./roster";
-import { SHEET_SIZE, droneColors, frameOf, medalsOf, robotColorOf, robotFrames } from "./sheets";
+import { SHEET_SIZE, droneColors, frameOf, medalsOf, robotColorOf, robotFrames, subagentColor } from "./sheets";
 
 const data: AtlasData = {
   hosts: [
@@ -61,6 +61,16 @@ test("sheets: sizes match the PNGs, every colour has its frames", () => {
   assert.equal(robotColorOf("claude/opus"), "orange");
   for (const pose of ["idle", "work"] as const) for (const name of robotFrames(robotColorOf("gemini/pro"), pose)) assert.ok(frameOf("robots", name), name);
   assert.deepEqual(droneColors("claude/opus", 2, ["codex/gpt"]), ["white", "orange"]);
+  // Gemini's robots are blue, and no other provider's are.
+  assert.equal(robotColorOf("gemini/gemini-3-pro"), "blue");
+  assert.equal(robotColorOf("antigravity/gemini-3-pro"), "blue");
+  assert.equal(robotColorOf("antigravity/claude-sonnet-5-5"), "orange");
+  for (const p of ["opencode", "amp", "cursor", "droid", "qwen", "kimi", "grok", "mistral"])
+    assert.notEqual(robotColorOf(`${p}/x`), "blue", p);
+  // A subagent's robot: its model, else a daemon child's provider, else its agent's model.
+  assert.equal(subagentColor({ source: "agent", kind: "antigravity" }, "claude/opus"), "blue");
+  assert.equal(subagentColor({ source: "agent", kind: "codex", model: "claude/opus" }, "gemini/pro"), "orange");
+  assert.equal(subagentColor({ source: "provider", kind: "general-purpose" }, "codex/gpt"), "white");
   const medals = medalsOf(["CI green", "Approved"], { state: "findings", findings: 2 });
   for (const m of medals) assert.ok(frameOf("status", m.frame), m.frame);
   assert.deepEqual(medals.map((m) => m.kind), ["ci", "review", "probe"]);
