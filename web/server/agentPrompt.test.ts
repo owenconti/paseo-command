@@ -2,9 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   AGENT_SYSTEM_PROMPT,
-  DISPATCH_SYSTEM_PROMPT,
-  ORCHESTRATED_LABEL,
-  ORCHESTRATE_PROMPT,
   WORKSPACE_TERMINAL,
 } from "./agentPrompt";
 import { dispatchPlan } from "./api/validate";
@@ -15,7 +12,7 @@ test("new agents are told to explain the context before asking a question", () =
     [{ projectId: "p1", path: "/repo" }],
     [{ provider: "claude", status: "available" }],
   );
-  assert.ok(plan.agent.systemPrompt.startsWith(AGENT_SYSTEM_PROMPT));
+  assert.equal(plan.agent.systemPrompt, AGENT_SYSTEM_PROMPT);
   assert.match(AGENT_SYSTEM_PROMPT, /visible message/);
   assert.match(AGENT_SYSTEM_PROMPT, /do not see your reasoning/);
   // Every question goes through the question tool, never plain text (Gemini asked in plain text).
@@ -50,25 +47,12 @@ test("new agents are told to show code and changes in the Files tab with show_in
   assert.match(AGENT_SYSTEM_PROMPT, /src\/app\.ts:12/);
 });
 
-test("dispatched agents orchestrate, on their own model, with labelled subagents", () => {
+test("dispatched agents are not forced to orchestrate", () => {
   const plan = dispatchPlan(
     { projectId: "p1", prompt: "Build it", provider: "claude" },
     [{ projectId: "p1", path: "/repo" }],
     [{ provider: "claude", status: "available" }],
   );
-  assert.equal(plan.agent.systemPrompt, DISPATCH_SYSTEM_PROMPT);
-  assert.ok(DISPATCH_SYSTEM_PROMPT.endsWith(ORCHESTRATE_PROMPT));
-  assert.match(ORCHESTRATE_PROMPT, /<paseo_command_orchestrate>[\s\S]*<\/paseo_command_orchestrate>$/);
-  // No preset models: each agent of the run takes the session's own.
-  assert.doesNotMatch(ORCHESTRATE_PROMPT, /GPT|Opus|Sonnet|gpt-|claude-/);
-  assert.match(ORCHESTRATE_PROMPT, /paseo inspect "\$PASEO_AGENT_ID" --json/);
-  assert.match(ORCHESTRATE_PROMPT, /--provider <Provider>\/<Model> --thinking <Thinking>/);
-  // Every agent of the run is marked so the fleet nests it under its parent.
-  assert.ok(ORCHESTRATE_PROMPT.includes(`paseo run --label ${ORCHESTRATED_LABEL}=true`));
-  assert.ok(ORCHESTRATE_PROMPT.includes(`{"${ORCHESTRATED_LABEL}": "true"}`));
-  assert.doesNotMatch(ORCHESTRATE_PROMPT, /\$\{/);
-});
-
-test("forks don't orchestrate", () => {
-  assert.ok(!AGENT_SYSTEM_PROMPT.includes("paseo_command_orchestrate"));
+  assert.equal(plan.agent.systemPrompt, AGENT_SYSTEM_PROMPT);
+  assert.ok(!plan.agent.systemPrompt.includes("paseo_command_orchestrate"));
 });

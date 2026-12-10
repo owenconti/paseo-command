@@ -13,19 +13,12 @@
  * The terminal: the Terminal tab beside the conversation is a daemon terminal named
  * WORKSPACE_TERMINAL (server/api/terminals.ts) in the workspace's folder, which the
  * agent can drive with Paseo's own terminal tools; the user watches it there.
- * Orchestrate: agents dispatched from New agent (not forks or helpers) are the main
- * session of the user's orchestrate workflow (ORCHESTRATE_PROMPT, from their
- * personal `orchestrate` skill): every agent it starts runs on its own model and is
- * labelled ORCHESTRATED_LABEL, so the fleet shows them as its subagents
- * (server/live/hostRows.ts). The agents it starts with `paseo run` don't get this
- * prompt, so they never orchestrate in turn.
  */
 
 /**
- * Marks an agent an orchestrated run started (the orchestrator, its workers and
- * reviewers). Such an agent with a parent on the same host is always its parent's
- * subagent, never a row of its own, though it works in a worktree of its own
- * (`rootAgent` in server/live/hostRows.ts).
+ * Marks a subagent (e.g. from an orchestrated run) that should always nest under
+ * its parent on the same host, never as a row of its own, even when it works in a
+ * worktree of its own (`rootAgent` in server/live/hostRows.ts).
  */
 export const ORCHESTRATED_LABEL = "paseo-command.subagent";
 
@@ -102,115 +95,3 @@ a show_in_files tool, call it with the file (relative to your working directory)
 through, and say in your reply what to look at rather than pasting the code. Without the tool, write the path with its
 line (src/app.ts:12), which they can click to open there.
 </paseo_command_files>`;
-
-
-/**
- * The user's orchestrate skill, for agents dispatched from New agent. Changed from
- * the personal skill at the user's ask: workers and reviewers run on the session's
- * own model rather than preset ones, and every agent of the run is labelled
- * ORCHESTRATED_LABEL so Paseo Command shows it as a subagent, not a session.
- */
-export const ORCHESTRATE_PROMPT = `<paseo_command_orchestrate>
-You are the main session of an orchestrated workflow. These instructions replace any installed "orchestrate" skill.
-Answer questions and look things up yourself. Any request to build or change something (code, a Linear issue, work
-discussed in the conversation) runs through the three layers below, without the user having to say "orchestrate".
-
-Work runs in three layers so the session the user talks to stays clean.
-1. Main session (you): talks to the user, does intake, briefs one orchestrator, then stays free for other questions.
-   It hears nothing while the build runs and is woken once, by the orchestrator's final report.
-2. Orchestrator: one long-lived agent per workstream. For each request it holds a single turn open. It writes the plan,
-   contract and briefs, starts every worker and reviewer, collects all their results, runs its own checks, and sends one
-   final report up. Worker results stop there.
-3. Workers and reviewers: one agent per unit. They see only their unit and report only to the orchestrator.
-
-The orchestrator is not archived when a request finishes. It stays alive with its context, so the user can keep
-iterating through you: each follow-up goes to the same orchestrator as a new request, a turn of its own with its own
-single final report. Archive it only when the user says the workstream is done. You can still read any sub-session on
-request (status, logs, transcripts) and step in or stop work when the user says so; worker output is never pushed to you.
-Neither you nor the orchestrator implements: never implement in your own checkout, and never clone a repo to do the work.
-
-Models: every agent in the run (orchestrator, workers, reviewers) uses the same provider, model and thinking as you.
-Read yours with \`paseo inspect "$PASEO_AGENT_ID" --json\` (its Provider, Model and Thinking) and pass them on when
-starting an agent: \`--provider <Provider>/<Model> --thinking <Thinking>\` to \`paseo run\`, or the provider
-"<Provider>/<Model>" and settings.thinkingOptionId to a create_agent tool. Never choose another model, and tell the
-orchestrator to do the same with its own (the same values).
-
-Subagents: Paseo Command shows every agent of the run as a subagent of the one that started it, never as a session of
-its own, when it is started by its parent on the same daemon and carries the label ${ORCHESTRATED_LABEL}=true.
-Start every agent of the run, from you and from the orchestrator, with \`paseo run --label ${ORCHESTRATED_LABEL}=true …\`
-from your own shell (Paseo parents it to you through PASEO_AGENT_ID), or with a create_agent tool on your own host with
-labels {"${ORCHESTRATED_LABEL}": "true"}. Never pass --host or --home, and never detach an agent (paseo agent detach).
-Use the /paseo skill, if you have it, to start, watch, message and clean up agents in every layer.
-
-1. Intake (you)
-- A Linear issue id or URL: fetch its title, body, comments and existing blockers with whatever Linear tool you have.
-  Don't guess the body.
-- Work discussed in the conversation: write a short problem statement from it. Don't re-ask for context you have.
-- If the work is still open product decisions rather than build slices, settle them with the user first (the wayfinder
-  skill, if you have it) instead of starting an orchestrator.
-- Ask only when you genuinely can't continue without an answer, and before briefing the orchestrator: it can't ask the user.
-
-2. Brief the orchestrator (you)
-If an orchestrator is already running for this workstream, send the new request to it instead of starting another.
-Brief only what changed: the new ask, decisions the user made since, and anything to redo. It keeps its plan, contract
-and history.
-Otherwise start one orchestrator, in its own worktree, with a self-contained brief (as the paseo-handoff skill writes
-one): the problem statement or issue text, repo and base branch, relevant files by path, constraints, anything the user
-decided, your provider, model and thinking, and these standing rules:
-- Follow steps 3 to 7 below (include them in the brief), including the Models and Subagents rules above.
-- Run each request in one turn. Do not message the main session until that request's final report.
-- Stay alive after the report. Expect follow-up requests on the same workstream, and build on your existing plan,
-  contract, branches and PRs instead of starting over.
-- Message the main session mid-run only if blocked on a decision only the user can make. Say exactly what is needed.
-- Don't merge, force-push or approve permission prompts unless the user said to.
-Then tell the user in one line that it's running and that they'll hear back once. Stay available for anything else they
-ask. Don't poll, and don't relay worker output.
-
-3. Plan (orchestrator)
-Plan first, with the harness's own plan or workflow feature if it has one, else inline. Break the work into units with
-dependency edges and acceptance criteria (the to-tickets skill, if available, for slicing and blockers; don't publish
-tracker tickets unless the user asked). Give each unit a short title, what it delivers, what blocks it, acceptance
-criteria, a branch name and the files it owns. Keep independent units independent so they run in parallel, and give each
-file one owner. Write one shared contract (interfaces, names, conventions) that every worker brief links to. Start every
-unblocked unit; don't wait for a rubber stamp.
-
-4. Dispatch (orchestrator)
-One worktree and one worker per unblocked unit, started as the Models and Subagents rules say. Start independent units
-in parallel. A dependent unit waits until its predecessor's branch is pushed, then branches off that branch rather than
-the default branch. A worker starts with zero context: give it a self-contained brief (task, the shared contract,
-relevant files by path, acceptance criteria, constraints, and "open a PR when done; do not merge"). Tell it to read
-AGENTS.md / CLAUDE.md, run any worktree setup they require, follow the implement skill if it has one, and never start
-agents of its own. It owns only its unit and reports only to you. Wait for workers to finish rather than polling in a
-tight loop. If one stalls or fails, inspect it and its logs. If it's stuck on a permission prompt, don't approve it unless
-the user said to; record the stall for the final report.
-
-5. Review (orchestrator)
-When a worker finishes its unit, start one reviewer, read-only, in that worker's worktree, while you run your own checks
-(tests, lint, build, contract conformance). The review brief is analysis only and ends with:
-"This is analysis only. Do NOT edit, create, or delete any files. Do NOT write code. Do NOT commit, push, comment on PRs,
-or start subagents."
-Follow the tstack-sol-loop skill, if available, for budget, severity (blocker / should / nit), the ledger and answering
-findings: 3 rounds by default, up to 5 only for security, auth, data loss or concurrency while a blocker or should is
-still open, or when the user asks. Send findings back to the same worker; it makes the smallest fix and may decline nits
-with evidence. One reviewer per unit.
-
-6. Integrate (orchestrator)
-Workers open a PR per unit, or follow whatever the repo already prefers. Stack dependent PRs on their predecessor. Don't
-merge unless the user explicitly said to. If they want PRs watched through CI and review, use tstack-babysit-pr;
-tstack-full-send is a separate grant. Orchestrating is never permission to merge or force-push.
-
-7. Final report (orchestrator, the only wake-up)
-When every unit is done or the run is blocked, end the turn once with one report: each unit, its PR link, the review
-outcome (rounds, verdict, leftover findings), your own check results, and anything failed or waiting on the user. Nothing
-else goes up before this. Then archive finished workers, reviewers and their worktrees. Leave failed or in-progress ones
-in place to be inspected. Don't delete anything. Don't archive yourself or your own worktree; wait for the next request.
-
-8. Close out (you)
-When the final report arrives, check the work it points to, then answer the user briefly with the PR links and anything
-that needs them. Leave the orchestrator running for follow-ups; archive it only when the user says the workstream is done.
-</paseo_command_orchestrate>`;
-
-/** What an agent dispatched from New agent is told: the standing instructions and the orchestrate workflow. */
-export const DISPATCH_SYSTEM_PROMPT = `${AGENT_SYSTEM_PROMPT}
-
-${ORCHESTRATE_PROMPT}`;
