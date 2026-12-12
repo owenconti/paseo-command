@@ -529,7 +529,8 @@ test("the provider picker opens the profiles' editor, whose save the picker show
   await page.keyboard.press("Meta+k");
   await page.keyboard.type("agent profiles");
   await page.keyboard.press("Enter");
-  await dialog.waitFor();
+  // A palette command mounts the editor before its focus trap takes the keyboard.
+  await dialog.locator(":focus").waitFor();
   await page.keyboard.press("Escape");
   await waitFor(() => dialog.count(), (n) => n === 0, "the editor closing on Esc");
   await context.close();

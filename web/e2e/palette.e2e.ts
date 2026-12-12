@@ -217,7 +217,8 @@ test("every entry names its page, then its keys", async () => {
     detail: (id) => detailOf(id, "idle", { Name: "Fix the header" }),
   });
   await page.goto(`${app.url}?agent=${AGENT}`);
-  await page.locator(".crew-board").waitFor({ state: "attached" });
+  // With an agent open, Command mounts the conversation and leaves the map on Crew.
+  await page.locator(".crew-drawer .session").waitFor();
   const palette = page.getByRole("dialog", { name: "Command palette" });
   const search = palette.getByRole("combobox", { name: "Search commands" });
   await page.keyboard.press("Meta+k");
