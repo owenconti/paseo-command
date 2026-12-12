@@ -87,6 +87,7 @@ import {
   usage,
 } from "./reads";
 import { startLive } from "./stream";
+import { openHQ } from "./hq";
 import { archiveSubagents, subagentTimeline } from "./subagents";
 import { AGENT_COMMANDS, MAX_PROMPT, id } from "./validate";
 import {
@@ -493,6 +494,8 @@ export async function handleApi(
       try {
         if (parts[0] === "dispatch" && parts.length === 1)
           result = await dispatchRoute(body, mark);
+        else if (parts[0] === "hq" && parts.length === 1)
+          result = await openHQ(body, mark);
         else if (parts[0] === "captures" && parts.length === 3 && parts[2] === "send")
           result = await sendCapture(validCaptureId(parts[1]), body, (agent, b) => agentCommand("send", agent, b, mark));
         else if (parts[0] === "captures" && parts.length === 3 && parts[2] === "tidy")

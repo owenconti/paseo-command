@@ -48,6 +48,7 @@ export type DraftSettings = {
 };
 /** Host-qualified keys (`projectKey`, `workspaceKey`): IDs repeat across hosts. */
 export type DispatchTarget = {
+  brief?: { key: string; text: string };
   projectId?: string;
   workspaceId?: string;
   /** A host to start on, when no place is given. */
@@ -471,7 +472,7 @@ export function NewAgent({
   // again before it closes).
   const finished = useRef(false);
   useEffect(() => {
-    if (finished.current) return;
+    if (finished.current || initial.brief) return;
     const form: FormDraft = {
       host: hostKey,
       target,
@@ -487,7 +488,7 @@ export function NewAgent({
       ...(applied ? { profile: applied.id } : {}),
     };
     writeStore(DISPATCH_FORM, form);
-  }, [hostKey, target, isolation, branch, base, pr, prText, provider, model, thinking, mode, applied?.id]);
+  }, [hostKey, target, isolation, branch, base, pr, prText, provider, model, thinking, mode, applied?.id, initial.brief]);
   // Preset prompts from settings.json, read when the form opens.
   const { presets, loaded: presetsLoaded } = usePresets();
   // A typed number or URL is already an unambiguous choice. Suggestions
@@ -565,7 +566,7 @@ export function NewAgent({
         },
       });
       finished.current = true;
-      removeStore(DISPATCH_FORM);
+      if (!initial.brief) removeStore(DISPATCH_FORM);
       onNotice("Agent dispatched");
       onDispatched(
         result?.id || result?.Id || result?.agentId || result?.agent?.id,
@@ -720,7 +721,7 @@ export function NewAgent({
         </div>
         <div className="session-title">
           <div>
-            <h2>New agent</h2>
+            <h2>{initial.brief ? "Dispatch from HQ" : "New agent"}</h2>
           </div>
         </div>
         <div className="new-agent-form">
@@ -850,11 +851,9 @@ export function NewAgent({
       <div className="timeline new-agent-empty">
         <div className="chat-empty">
           <MessageSquare size={28} strokeWidth={1.5} aria-hidden="true" />
-          <h2>No messages yet</h2>
-          <p>
-            Write the first message below to start the agent. Use /skills and @files as in any conversation.
-          </p>
-          {presetsLoaded && (
+          <h2>{initial.brief ? "Review the brief" : "No messages yet"}</h2>
+          <p>{initial.brief ? "Edit the reply below and send it to start a separate session." : "Write the first message below to start the agent. Use /skills and @files as in any conversation."}</p>
+          {!initial.brief && presetsLoaded && (
             <div className="new-agent-presets" role="group" aria-label="Preset prompts">
               {presets.map((p) => {
                 const waiting = presetNeedsPr(p) && !prChosen;
@@ -895,6 +894,8 @@ export function NewAgent({
         )}
         <Composer
           draft={{ source, host, controls }}
+          draftOwner={initial.brief ? `hq-brief:${initial.brief.key}` : undefined}
+          initialText={initial.brief?.text}
           running={false}
           disabled={!!blocked}
           disabledReason={blocked}

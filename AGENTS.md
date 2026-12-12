@@ -200,6 +200,14 @@ and GitHub publication; report the published version and release link.
   preserving other credentials in an atomic owner-only file. Saved values never return to the page.
   The same `settings.json` keeps the Linear workspace (`linearWorkspace`; `GET`/`POST /api/settings`,
   `web/server/settings.ts`), which the page once kept in localStorage and moves into the file on load.
+- Project HQ (`web/src/ProjectHQ.tsx`, `server/api/hq.ts`, `POST /api/hq`) is a persistent project lead per
+  host and registered project. Opening it creates an empty local checkout conversation on demand, identified by
+  the daemon label `paseo-command.hq` holding the project ID. Crew pins it first. The conversation and its
+  workspace are protected from ordinary archive. Reset HQ replaces it with a new conversation after confirmation.
+  Only HQ gets `hqPrompt` and a current project roster on sends (`src/hqContext.ts`, up to 40 names and statuses).
+  Paseo tool handoffs with `paseo-command.handoff=true` count as independent conversations even when the
+  daemon records a parent. Dispatch reply opens an editable New agent brief with its own draft.
+  Tests include `server/api/hq.test.ts` and `e2e/crew.e2e.ts`.
 - Subagent label (`paseo-command.subagent`, `ORCHESTRATED_LABEL` in `web/server/agentPrompt.ts`): `rootAgent`
   (`web/server/live/hostRows.ts`) never lists a child agent carrying `paseo-command.subagent=true`, even when it works
   in a worktree of its own: it nests in its nearest listed ancestor's subagents (the crew list's tree, `parent` naming

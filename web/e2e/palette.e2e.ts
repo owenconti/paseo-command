@@ -48,6 +48,10 @@ test("Cmd+K lists the commands; Enter runs one after the palette closes", async 
     await palette.getByRole("option", { name: label }).first().waitFor();
   if (process.env.SHOT)
     await page.waitForTimeout(400), await page.screenshot({ path: process.env.SHOT });
+  // Even a project with no sessions yet has an HQ command.
+  await palette.getByRole("combobox", { name: "Search commands" }).fill("hq");
+  await palette.getByRole("option", { name: /Open HQ for atlas/ }).waitFor();
+  await palette.getByRole("combobox", { name: "Search commands" }).fill("");
   // D types into the search; it doesn't start a new agent behind it.
   const search = palette.getByRole("combobox", { name: "Search commands" });
   await page.keyboard.press("d");

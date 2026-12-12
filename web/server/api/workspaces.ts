@@ -1,3 +1,5 @@
+import { HQ_LABEL } from "../agentPrompt";
+import { unarchivedAgents } from "../live";
 import { TUNING } from "../fleet";
 import {
   BASE_BRANCHES,
@@ -29,15 +31,24 @@ export async function archiveWorkspace(rawId: string, body: Body, mark: Mark) {
     throw new Error("Workspace archive requires confirmation");
   const host = await resolveHost(body.host, "write");
   // Revalidate against the daemon, not a cached copy.
-  const { cwd } = workspaceArchiveCommand(
-    target,
-    body,
-    await currentWorkspaces(host),
-  );
+  const workspaces = await currentWorkspaces(host);
+  const { cwd } = workspaceArchiveCommand(target, body, workspaces);
+  const workspace = workspaces.find((w) => w.workspaceId === target)!;
+  const client = await sdk(host);
+  // HQ only ever lives in the project checkout. Do not scan a host’s
+  // entire agent history to archive an unrelated worktree.
+  if (workspace.isolation === "local") {
+    const agents = workspace.projectId
+      ? (await timed(client.fetchAgents({
+          filter: { labels: { [HQ_LABEL]: workspace.projectId }, includeArchived: false, includeBackground: true },
+        }), undefined, client)).entries
+      : await timed(unarchivedAgents(client), undefined, client);
+    if (agents.some(({ agent }) => agent.workspaceId === target && agent.labels?.[HQ_LABEL]))
+      throw Error("This workspace holds the project’s pinned HQ conversation.");
+  }
   // Every agent record on the host goes: the feed may not know yet
   // every agent the daemon had in the workspace (they're 1s caches).
   mark({ host, keys: affectedKeys("workspace-archive", cwd) });
-  const client = await sdk(host);
   const r = await timed(client.archiveWorkspace(target), TUNING.writeMs);
   if (r?.error) throw new Error(redactText(String(r.error)));
   return {

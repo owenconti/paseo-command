@@ -6,7 +6,10 @@ import {
   images as validImages,
   permissionResponse,
 } from "../daemon";
-import { TUNING } from "../fleet";
+import { HQ_LABEL } from "../agentPrompt";
+import { TUNING, view } from "../fleet";
+import { withProjectStatus } from "../../src/hqContext";
+import type { Agent, PendingPermission } from "../../src/types";
 import { archiveForkHelpers, forkHost } from "../forks";
 import { feedOf } from "../live";
 import { redactText } from "../redact";
@@ -95,9 +98,17 @@ async function agentPost(
       const how = validBehavior(body.behavior);
       const messageId =
         body.messageId === undefined ? undefined : id(body.messageId);
+      let message = prompt;
+      const projectId = snapshot.labels?.[HQ_LABEL];
+      if (projectId) {
+        const agents = view(hostKey(host), "agents");
+        const permissions = view(hostKey(host), "permissions");
+        if (agents && !agents.stale && permissions && !permissions.stale)
+          message = withProjectStatus(prompt, agents.rows as Agent[], permissions.rows as PendingPermission[], agentId, projectId);
+      }
       // No behavior: the daemon interrupts a running turn, as `paseo send` does.
       const sent = await timed(
-        client.sendMessage(agentId, prompt, {
+        client.sendMessage(agentId, message, {
           ...(how ? { activeTurnBehavior: how } : {}),
           ...(messageId ? { messageId } : {}),
           ...(imgs?.length ? { images: imgs } : {}),
@@ -131,6 +142,7 @@ async function agentPost(
       if (body.confirm !== true)
         throw new Error("Archive requires confirmation");
       const agent = await freshAgent(client, agentId);
+      if (agent.labels?.[HQ_LABEL]) throw Error("Use Reset HQ to start a new project conversation.");
       if (agent.archivedAt) throw new Error("This agent is already archived.");
       if (agent.status === "running")
         throw new Error("This agent is running. Stop it before archiving it.");

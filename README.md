@@ -39,6 +39,19 @@ browser beside each agent's conversation, pull request status, an Activity feed 
 Linear notifications and a GitHub view. Other links open in your default browser.
 The map requires the macOS app; conversations and panels also work in a regular browser.
 
+## Project HQ
+
+Choose **HQ** beside a project in Crew or search for **Open HQ** in ⌘K. The first visit
+creates a pinned conversation in the project checkout on that host. Bring an idea there,
+ask about other sessions, or say “Dispatch this plan to a new agent.” With Paseo tools,
+HQ can start the work directly. **Dispatch reply…** lets you edit the latest reply in
+New agent and choose the provider and workspace yourself.
+
+The session picker in HQ opens each agent directly. When you message HQ, Command
+includes up to 40 other session names and statuses from that project when available.
+HQ runs on demand. **Reset HQ…** archives the conversation and starts a fresh one
+with your choice of provider, model and additional instructions.
+
 ## Optional integrations
 
 **Linear and TypeSafe are off by default.** Open **Settings** from

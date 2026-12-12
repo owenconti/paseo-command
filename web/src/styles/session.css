@@ -1485,3 +1485,60 @@ button.agent-report-name:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Project HQ, in the project heading and the conversation itself. */
+.hq-link,
+.hq-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.hq-link {
+  flex: none;
+  padding: 4px 7px;
+  margin-left: 4px;
+  background: var(--fill-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+.hq-link:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--row-hover);
+}
+.hq-link:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.crew-side-cards .hq-link {
+  margin: 0;
+  padding: 7px 10px;
+  gap: 7px;
+}
+.hq-link span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hq-tools {
+  flex-wrap: wrap;
+}
+.hq-tools select {
+  max-width: min(100%, 190px);
+  font-size: var(--fs-sm);
+  padding: 4px 8px;
+}
+.hq-instructions {
+  grid-column: 1 / -1;
+}
+.hq-instructions textarea {
+  font: inherit;
+  font-weight: normal;
+  line-height: 1.5;
+  padding: 8px;
+  resize: vertical;
+}

@@ -1,4 +1,5 @@
 /** Stable names written to Paseo itself, shared by every Command window. */
+import { HQ_LABEL } from "./agentPrompt";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { linearKey } from "../src/linearKey";
@@ -74,6 +75,7 @@ const eligible = (a: AgentRecord) =>
   !a.archived &&
   !a.internal &&
   !/closed|error|failed/.test(a.status ?? "") &&
+  !a.labels?.[HQ_LABEL] &&
   !a.labels?.[SUMMARY_LABEL] &&
   !a.labels?.[FORK_LABEL] &&
   !a.labels?.["paseo.parent-agent-id"];

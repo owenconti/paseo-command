@@ -1,0 +1,152 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { fleet, get, install, post, register } from "../fake-daemon";
+import { HANDOFF_LABEL, HQ_LABEL } from "../agentPrompt";
+import { publish } from "../fleet";
+import { hostRows } from "../live/hostRows";
+
+const { network, local } = fleet();
+const host = "srv_remote";
+const remote = register(local, network, host, "10.0.0.9:6767");
+const projectId = "prj_app";
+for (const daemon of [local, remote]) daemon.addProject({ projectId, path: "/repo", name: "App" });
+let uninstall: () => void;
+before(() => {
+  uninstall = install(network);
+});
+after(() => {
+  uninstall();
+  setTimeout(() => process.exit(0), 50).unref();
+});
+
+test("HQ opens once per host and project, stays in the checkout and survives renames", async () => {
+  const opens = await Promise.all([post("hq", { projectId }), post("hq", { projectId })]);
+  for (const r of opens) assert.equal(r.status, 200, JSON.stringify(r.data));
+  const { agentId } = opens[0].data;
+  assert.equal(opens[1].data.agentId, agentId);
+  assert.equal(local.agents.size, 1);
+  assert.equal(local.workspaces.size, 1);
+  const created = local.callsOf("createAgent")[0].args[0];
+  assert.equal(created.cwd, "/repo");
+  assert.equal(created.initialPrompt, undefined);
+  assert.equal(created.labels[HQ_LABEL], projectId);
+  assert.match(created.systemPrompt, /create_workspace/);
+  assert.match(created.systemPrompt, /list_agents/);
+  assert.ok(created.systemPrompt.includes(HANDOFF_LABEL));
+  local.renameProject(projectId, "New name");
+  assert.equal((await post("hq", { projectId })).data.agentId, agentId);
+  const other = await post("hq", { projectId, host });
+  assert.equal(other.status, 200);
+  assert.equal(remote.agents.size, 1);
+  const rows = await get("agents");
+  assert.equal(rows.data.filter((a: any) => a.hq).length, 2);
+  assert.equal((await post("hq", { projectId: "unknown" })).status, 400);
+  assert.equal((await post(`agents/${agentId}/archive`, { confirm: true })).status, 400);
+  const archived = await post(`workspaces/${created.workspaceId}/archive`, {
+    confirm: true,
+    expectedCwd: "/repo",
+  });
+  assert.match(archived.data.error, /pinned HQ/);
+  assert.equal(local.callsOf("archiveWorkspace").length, 0);
+});
+
+test("reset checks the current agent, confirmation and running state before replacing only HQ", async () => {
+  const p = "prj_reset";
+  local.addProject({ projectId: p, path: "/reset" });
+  const { agentId } = (await post("hq", { projectId: p })).data;
+  const reset = {
+    projectId: p,
+    replace: agentId,
+    provider: "claude",
+    model: "opus",
+    instructions: "Prefer small changes.",
+  };
+  assert.equal((await post("hq", { ...reset, confirm: true })).status, 400);
+  local.touch(agentId, { status: "idle" });
+  assert.equal((await post("hq", reset)).status, 400);
+  assert.equal((await post("hq", { ...reset, confirm: true, provider: "unknown" })).status, 400);
+  assert.equal(local.agents.get(agentId)?.archivedAt, null);
+  const replaced = await post("hq", { ...reset, confirm: true });
+  assert.equal(replaced.status, 200, JSON.stringify(replaced.data));
+  assert.ok(local.agents.get(agentId)?.archivedAt);
+  assert.notEqual(replaced.data.agentId, agentId);
+  assert.equal((await post("hq", { projectId: p })).data.agentId, replaced.data.agentId);
+  const created = local.callsOf("createAgent").at(-1)!.args[0];
+  assert.equal(created.model, "opus");
+  assert.match(created.systemPrompt, /Prefer small changes/);
+  assert.equal((await post("hq", { ...reset, confirm: true })).status, 400);
+  local.touch(replaced.data.agentId, {
+    createdAt: local.agents.get(agentId)!.createdAt,
+    archivedAt: new Date().toISOString(),
+  });
+  const recovered = await post("hq", { projectId: p });
+  assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
+  assert.notEqual(recovered.data.agentId, replaced.data.agentId);
+});
+
+test("a handoff remains a full, independently readable conversation after HQ resets", () => {
+  const hq = { id: "hq", workspaceId: "w", status: "idle", labels: { [HQ_LABEL]: projectId } };
+  const worker = {
+    id: "worker",
+    workspaceId: "w",
+    status: "idle" as const,
+    requiresAttention: true,
+    attentionReason: "finished" as const,
+    labels: { "paseo.parent-agent-id": "hq", [HANDOFF_LABEL]: "true" },
+  };
+  for (const present of [true, false]) {
+    const rows = hostRows({
+      projects: [{ projectId }],
+      workspaces: [{ id: "w", projectId }],
+      active: [{ agent: worker }, ...(present ? [{ agent: { ...hq, status: "idle" as const } }] : [])],
+      inactive: [],
+    });
+    const row = rows.agents.find((a) => a.id === worker.id);
+    assert.ok(row?.unread);
+    assert.ok(!row.child);
+  }
+});
+
+test("provider and archive failures preserve the conversation and a single pin", async () => {
+  const p = "prj_retry";
+  local.addProject({ projectId: p, path: "/retry" });
+  const { agentId } = (await post("hq", { projectId: p })).data;
+  local.touch(agentId, { status: "idle" });
+  const reset = { projectId: p, replace: agentId, confirm: true, provider: "claude" };
+  local.fail.createAgent = "Cannot create";
+  try {
+    assert.equal((await post("hq", reset)).status, 400);
+    assert.equal(local.agents.get(agentId)?.archivedAt, null);
+  } finally {
+    delete local.fail.createAgent;
+  }
+  local.fail.archiveAgent = "Cannot archive";
+  try {
+    const result = await post("hq", reset);
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+    assert.match(result.data.warning, /Previous HQ/);
+    assert.equal(local.agents.get(agentId)?.labels[HQ_LABEL], "");
+    assert.equal((await post("hq", { projectId: p })).data.agentId, result.data.agentId);
+  } finally {
+    delete local.fail.archiveAgent;
+  }
+});
+
+test("HQ sends carry current session names and statuses only from the same host and project", async () => {
+  const p = "prj_context";
+  local.addProject({ projectId: p, path: "/context" });
+  const { agentId } = (await post("hq", { projectId: p })).data;
+  const own = { id: agentId, hq: true, name: "HQ", projectId: p, status: "idle" };
+  publish("local", "agents", [
+    own,
+    { id: "worker", name: "Keyboard shortcuts", projectId: p, status: "running" },
+    { id: "elsewhere", name: "Other project", projectId, status: "idle" },
+  ]);
+  publish("local", "permissions", []);
+  publish(host, "agents", [{ ...own, name: "Other host" }]);
+  const result = await post(`agents/${agentId}/send`, { prompt: "What’s happening?" });
+  assert.equal(result.status, 200, JSON.stringify(result.data));
+  const sent = local.callsOf("sendMessage").at(-1)!.args[1];
+  assert.match(sent, /Keyboard shortcuts.*running/);
+  assert.doesNotMatch(sent, /Other project|Other host/);
+});

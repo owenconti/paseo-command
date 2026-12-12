@@ -7,7 +7,7 @@
  *  medallions in its corner. What is open is marked and kept in view; a click opens it, as the map's does. ⌘S (and ⌘K)
  *  hides or shows the list; its right edge resizes it. */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, PanelLeftClose, SlidersHorizontal } from "lucide-react";
+import { Check, ChevronDown, Pin, PanelLeftClose, SlidersHorizontal } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
@@ -32,6 +32,8 @@ export type SideCard = SideItem & {
 
 type Props = {
   items: SideCard[];
+  projects: string[];
+  hqLinks: (key: string) => ReactNode;
   /** The open agent's key, marked. */
   selected: string | null;
   open: (key: string) => void;
@@ -86,14 +88,14 @@ export function CrewSide(props: Props) {
   /** ↑/↓ (Home/End) move through its cards and group heads. */
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.metaKey || e.altKey || menu) return;
-    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>(".crew-side-card, .crew-side-group-head, .crew-tree-row") ?? [])];
+    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>(".crew-side-card, .hq-link:not(:disabled), .crew-side-group-head, .crew-tree-row") ?? [])];
     if (!rows.length) return;
     e.preventDefault();
     const at = rows.indexOf(document.activeElement as HTMLButtonElement);
     const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, at < 0 ? 0 : at + (e.key === "ArrowDown" ? 1 : -1)));
     rows[next]?.focus();
   };
-  const groups = groupItems(props.items, group, sort);
+  const groups = groupItems(props.items, group, sort, props.projects);
   // Its order as shown (folded groups left out), for J/K and ↑/↓ in main (`sideOrder.ts`).
   const shownKeys = groups.flatMap((g) => (g.label && collapsed.includes(g.key) ? [] : g.items.map((i) => i.key))).join("\n");
   const onOrder = props.onOrder;
@@ -136,6 +138,7 @@ export function CrewSide(props: Props) {
         <span className="crew-side-card-text">
           <span className="crew-side-card-name">
             {a.state === "done" && <span className="crew-unread" aria-label="Unread reply" role="img" />}
+            {item.hq && <Pin size={13} aria-label="Pinned" />}
             <span className="crew-side-card-title">{a.name}</span>
             {ws && <span className="crew-side-card-medals">{props.medals(ws, 18)}</span>}
           </span>
@@ -244,11 +247,11 @@ export function CrewSide(props: Props) {
                   <span className="crew-side-group-count">{g.items.length}</span>
                 </button>
               )}
-              {!shut && <div className="crew-side-cards">{g.items.map(card)}</div>}
+              {!shut && <div className="crew-side-cards">{group === "project" && props.hqLinks(g.key)}{g.items.map(card)}</div>}
             </section>
           );
         })}
-        {!props.items.length && <p className="crew-side-empty">No agents yet.</p>}
+        {!groups.some((g) => g.items.length || group === "project") && <p className="crew-side-empty">No agents yet.</p>}
       </div>
       <ResizeEdge
         label="Resize the crew list"

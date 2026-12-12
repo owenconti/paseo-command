@@ -54,6 +54,7 @@ import {
   RotateCw,
   X,
 } from "lucide-react";
+import { ResetHQ, startHQ, type HQSession } from "./ProjectHQ";
 import { ArchiveWorkspaceDialog } from "./ArchiveWorkspaceDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
 import {
@@ -165,13 +166,13 @@ import type {
   UsageReport,
   Workspace,
 } from "./types";
-import { isArchived, isRunning, isWorking, markDegraded, sameHost } from "./types";
+import { isArchived, isRunning, isWorking, markDegraded, sameHost, shownStatus } from "./types";
 import "@fontsource-variable/inter";
 import "./style.css";
 import "./app.css";
 import "./themes.css";
 import "./world-ui.css";
-import { agentName, idLike, placeText, useKnownIds } from "./names";
+import { agentName, hostText, idLike, placeText, useKnownIds } from "./names";
 import { PeersContext, type Peers } from "./peers";
 
 installNativeLinks();
@@ -365,8 +366,11 @@ function App() {
   const [removingProjects, setRemovingProjects] = useState<Set<string>>(
     () => new Set(),
   );
+  const [resetHQ, setResetHQ] = useState<{ project: Project; agent: Agent } | null>(null);
+  const [openingHQ, setOpeningHQ] = useState(false);
+  const [hqReply, setHQReply] = useState<{ id: string; text: string; key: string } | null>(null);
   /** A confirming dialog is open: it stays modal. */
-  const confirming = !!archiveWorkspace || !!removeProject;
+  const confirming = !!archiveWorkspace || !!removeProject || !!resetHQ;
   useEffect(
     () =>
       onAgentArchived((id, host) => {
@@ -1455,10 +1459,57 @@ function App() {
     setAddingProject(true);
     setFocusRevision((revision) => revision + 1);
   };
+  const pinned = useMemo(() => new Map(active.flatMap((a) =>
+    a.hq && a.projectId ? [[projectKey({ projectId: a.projectId, host: a.host }), a] as const] : [],
+  )), [active]);
+  const hqFor = (p: Project) => pinned.get(projectKey(p));
+  const hqDisabled = (p: Project) => removingProjects.has(projectKey(p)) ||
+    (!hqFor(p) && (!online || !!p.stale || openingHQ ||
+      (!!p.host && !hosts.some((h) => h.serverId === p.host && h.status === "online" && h.state !== "offline"))));
+  const showHQ = async (p: Project) => {
+    if (hqDisabled(p)) return;
+    const existing = hqFor(p);
+    if (existing) {
+      choose({ type: "agent", id: existing.id });
+      if (macApp() && appMode !== "command") postAppMenu("command");
+      return;
+    }
+    const from = selected.current;
+    setOpeningHQ(true);
+    try {
+      const { id } = await startHQ(p);
+      await refresh();
+      if (selected.current === from) choose({ type: "agent", id });
+    } catch (e) {
+      setNotice(errorMessage(e) || "Couldn’t open HQ.");
+    } finally {
+      setOpeningHQ(false);
+    }
+  };
+  const hqProject = agent?.hq && !subagent && !dispatchTarget && !addingProject ? projectOf(agent) : undefined;
+  const hq: HQSession | undefined = agent && hqProject ? {
+    project: hqProject,
+    others: active.filter((a) => a.id !== agent.id && sameHost(a, hqProject) &&
+      (a.projectId ?? workspaceOf(a)?.projectId) === hqProject.projectId),
+    status: (a) => a.stale ? "offline" : questionAgents.has(a.id) || asking.has(a.id) ? "question"
+      : permissionAgents.has(a.id) ? "awaiting approval" : unread.has(a.id) ? "unread" : shownStatus(a),
+    open: (id) => choose({ type: "agent", id }),
+    reportReply: setHQReply,
+    ...(online && !agent.stale && !isWorking(agent) && !permissionAgents.has(agent.id) ? {
+      reset: () => setResetHQ({ project: hqProject, agent }),
+      ...(hqReply?.id === agent.id && hqReply.text ? {
+        dispatch: () => openDispatch({
+          projectId: projectKey(hqProject),
+          isolation: hqProject.kind === "git" ? "worktree" : "local",
+          brief: { key: hqReply.key, text: hqReply.text },
+        }),
+      } : {}),
+    } : {}),
+  } : undefined;
   // The command palette (Cmd+K): what the app's keys and buttons do, for
   // what is open now, then (found by searching) every agent and place.
   const archivable =
-    linkWorkspace && realWorkspaceIds.has(workspaceKey(linkWorkspace))
+    linkWorkspace && realWorkspaceIds.has(workspaceKey(linkWorkspace)) && !agentsAt(workspaceKey(linkWorkspace)).some((a) => a.hq)
       ? linkWorkspace
       : undefined;
   /** The open agent's own buttons and row actions, for the palette. */
@@ -1582,7 +1633,7 @@ function App() {
       },
       ...(live
         ? [
-            {
+            ...(!a.hq ? [{
               id: "rename-agent",
               group: "Actions",
               page: "Command" as const,
@@ -1592,7 +1643,7 @@ function App() {
                 const target = agentRenameTarget(a);
                 requestRename(target.kind, target.key);
               },
-            },
+            }] : []),
             // The fork shown in its conversation's place: its heading's name (ForkPane's InlineName).
             ...(shownFork && shownFork.agent === a.id && shownFork.id !== "draft"
               ? [
@@ -1606,7 +1657,7 @@ function App() {
                   },
                 ]
               : []),
-            ...(!running
+            ...(!running && !a.hq
               ? [
                   {
                     id: "archive-agent",
@@ -1778,6 +1829,14 @@ function App() {
     : [];
   const paletteCommands: Command[] = [
     ...mermaidPalette(diagramCommand),
+    ...(hq?.reset ? [{
+      id: "reset-hq", page: "Command" as const, group: "Actions", label: "Reset HQ…",
+      keywords: "project lead settings provider model instructions system prompt fresh", run: hq.reset,
+    }] : []),
+    ...(hq?.dispatch ? [{
+      id: "dispatch-hq", page: "Command" as const, group: "Actions", label: "Dispatch the latest HQ reply…",
+      keywords: "project handoff new agent session brief", run: hq.dispatch,
+    }] : []),
     {
       id: "new-agent",
       group: "Actions",
@@ -2800,6 +2859,16 @@ function App() {
       searchOnly: true,
       run: () => choose({ type: "workspace", id: workspaceKey(w) }),
     })),
+    ...projects.filter((p) => !hqDisabled(p)).map((p) => ({
+      id: `hq:${projectKey(p)}`,
+      group: "Projects",
+      page: "Command" as const,
+      label: `Open HQ for ${placeText(p.name, "Project")}`,
+      detail: p.host ? hostText(p) : "local",
+      keywords: "pinned project lead headquarters",
+      searchOnly: true,
+      run: () => void showHQ(p),
+    })),
     ...projects.map((p) => ({
       id: `project:${projectKey(p)}`,
       group: "Projects",
@@ -2881,6 +2950,7 @@ function App() {
                   ) : agent ? (
                     <PeersContext.Provider value={peers}>
                       <Session
+                        hq={hq}
                         workingOn={workingOn[agent.id]}
                         asks={asks[agent.id]}
                         key={agent.id}
@@ -2948,6 +3018,7 @@ function App() {
                       onDispatch={() =>
                         openDispatch({ projectId: projectKey(project) })
                       }
+                      onHQ={hqDisabled(project) ? undefined : () => void showHQ(project)}
                       onRemove={() => openRemoveProject(project)}
                       removing={removingProjects.has(projectKey(project))}
                       onNotice={setNotice}
@@ -2988,6 +3059,8 @@ function App() {
           <div className="native-world-frame" ref={worldFrame}>
             {crewShown && (
               <CrewMap
+                hq={showHQ}
+                hqDisabled={hqDisabled}
                 hosts={hosts}
                 projects={projects}
                 workspaces={workspaces}
@@ -3165,6 +3238,14 @@ function App() {
             )}
           </AnimatePresence>
         </div>
+        {resetHQ && (
+          <ResetHQ {...resetHQ} close={() => setResetHQ(null)} opened={({ id, warning }) => {
+            if (warning) setNotice(warning);
+            setResetHQ(null);
+            choose({ type: "agent", id });
+            void refresh();
+          }} />
+        )}
         <AnimatePresence>
           {archiveWorkspace && (
             <ArchiveWorkspaceDialog

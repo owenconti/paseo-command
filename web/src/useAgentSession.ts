@@ -15,6 +15,7 @@ import {
 import { useIsPresent } from "framer-motion";
 import type { Outgoing } from "./Composer";
 import type { PermissionDecision } from "./PermissionCard";
+import { withoutProjectStatus } from "./hqContext";
 import { sendBody } from "./sent";
 import { api, errorMessage, retainSnapshot, writeStore } from "./api";
 import { watchSession } from "./sessionPoll";
@@ -62,6 +63,7 @@ export type SessionTarget = {
   provider?: string;
   /** The fleet's status; without it, the detail's. */
   status?: string;
+  hq?: boolean;
   archived?: boolean;
   archivedAt?: string | null;
 };
@@ -235,13 +237,14 @@ export function useAgentSession(
   }, [agent.id, host, reload, agent.provider, present]);
 
   const entries = useMemo(
-    () =>
-      !source
-        ? []
-        : source.source === "timeline"
-          ? fromTimeline(source.items)
-          : parseTranscript(source.lines, source.assistant),
-    [source],
+    () => {
+      if (!source) return [];
+      const rows = source.source === "timeline"
+        ? fromTimeline(source.items)
+        : parseTranscript(source.lines, source.assistant);
+      return agent.hq ? rows.map((e) => e.kind === "user" ? { ...e, text: withoutProjectStatus(e.text) } : e) : rows;
+    },
+    [source, agent.hq],
   );
   // Optimistic follow-ups disappear once the timeline reports them: by the
   // message ID they were sent with, or else by their text (an image-only

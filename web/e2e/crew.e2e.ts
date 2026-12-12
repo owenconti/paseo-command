@@ -1073,3 +1073,55 @@ test("the crew list holds each agent's forks and subagents, folded; each opens i
   assert.equal(await summary.getAttribute("aria-expanded"), "true");
   await page.context().close();
 });
+
+test("HQ opens on demand, pins the conversation, and hands a reply to a separate draft", async () => {
+  const fleet = structuredClone(dungeon);
+  const project = fleet.projects[0];
+  const requests: any[] = [];
+  const page = await open({
+    mac: true, fleet,
+    timeline: [{ kind: "assistant", text: "Add keyboard shortcuts for Files." }],
+    accept: (path, body) => {
+      if (path === "/api/hq") {
+        requests.push(body);
+        const hq = { ...fleet.agents[0], id: "a-hq", projectId: project.projectId, hq: true, name: "HQ", status: "idle", unread: false };
+        fleet.agents.push(hq);
+        return { agentId: hq.id };
+      }
+      if (path === "/api/dispatch") {
+        requests.push(body);
+        return { agentId: fleet.agents[0].id };
+      }
+      return true;
+    },
+  });
+  await page.getByRole("button", { name: `Open HQ for ${project.name}`, exact: true }).click();
+  const title = page.getByRole("heading", { name: `${project.name} · HQ` });
+  await title.waitFor();
+  const group = page.locator(".crew-side-group").filter({ has: page.locator(".crew-side-card-title", { hasText: "HQ" }) });
+  assert.equal(await group.locator(".crew-side-card-title").first().innerText(), "HQ");
+  const picker = page.getByLabel("Open a project session");
+  const worker = fleet.agents[0];
+  await picker.selectOption(worker.id);
+  await title.waitFor({ state: "hidden" });
+  await group.locator(".crew-side-card").first().click();
+  await title.waitFor();
+  assert.equal(await page.getByRole("button", { name: "Archive agent", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Reset HQ…" }).click();
+  await page.getByLabel("Additional system instructions").fill("Discuss before dispatch.");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.reload();
+  await title.waitFor();
+  assert.equal(requests.length, 1);
+  await page.evaluate(() => localStorage.setItem("paseo-command:draft:dispatch", JSON.stringify("Unrelated draft")));
+  await page.getByRole("button", { name: "Dispatch reply…" }).click();
+  const draft = page.locator(".new-agent #composer");
+  assert.equal(await draft.inputValue(), "Add keyboard shortcuts for Files.");
+  await draft.press("Enter");
+  await waitFor(() => Promise.resolve(requests.length), (n) => n === 2, "handed off");
+  assert.equal(requests[1].projectId, project.projectId);
+  assert.equal(requests[1].prompt, "Add keyboard shortcuts for Files.");
+  assert.ok(requests[1].branch);
+  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:draft:dispatch")), JSON.stringify("Unrelated draft"));
+  await page.context().close();
+});

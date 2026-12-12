@@ -44,12 +44,14 @@ export type DraftSource = {
 /** Suggestions for the /command or @file being typed before the caret, for an
  * agent (`agentId`) or for a dispatch still being written (`draft`). */
 export function useAutocomplete({
+  pinned,
   agentId,
   draft,
   host,
   before,
   focused,
 }: {
+  pinned?: boolean;
   agentId?: string;
   draft?: DraftSource;
   host?: string;
@@ -77,7 +79,7 @@ export function useAutocomplete({
       ? `drafts/files?${new URLSearchParams({ cwd: draft.cwd, q, ...(host ? { host } : {}) })}`
       : `agents/${agentId}/files${hostQuery(host)}${host ? "&" : "?"}q=${encodeURIComponent(q)}`;
   // App commands (/new, /archive) act on an agent, so a draft has none.
-  const clientCommands = draft ? [] : CLIENT_COMMANDS;
+  const clientCommands = draft || pinned ? [] : CLIENT_COMMANDS;
   // Preset prompts (settings.json) for a conversation already started; New agent has them as buttons.
   const presetList = usePresetList();
   const presets = useMemo(

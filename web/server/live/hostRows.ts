@@ -14,7 +14,7 @@ import type {
   WorkspaceRecord,
 } from "./client";
 import { FORK_LABEL } from "../../src/forks/types";
-import { ORCHESTRATED_LABEL } from "../agentPrompt";
+import { HANDOFF_LABEL, HQ_LABEL, ORCHESTRATED_LABEL } from "../agentPrompt";
 
 export { ORCHESTRATED_LABEL };
 import {
@@ -57,6 +57,9 @@ export function rootAgent(
  * The app never notifies about one, nor counts it as needing you.
  */
 export function childAgent(agent: AgentRecord | undefined, serverId?: string) {
+  // HQ delegates independent conversations. Even if the daemon recorded
+  // the caller as a parent, they have their own attention and lifecycle.
+  if (label(agent, HANDOFF_LABEL) === "true") return false;
   if (!label(agent, "paseo.parent-agent-id")) return false;
   const parentServer = label(agent, "paseo.parent-server-id");
   return !(parentServer && serverId && parentServer !== serverId);
@@ -248,7 +251,9 @@ export function hostRows(input: {
     return {
       ...row,
       ...(projectId ? { projectId } : {}),
-      ...(title ? { title } : {}),
+      ...(label(e.agent, HQ_LABEL) === projectId && projectId
+        ? { hq: true, name: "HQ" }
+        : title ? { title } : {}),
       ...(child ? { child } : {}),
       ...(subagentsRunning ? { subagentsRunning } : {}),
       ...(subagents ? { subagents } : {}),

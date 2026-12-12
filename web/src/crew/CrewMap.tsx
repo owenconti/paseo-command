@@ -12,7 +12,8 @@ import { daemonAgentId } from "../agentIdentity";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
 import { placeText } from "../names";
-import { workspaceKey } from "../workspaces";
+import { HQButton } from "../ProjectHQ";
+import { projectKey, workspaceKey } from "../workspaces";
 import type { Selection, Workspace } from "../types";
 import type { WorkSummaries } from "../useWorkingOn";
 import { buildRoster, hostAgents, hostSpans, projectAgents, stateTally, type RosterAgent, type RosterWorkspace } from "./roster";
@@ -49,6 +50,8 @@ type Props = CrewFleet & {
   code?: { shown: boolean; toggle: () => void };
   /** A terminal in its workspace beside the conversation (the workspace's shell, kept): shown or hidden, ⇧⌘T's toggle. */
   terminal?: { shown: boolean; toggle: () => void };
+  hq: (p: CrewFleet["projects"][number]) => void;
+  hqDisabled: (p: CrewFleet["projects"][number]) => boolean;
   /** Archive a workspace (its confirmation), and those being archived (by `workspaceKey`). */
   onArchive?: (w: Workspace) => void;
   archiving?: Set<string>;
@@ -284,6 +287,7 @@ export function CrewMap(props: Props) {
         const active = [row?.updatedAt, row?.lastUserMessageAt].filter((t): t is string => !!t).sort().at(-1);
         out.push({
           key: a.key,
+          hq: row?.hq,
           state: a.state,
           ...(a.created ? { created: a.created } : {}),
           ...(row?.lastUserMessageAt ? { prompted: row.lastUserMessageAt } : {}),
@@ -307,6 +311,14 @@ export function CrewMap(props: Props) {
     }
     return out;
   }, [sideHere, hosts, props.agents, snapshot]);
+  const projectRow = (key: string) => {
+    const s = targetSelection({ kind: "project", key }, snapshot);
+    return s && props.projects.find((p) => projectKey(p) === s.id);
+  };
+  const hqLink = (key: string, host?: string) => {
+    const p = projectRow(key);
+    return p && <HQButton key={key} project={p} host={host} open={props.hq} disabled={props.blocked || props.hqDisabled(p)} />;
+  };
   const workspaceRow = (w: { key: string } | undefined) => {
     const s = w && snapshot.workspaces.find((x) => x.key === w.key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
@@ -315,7 +327,7 @@ export function CrewMap(props: Props) {
   /** Arrow keys (and Home/End) move through the map's robots and heads, in reading order. */
   const boardKeys = (e: KeyboardEvent<HTMLElement>) => {
     if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || e.target instanceof HTMLInputElement) return;
-    const items = [...(board.current?.querySelectorAll<HTMLButtonElement>(".crew-node, .crew-head") ?? [])];
+    const items = [...(board.current?.querySelectorAll<HTMLButtonElement>(".crew-node, .crew-head, .hq-link:not(:disabled)") ?? [])];
     if (!items.length) return;
     e.preventDefault();
     e.stopPropagation();
@@ -385,6 +397,12 @@ export function CrewMap(props: Props) {
       {sideShown && (
         <CrewSide
           items={sideItems}
+          projects={snapshot.projects.map((p) => p.name)}
+          hqLinks={(group) => {
+            const places = snapshot.projects.filter((p) => `project:${p.name.toLowerCase()}` === group);
+            return places.map((p) => sideItems.some((i) => i.project?.key === p.key && i.hq)
+              ? null : hqLink(p.key, places.length > 1 ? snapshot.hosts.find((h) => h.id === p.hostId)?.name : undefined));
+          }}
           selected={selected}
           open={(key) => pick("agent", key)}
           openSubagent={(key, subagent) => {
@@ -521,6 +539,7 @@ export function CrewMap(props: Props) {
                             <button className="crew-head project" data-key={p.key} aria-current={marked === p.key ? "true" : undefined} onClick={() => pick("project", p.key)}>
                               {p.name}
                             </button>
+                            {hqLink(p.key)}
                             {shut && <Tally agents={projectAgents(p)} />}
                           </div>
                           {!shut && (
@@ -534,7 +553,7 @@ export function CrewMap(props: Props) {
                                     </button>
                                     {(() => {
                                       const row = workspaceRow(w);
-                                      if (!row || !props.onArchive) return null;
+                                      if (!row || !props.onArchive || props.agents.some((a) => a.hq && a.workspaceId === row.workspaceId && a.host === row.host)) return null;
                                       const leaving = props.archiving?.has(workspaceKey(row));
                                       const name = placeText(row.name, "workspace");
                                       return (

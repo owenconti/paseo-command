@@ -1,3 +1,5 @@
+import { hashText } from "./github/rows";
+import { HQTools, type HQSession } from "./ProjectHQ";
 import { PublishedPage } from "./visual/PublishedPage";
 import type { WorkSummary } from "./useWorkingOn";
 import { soundEvent } from "./soundCues";
@@ -213,6 +215,7 @@ function ToolText({ text, inButton }: { text: string; inButton?: boolean }) {
 }
 
 export type SessionProps = {
+  hq?: HQSession;
   workingOn?: WorkSummary;
   /** What its last reply asks of you, once judged. */
   asks?: Asks;
@@ -269,6 +272,7 @@ export function Session(props: SessionProps) {
 /** The conversation itself, over a session its surface already follows (the board's dialogue box reads the
  * same one): header, timeline, reply forks, requests and the composer with everything above it. */
 export function SessionView({
+  hq,
   workingOn,
   asks,
   agent,
@@ -309,6 +313,14 @@ export function SessionView({
     respond,
     promptHistory,
   } = session;
+  const reportReply = hq?.reportReply;
+  const latest = hq && !running ? [...entries].reverse().find((e) => e.kind === "assistant" || e.kind === "user") : undefined;
+  const brief = latest?.kind === "assistant" ? latest.text.trim() : "";
+  useEffect(() => {
+    if (!reportReply) return;
+    reportReply(brief ? { id: agent.id, text: brief, key: `${agent.id}:${hashText(brief)}` } : null);
+    return () => reportReply(null);
+  }, [agent.id, reportReply, brief]);
   // An agent's show_in_files, as it arrives: the Files tab beside the conversation opens there (the newest call, once).
   // Calls already in the history when it loaded, and earlier pages loading in, never open anything.
   const filesSeen = useRef<Set<string> | null>(null);
@@ -584,7 +596,7 @@ export function SessionView({
             >
               <ExternalLink size={14} />
             </button>
-            {!archived && (
+            {!archived && !agent.hq && (
               <button
                 className="icon-btn"
                 data-tip={
@@ -603,14 +615,18 @@ export function SessionView({
         </div>
         <div className="session-title">
           <div>
-            <InlineName
-              kind={renameTarget.kind}
-              renameKey={renameTarget.key}
-              shown={agentName(agent, workspace?.branch)}
-              value={renameTarget.value || agentName(agent, workspace?.branch)}
-              disabled={archived || !online}
-              onSave={(name) => void rename(renameTarget, name, onNotice)}
-            />
+            {hq ? (
+              <h2>{placeText(hq.project.name, "Project")} · HQ</h2>
+            ) : (
+              <InlineName
+                kind={renameTarget.kind}
+                renameKey={renameTarget.key}
+                shown={agentName(agent, workspace?.branch)}
+                value={renameTarget.value || agentName(agent, workspace?.branch)}
+                disabled={archived || !online}
+                onSave={(name) => void rename(renameTarget, name, onNotice)}
+              />
+            )}
             {/* The issue key is the Linear chip's (HeaderLinks); the ID is behind "Copy agent ID". */}
             {agent.hostLabel && (
               <p>
@@ -647,13 +663,14 @@ export function SessionView({
           >
             <GitBranch size={11} />
             {placeText(
-              workspace?.name ||
+              (hq && workspace?.branch) || workspace?.name ||
                 workspace?.branch ||
                 agent.cwd.split("/").pop(),
               "workspace",
             )}
           </button>
           <HeaderLinks agent={agent} workspace={workspace} />
+          {hq && <HQTools hq={hq} />}
         </div>
         <AnimatePresence>
           {confirm && (
@@ -712,6 +729,7 @@ export function SessionView({
       <Timeline
         key={agent.id}
         entries={entries}
+        emptyMessage={hq ? "Discuss ideas here, check on project sessions, or ask HQ to dispatch work to a new agent." : undefined}
         loading={source === null && !error}
         imageHost={agent.host}
         running={running}
@@ -840,7 +858,7 @@ export function SessionView({
           inputId={surface?.inputId}
           draftScope={surface?.draftScope}
           label={surface?.label}
-          placeholder={surface?.placeholder}
+          placeholder={hq ? "Message HQ about this project…" : surface?.placeholder}
           pullRequest={workspace?.pr ?? undefined}
         />
       </footer>
@@ -861,6 +879,7 @@ const offsetIn = (view: Element, node: Element) =>
   node.getBoundingClientRect().top - view.getBoundingClientRect().top;
 
 export const Timeline = memo(function Timeline({
+  emptyMessage,
   entries,
   loading,
   imageHost,
@@ -874,6 +893,7 @@ export const Timeline = memo(function Timeline({
   links,
 }: {
   entries: Entry[];
+  emptyMessage?: string;
   loading: boolean;
   imageHost?: string;
   running: boolean;
@@ -1033,7 +1053,7 @@ export const Timeline = memo(function Timeline({
           !unavailable &&
           !pending.length && (
             <p className="timeline-note">
-              {allBlocks.length ? "Only thinking and tool calls so far, which are hidden." : "No activity reported yet."}
+              {allBlocks.length ? "Only thinking and tool calls so far, which are hidden." : emptyMessage || "No activity reported yet."}
             </p>
           )
         )}

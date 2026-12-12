@@ -95,6 +95,7 @@ export function Composer({
   label = "Message agent...",
   placeholder: hint,
   draftOwner = "dispatch",
+  initialText = "",
   draftScope = "",
   onQueued,
   pullRequest,
@@ -134,6 +135,7 @@ export function Composer({
   placeholder?: string;
   /** Whose draft a `draft` composer keeps (a new agent's by default). */
   draftOwner?: string;
+  initialText?: string;
   /** Kept apart from the agent's own draft (the Dungeon Board's dialogue box: ":world"), so two composers never
    * overwrite each other's text, attachments or answers. */
   draftScope?: string;
@@ -146,7 +148,7 @@ export function Composer({
   const owner = agent ? `${agent.id}${draftScope}` : draftOwner;
   const draftKey = `draft:${owner}`;
   const host = agent ? agent.host : draft?.host;
-  const [text, setText] = useState(() => readStore(draftKey, ""));
+  const [text, setText] = useState(() => readStore(draftKey, initialText));
   const [attachments, setAttachments] = useAttachmentDraft(owner);
   const answersKey = `answers:${owner}`;
   const [answers, setAnswers] = useState<Answer[]>(() =>
@@ -263,6 +265,7 @@ export function Composer({
 
   // ── Autocomplete: /commands and @files at the start of any word ──
   const suggestions = useAutocomplete({
+    pinned: agent?.hq,
     agentId: agent?.id,
     draft: draft?.source,
     host,

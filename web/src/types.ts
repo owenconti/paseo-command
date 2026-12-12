@@ -4,6 +4,8 @@ export type Agent = {
   /** Unchanged daemon identifier for remote records. */
   daemonId?: string;
   shortId: string;
+  /** This project’s pinned conversation on its host. */
+  hq?: boolean;
   name: string;
   /** The title set in the Paseo app (its workspace's), shown in place of `name`. */
   title?: string;
