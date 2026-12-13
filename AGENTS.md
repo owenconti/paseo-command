@@ -42,7 +42,7 @@ question, failure and offline. Test daemon mutations against fake daemons only.
 
 The command palette (⌘K, `web/src/CommandPalette.tsx`) lists what the app can do. Its entries are
 `paletteCommands` in `web/src/main.tsx` (the open agent's own in `agentCommands`), ranked by `web/src/palette.ts`.
-Every entry has a `page`, the part of Paseo Command it belongs to (`PAGES`): Command (the map, agents, workspaces,
+Every entry has a `page`, the part of Paseo Command it belongs to (`PAGES`): HQ (the project leads and their settings), Command (the map, agents, workspaces,
 projects, hosts, dispatch, the tools beside a conversation and the agent's browser), Activity, GitHub, Settings (its toggles and editors too),
 else App (the window, updates, text size, ⌘` stepping, what's new, games). A "Show …" entry for a tab names that tab's page.
 The palette shows it on the row's right before any keys; found things add their `kind` ("Command · Agent"). Among equal
@@ -200,10 +200,11 @@ and GitHub publication; report the published version and release link.
   preserving other credentials in an atomic owner-only file. Saved values never return to the page.
   The same `settings.json` keeps the Linear workspace (`linearWorkspace`; `GET`/`POST /api/settings`,
   `web/server/settings.ts`), which the page once kept in localStorage and moves into the file on load.
-- Project HQ (`web/src/ProjectHQ.tsx`, `server/api/hq.ts`, `POST /api/hq`) is a persistent project lead per
-  host and registered project. Opening it creates an empty local checkout conversation on demand, identified by
-  the daemon label `paseo-command.hq` holding the project ID. Crew pins it first. The conversation and its
-  workspace are protected from ordinary archive. Reset HQ replaces it with a new conversation after confirmation.
+- Project HQ (`web/src/ProjectHQ.tsx`, `web/server/api/hq.ts`, `POST /api/hq`) is the first tab (⌘1).
+  It lists only configured leads. Add HQ agent requires an explicit project and provider, with optional
+  name, model and instructions. The daemon label `paseo-command.hq` holds the project ID on that host.
+  HQ and Command keep separate selections. Ordinary archive protects the HQ conversation and its workspace.
+  Reset HQ replaces it and Remove from HQ archives it, both after confirmation.
   Only HQ gets `hqPrompt` and a current project roster on sends (`src/hqContext.ts`, up to 40 names and statuses).
   Paseo tool handoffs with `paseo-command.handoff=true` count as independent conversations even when the
   daemon records a parent. Dispatch reply opens an editable New agent brief with its own draft.
@@ -373,7 +374,7 @@ and GitHub publication; report the published version and release link.
   While it's on, Crew's workspace head carries the auto-merge seal (`AUTO_MERGE` in `web/src/model/prStatus.ts`), its tooltip saying how
   it merges and who turned it on.
 - Top bar: native, all of it, in the macOS app (`ModeBar` in `ModeBar.swift`, its height an empty unified-compact toolbar's, which centres the traffic
-  lights): the traffic lights, "PASEO COMMAND" (the bundled Barlow), the mode tabs (Crew, Command, GitHub, Activity, those enabled;
+  lights): the traffic lights, "PASEO COMMAND" (the bundled Barlow), the mode tabs (HQ, Command, GitHub, Activity, those enabled;
   ⌘1…⌘4 pick the one in that place among those shown, from anywhere in the window: `AppWindow.performKeyEquivalent` offers them to the View menu,
   whose items `numberModes` keys, ahead of the page, the terminal and the agent's browser, as ⇧⌘G Show Branch Changes (the workspace's branch changes in the Files tab, the web view taking the keyboard first) and View's tools are (⇧⌘F Show Files, ⇧⌘T Show
   Terminal, ⇧⌘B Show Browser, ⇧⌘D Focus Message Box: `AppKeys.tools`, asking the page's `tools-files|terminal|browser` and
@@ -383,7 +384,7 @@ and GitHub publication; report the published version and release link.
   (`--app-bar` 0) and draws no bar of its own there (`.app-bar-hosted` in `FloatingPanel.tsx` keeps what the tools open). The page says what the tools show
   (`postAppBarState` → `barState`: attention, usage meters, What's new unseen, the radio connecting, panel side, layout and visibility), and a tool's click
   comes to the page as `paseo:bar` (`onAppBar`) with the button's rectangle in page coordinates, so usage, What's new, games and shortcuts open beneath it.
-  In a browser the page keeps its own `.app-bar` (name, tools, gear). The page's other content keeps to `content`, the window below the bar (`--workspace-width`/
+  In a browser the page keeps its own `.app-bar` (name, HQ and Command, tools, gear). The page's other content keeps to `content`, the window below the bar (`--workspace-width`/
   `--workspace-height`, `layoutWorkspace`). The map and page are `command`'s; `content` (the terminal and the agent's browser) is the window root's, over `command` and
   below the bar, passing other events through (`PassThroughView`): a view after the web view in its own parent stays off screen until the web view is
   hidden and shown again. Check such layout with `.windowshot` (the screen's pixels), not `.snapshot`. Bar controls must be `NSButton`s: the title bar's
@@ -801,17 +802,13 @@ and GitHub publication; report the published version and release link.
 
 Crew (`web/src/crew/`) is the only map (the user's call: the Islands, Overworld and Dungeon Board maps were removed, below).
 It is the fleet as a chat app, drawn by the page itself, in a plain browser as in the macOS app (main's `crewShown`:
-the Crew or Command tab, Settings not showing). In the macOS app the map is the Crew tab (the mode bar's first, ⌘1) and
-the open conversation the Command tab (⌘2; main's `crewPlace`, CrewMap's `place`: `map`, `conversation`; the user's
-ask, in place of focus's strip of the other robots). What is open (an agent, a workspace, a project, New agent, Add
-project) is the Command tab's only, the user's call: the Crew, GitHub and Activity tabs take the full width, with no drawer or
-session panel beside them (main's `panelAbsent` includes `macApp()`; CrewMap's `open` is false on `map`, and no card or head is marked there, `marked`). Opening anything
-from another tab (a node or head, J/K, ⌘K, a notification, ⌘N, GitHub's Open Paseo agent) moves to Command (main's
-`openKey`); Esc on Command never goes back to Crew (the user's call: its tab and ⌘1 do), only taking a subagent back to its
-agent and leaving New agent or Add project unstarted; and the Command tab
-with nothing open says so (`.crew-command-empty`, Show the crew). A browser has both at once (`both`): an agent opens over the
-map with a strip whose ← Crew goes back. ⌘K "Show the crew" (`crew-show`) and "Show the conversation with …"
-(`command-show`). The app opens on Crew (`Mode.crew`, the page's first `useAppMode`) unless the saved mode says otherwise. It began as the user's ask for a simpler, more traditional
+the Crew map or Command tab, Settings not showing). The macOS app opens on HQ (`Mode.hq`, ⌘1)
+unless a saved mode says otherwise. HQ’s Crew map button opens the full-width map (`Mode.crew`).
+Command (⌘2) shows the open conversation, workspace, project, New agent or Add project. Opening
+a robot or workspace on the map takes you to Command. A project lead opens in HQ.
+Esc in Command returns from a subagent or leaves New agent or Add project unstarted.
+A browser shows the map and conversation together (`both`), with ← Crew returning from an open agent.
+The palette includes Show HQ, Show the crew map and Show Command. It began as the user's ask for a simpler, more traditional
 chat/AI interface that keeps the robots, their progress animations and the status medallions; then: no left sidebar,
 grouped Host › Project › Workspace, larger nodes, the agent's browser, equal-height cells, what is open beside the map and
 closed with Esc, the robot's strip above the message box; then that the session panel beside the other tabs be exactly
@@ -882,7 +879,7 @@ the component Crew's drawer is.
   (Activity and the GitHub tab together) and a slimmer top bar): opening an agent
   (CrewMap's `focus`: an agent selected, not a workspace, project or New agent, which still open in the drawer beside the
   map) unmounts the map board, retaining its scroll position, and gives the agent the window (in a browser under a strip, `FocusStrip`, `.crew-focus-strip`: only ← Crew,
-  which with Esc goes back; the macOS app has no strip, `--crew-strip` 0, its Crew tab going back; the strip's tabs for the
+  which with Esc goes back; the macOS app has no strip, `--crew-strip` 0, the Crew map button in HQ going back; the strip's tabs for the
   other robots were dropped at the user's ask): the conversation on the left and its tools on the right (the Files tab, `FilesPane`, below;
   the workspace's terminal, `WorkspaceTerminal`; and the browser, `BoardBrowser`; main's, the map's siblings) under one tab bar
   (`.crew-tool-tabs`: Files, Terminal, Browser; the Editor tab was removed, above; × hides them and the conversation
@@ -901,7 +898,7 @@ the component Crew's drawer is.
   on the map's frame, which the tools read; at least 380 px, the tools 360). In focus the panes' own close, fill and title
   rows and the conversation's "← Fleet" are hidden (the tab bar and the strip have them). Under 900 px the tools lie over
   the conversation. Tests: `e2e/crew.e2e.ts`, `e2e/files-editor.e2e.ts`.
-- The crew list (the user's ask: the crew as a persistent left sidebar on the Command tab; the Crew tab keeps the map; then,
+- The crew list (the user's ask: the crew as a persistent left sidebar on the Command tab; HQ links to the map; then,
   after Paseo's app and T3 Code, no host level, bigger cards in the look of the strip above the message box, and more colour):
   `web/src/crew/CrewSide.tsx`, only on the macOS app's Command tab (CrewMap's `sideHere`, `place === "conversation"`; a browser
   keeps the map and ← Crew). Its agents (CrewMap's `sideItems`: each with its project, workspace, host, `created`, `prompted`

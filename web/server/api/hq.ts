@@ -7,7 +7,7 @@ import { providerAndModel } from "../rows";
 import { affectedKeys, type Mark } from "./commands";
 import { hostKey, resolveHost, sdk, timed } from "./hosts";
 import { providers } from "./reads";
-import { id, option, text, type Body } from "./validate";
+import { id, newName, option, text, type Body } from "./validate";
 
 /** HQ is a regular durable agent on the project's host. Its label survives app
  * restarts, project renames and different installations of Command. */
@@ -16,6 +16,7 @@ export async function openHQ(body: Body, mark: Mark) {
   const client = await sdk(host);
   const projectId = text(body.projectId, "project", 1024);
   const reset = body.replace !== undefined ? id(body.replace) : undefined;
+  if (body.remove === true && !reset) throw Error("Select an HQ agent to remove.");
   if (reset && body.confirm !== true) throw Error("Reset requires confirmation");
   const labels = { [HQ_LABEL]: projectId };
   const [projects, directory] = await Promise.all([
@@ -39,10 +40,19 @@ export async function openHQ(body: Body, mark: Mark) {
   if (current && current.cwd !== cwd) throw Error("HQ is outside this project checkout.");
   if (current && !reset) return { agentId: current.id };
   if (current && (/running|starting|initializing/.test(current.status) || current.pendingPermissions?.length))
-    throw Error("Wait for HQ to finish or stop it before resetting.");
+    throw Error("Wait for HQ to finish or stop it first.");
 
+  if (current && body.remove === true) {
+    mark({ host, keys: affectedKeys("archive", current.id) });
+    const result = await timed(client.archiveAgent(current.id), TUNING.writeMs);
+    if ("error" in result && result.error) throw Error(String(result.error));
+    feedOf(hostKey(host))?.exclude(current.id);
+    await archiveForkHelpers(client, forkHost(body.host), current.id);
+    return { removed: true };
+  }
+  const title = body.name ? newName(body.name) : "HQ";
   const available = (await providers(host)).filter((p) => p.status === "available");
-  const choice = available.find((p) => p.provider === body.provider) ?? (!reset && available[0]);
+  const choice = available.find((p) => p.provider === body.provider);
   if (!choice) throw Error("No available provider for HQ on this host.");
   const { provider, model } = providerAndModel(
     choice.provider,
@@ -76,7 +86,7 @@ export async function openHQ(body: Body, mark: Mark) {
       provider,
       model,
       labels,
-      title: "HQ",
+      title,
       autoArchive: false,
       idempotencyKey: "hq-" + key,
       systemPrompt: hqPrompt(projectId, instructions),

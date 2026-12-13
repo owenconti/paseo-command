@@ -74,25 +74,25 @@ assert(AppKeys.offeredToMenu(optB), "⌥⌘B is offered to the menu")
 tools.ran = []
 assert(view.performKeyEquivalent(with: optB) && tools.ran == ["tools-toggle"], "⌥⌘B: \(tools.ran)")
 assert(!AppKeys.offeredToMenu(key("s", [.command, .option])), "⌥⌘S isn't one")
-// The tabs: Crew (the map), Command (the open conversation), GitHub, Activity; Settings is no tab but the tools' gear,
+// The tabs: HQ (project leads), Command (the open conversation), GitHub, Activity; Settings is no tab but the tools' gear,
 // still a side the page draws. A saved Files, Terminal or Conquer mode is no mode (the map shows).
-assert(Mode.tabs == [.crew, .command, .github, .activity])
+assert(Mode.tabs == [.hq, .command, .github, .activity])
 for gone in ["files", "terminal", "conquer", "linear"] { assert(Mode(rawValue: gone) == nil, gone) }
 assert(Mode.github.keys(at: 2) == "⌘3, ⌘`")
 assert(Mode(rawValue: "settings") == .settings && Mode.settings.drawnByPage)
 assert(Mode.alwaysShown == [.settings])
 assert(Mode.settings.keys(at: nil) == "⌘,")
-// ⌘` steps through those shown: with no integrations, Crew and Command.
+// ⌘` steps through those shown: with no integrations, HQ and Command.
 let shownTabs = Mode.tabs.filter { !$0.drawnByPage || Mode.alwaysShown.contains($0) }
-assert(shownTabs == [.crew, .command], "\(shownTabs)")
+assert(shownTabs == [.hq, .command], "\(shownTabs)")
 
 // The bar: its tabs in that order (GitHub and Activity only while on), and the Settings gear, lit while Settings shows.
 do {
     let modeBar = ModeBar(frame: CGRect(x: 0, y: 0, width: 1200, height: 38))
     modeBar.enabled = [.settings]
-    assert(modeBar.state()["tabs"] as? [String] == ["crew", "command"], "\(modeBar.state())")
+    assert(modeBar.state()["tabs"] as? [String] == ["hq", "command"], "\(modeBar.state())")
     modeBar.enabled = [.settings, .github, .activity]
-    assert(modeBar.state()["tabs"] as? [String] == ["crew", "command", "github", "activity"])
+    assert(modeBar.state()["tabs"] as? [String] == ["hq", "command", "github", "activity"])
     assert(modeBar.state()["settingsOn"] as? Bool == false)
     var used: [String] = []
     modeBar.onAction = { name, _ in used.append(name) }
@@ -111,12 +111,12 @@ do {
         return view.subviews.compactMap { find(title, in: $0) }.first
     }
     let github = find("GitHub", in: modeBar)!, activity = find("Activity", in: modeBar)!
-    for gone in ["Terminal", "Conquer", "Files", "Linear", "Slack", "Settings"] { assert(find(gone, in: modeBar) == nil, gone) }
+    for gone in ["Crew", "Terminal", "Conquer", "Files", "Linear", "Slack", "Settings"] { assert(find(gone, in: modeBar) == nil, gone) }
     assert(github.isHidden && activity.isHidden)
     modeBar.enabled = [.github, .activity]
     assert(!github.isHidden && !activity.isHidden)
     assert(github.toolTip?.hasSuffix("(⌘3, ⌘`)") == true && activity.toolTip?.hasSuffix("(⌘4, ⌘`)") == true)
-    assert(find("Crew", in: modeBar)?.toolTip?.hasSuffix("(⌘1, ⌘`)") == true && find("Command", in: modeBar)?.toolTip?.hasSuffix("(⌘2, ⌘`)") == true)
+    assert(find("HQ", in: modeBar)?.toolTip?.hasSuffix("(⌘1, ⌘`)") == true && find("Command", in: modeBar)?.toolTip?.hasSuffix("(⌘2, ⌘`)") == true)
     modeBar.activityUnread = 4
     assert(activity.title.hasSuffix("4"))
     modeBar.activityUnread = 0

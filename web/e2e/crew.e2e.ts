@@ -1074,7 +1074,7 @@ test("the crew list holds each agent's forks and subagents, folded; each opens i
   await page.context().close();
 });
 
-test("HQ opens on demand, pins the conversation, and hands a reply to a separate draft", async () => {
+test("HQ lists only configured leads, keeps its own conversation, and dispatches a separate draft", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
   const requests: any[] = [];
@@ -1084,7 +1084,11 @@ test("HQ opens on demand, pins the conversation, and hands a reply to a separate
     accept: (path, body) => {
       if (path === "/api/hq") {
         requests.push(body);
-        const hq = { ...fleet.agents[0], id: "a-hq", projectId: project.projectId, hq: true, name: "HQ", status: "idle", unread: false };
+        if ((body as any).remove) {
+          fleet.agents = fleet.agents.filter((a) => a.id !== "a-hq");
+          return { removed: true };
+        }
+        const hq = { ...fleet.agents[0], id: "a-hq", projectId: project.projectId, hq: true, name: "Scout", status: "idle", unread: false };
         fleet.agents.push(hq);
         return { agentId: hq.id };
       }
@@ -1095,22 +1099,44 @@ test("HQ opens on demand, pins the conversation, and hands a reply to a separate
       return true;
     },
   });
-  await page.getByRole("button", { name: `Open HQ for ${project.name}`, exact: true }).click();
-  const title = page.getByRole("heading", { name: `${project.name} · HQ` });
+  await map(page).locator(".crew-node").first().waitFor();
+  assert.equal(await page.getByRole("button", { name: /Open HQ for/ }).count(), 0);
+  await page.getByRole("button", { name: "Back to HQ" }).click();
+  await page.getByRole("button", { name: "Add HQ agent" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add HQ agent" });
+  await dialog.getByRole("combobox", { name: "Project", exact: true }).selectOption(project.projectId);
+  const create = dialog.getByRole("button", { name: "Create HQ agent" });
+  assert.ok(await create.isDisabled());
+  await dialog.getByRole("combobox", { name: "Provider", exact: true }).selectOption("claude");
+  await dialog.getByLabel("Agent name").fill("Scout");
+  await dialog.getByLabel("Additional system instructions").fill("Prioritize reliability.");
+  assert.equal(requests.length, 0);
+  await create.click();
+  const title = page.getByRole("heading", { name: `${project.name} · Scout` });
   await title.waitFor();
-  const group = page.locator(".crew-side-group").filter({ has: page.locator(".crew-side-card-title", { hasText: "HQ" }) });
-  assert.equal(await group.locator(".crew-side-card-title").first().innerText(), "HQ");
+  assert.equal(requests[0].name, "Scout");
+  assert.equal(requests[0].provider, "claude");
+  assert.equal(requests[0].instructions, "Prioritize reliability.");
+  assert.equal(await page.locator(".hq-row").count(), 1);
   const picker = page.getByLabel("Open a project session");
   const worker = fleet.agents[0];
   await picker.selectOption(worker.id);
   await title.waitFor({ state: "hidden" });
-  await group.locator(".crew-side-card").first().click();
+  await page.locator(".crew-side-card[aria-current=true]").waitFor();
+  assert.equal(await page.locator(".crew-side-card", { hasText: "Scout" }).count(), 0);
+  await appEvent(page, "paseo:mode", { mode: "hq" });
+  await title.waitFor();
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  await page.locator(".crew-side-card[aria-current=true]").waitFor();
+  await appEvent(page, "paseo:mode", { mode: "hq" });
   await title.waitFor();
   assert.equal(await page.getByRole("button", { name: "Archive agent", exact: true }).count(), 0);
   await page.getByRole("button", { name: "Reset HQ…" }).click();
   await page.getByLabel("Additional system instructions").fill("Discuss before dispatch.");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.reload();
+  await page.locator(".crew-side").waitFor();
+  await appEvent(page, "paseo:mode", { mode: "hq" });
   await title.waitFor();
   assert.equal(requests.length, 1);
   await page.evaluate(() => localStorage.setItem("paseo-command:draft:dispatch", JSON.stringify("Unrelated draft")));
@@ -1122,6 +1148,30 @@ test("HQ opens on demand, pins the conversation, and hands a reply to a separate
   assert.equal(requests[1].projectId, project.projectId);
   assert.equal(requests[1].prompt, "Add keyboard shortcuts for Files.");
   assert.ok(requests[1].branch);
+  await page.locator(".crew-side").waitFor();
+  await appEvent(page, "paseo:mode", { mode: "hq" });
+  await title.waitFor();
+  await page.getByRole("button", { name: "Remove from HQ…" }).click();
+  await page.getByRole("button", { name: "Remove and archive" }).click();
+  await page.getByRole("heading", { name: "Project HQ" }).waitFor();
+  assert.equal(requests[2].remove, true);
+  await page.getByRole("button", { name: "Crew map" }).click();
+  await map(page).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:draft:dispatch")), JSON.stringify("Unrelated draft"));
+  await page.context().close();
+});
+
+test("browser tabs preserve Command and only create leads on explicit submission", async () => {
+  const calls: string[] = [];
+  const page = await open({ accept: (path) => { calls.push(path); return true; } });
+  await page.locator('.crew-node[data-state="idle"]').first().click();
+  await page.locator("#composer").fill("Keep this draft");
+  const bar = page.getByRole("navigation", { name: "Pages" });
+  await bar.getByRole("button", { name: "HQ" }).click();
+  await page.getByRole("button", { name: "Add HQ agent" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await bar.getByRole("button", { name: "Command" }).click();
+  assert.equal(await page.locator("#composer").inputValue(), "Keep this draft");
+  assert.ok(!calls.includes("/api/hq"));
   await page.context().close();
 });

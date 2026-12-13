@@ -20,7 +20,13 @@ after(() => {
 });
 
 test("HQ opens once per host and project, stays in the checkout and survives renames", async () => {
-  const opens = await Promise.all([post("hq", { projectId }), post("hq", { projectId })]);
+  assert.equal((await post("hq", { projectId })).status, 400);
+  assert.equal((await post("hq", { projectId, provider: "codex" })).status, 400);
+  assert.equal(local.workspaces.size, 0);
+  const opens = await Promise.all([
+    post("hq", { projectId, provider: "claude" }),
+    post("hq", { projectId, provider: "claude" }),
+  ]);
   for (const r of opens) assert.equal(r.status, 200, JSON.stringify(r.data));
   const { agentId } = opens[0].data;
   assert.equal(opens[1].data.agentId, agentId);
@@ -34,8 +40,8 @@ test("HQ opens once per host and project, stays in the checkout and survives ren
   assert.match(created.systemPrompt, /list_agents/);
   assert.ok(created.systemPrompt.includes(HANDOFF_LABEL));
   local.renameProject(projectId, "New name");
-  assert.equal((await post("hq", { projectId })).data.agentId, agentId);
-  const other = await post("hq", { projectId, host });
+  assert.equal((await post("hq", { projectId, provider: "claude" })).data.agentId, agentId);
+  const other = await post("hq", { projectId, host, provider: "claude" });
   assert.equal(other.status, 200);
   assert.equal(remote.agents.size, 1);
   const rows = await get("agents");
@@ -53,7 +59,7 @@ test("HQ opens once per host and project, stays in the checkout and survives ren
 test("reset checks the current agent, confirmation and running state before replacing only HQ", async () => {
   const p = "prj_reset";
   local.addProject({ projectId: p, path: "/reset" });
-  const { agentId } = (await post("hq", { projectId: p })).data;
+  const { agentId } = (await post("hq", { projectId: p, provider: "claude" })).data;
   const reset = {
     projectId: p,
     replace: agentId,
@@ -70,7 +76,7 @@ test("reset checks the current agent, confirmation and running state before repl
   assert.equal(replaced.status, 200, JSON.stringify(replaced.data));
   assert.ok(local.agents.get(agentId)?.archivedAt);
   assert.notEqual(replaced.data.agentId, agentId);
-  assert.equal((await post("hq", { projectId: p })).data.agentId, replaced.data.agentId);
+  assert.equal((await post("hq", { projectId: p, provider: "claude" })).data.agentId, replaced.data.agentId);
   const created = local.callsOf("createAgent").at(-1)!.args[0];
   assert.equal(created.model, "opus");
   assert.match(created.systemPrompt, /Prefer small changes/);
@@ -79,7 +85,7 @@ test("reset checks the current agent, confirmation and running state before repl
     createdAt: local.agents.get(agentId)!.createdAt,
     archivedAt: new Date().toISOString(),
   });
-  const recovered = await post("hq", { projectId: p });
+  const recovered = await post("hq", { projectId: p, provider: "claude" });
   assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
   assert.notEqual(recovered.data.agentId, replaced.data.agentId);
 });
@@ -110,7 +116,7 @@ test("a handoff remains a full, independently readable conversation after HQ res
 test("provider and archive failures preserve the conversation and a single pin", async () => {
   const p = "prj_retry";
   local.addProject({ projectId: p, path: "/retry" });
-  const { agentId } = (await post("hq", { projectId: p })).data;
+  const { agentId } = (await post("hq", { projectId: p, provider: "claude" })).data;
   local.touch(agentId, { status: "idle" });
   const reset = { projectId: p, replace: agentId, confirm: true, provider: "claude" };
   local.fail.createAgent = "Cannot create";
@@ -126,7 +132,7 @@ test("provider and archive failures preserve the conversation and a single pin",
     assert.equal(result.status, 200, JSON.stringify(result.data));
     assert.match(result.data.warning, /Previous HQ/);
     assert.equal(local.agents.get(agentId)?.labels[HQ_LABEL], "");
-    assert.equal((await post("hq", { projectId: p })).data.agentId, result.data.agentId);
+    assert.equal((await post("hq", { projectId: p, provider: "claude" })).data.agentId, result.data.agentId);
   } finally {
     delete local.fail.archiveAgent;
   }
@@ -135,7 +141,7 @@ test("provider and archive failures preserve the conversation and a single pin",
 test("HQ sends carry current session names and statuses only from the same host and project", async () => {
   const p = "prj_context";
   local.addProject({ projectId: p, path: "/context" });
-  const { agentId } = (await post("hq", { projectId: p })).data;
+  const { agentId } = (await post("hq", { projectId: p, provider: "claude" })).data;
   const own = { id: agentId, hq: true, name: "HQ", projectId: p, status: "idle" };
   publish("local", "agents", [
     own,
@@ -149,4 +155,29 @@ test("HQ sends carry current session names and statuses only from the same host 
   const sent = local.callsOf("sendMessage").at(-1)!.args[1];
   assert.match(sent, /Keyboard shortcuts.*running/);
   assert.doesNotMatch(sent, /Other project|Other host/);
+});
+
+test("HQ creation uses the chosen settings and removal archives just that HQ without recreating it", async () => {
+  const p = "prj_opt_in";
+  local.addProject({ projectId: p, path: "/opt-in" });
+  const { data } = await post("hq", {
+    projectId: p,
+    provider: "claude",
+    model: "opus",
+    name: "Scout",
+    instructions: "Focus on tests.",
+  });
+  const input = local.callsOf("createAgent").at(-1)!.args[0];
+  assert.equal(input.title, "Scout");
+  assert.equal(input.model, "opus");
+  assert.match(input.systemPrompt, /Focus on tests/);
+  const remove = { projectId: p, replace: data.agentId, remove: true };
+  assert.equal((await post("hq", { ...remove, confirm: true })).status, 400);
+  local.touch(data.agentId, { status: "idle" });
+  assert.equal((await post("hq", remove)).status, 400);
+  const count = local.agents.size;
+  assert.equal((await post("hq", { ...remove, confirm: true })).status, 200);
+  assert.ok(local.agents.get(data.agentId)?.archivedAt);
+  assert.equal(local.agents.size, count);
+  assert.equal((await post("hq", { ...remove, confirm: true })).status, 400);
 });

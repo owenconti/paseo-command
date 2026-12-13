@@ -1,16 +1,17 @@
 import AppKit
 
-/// What stands in the map's place: the map (Crew), the open conversation (Command, with its editor, terminal and
+/// The main pages: HQ (including the Crew map), the open conversation (Command, with its editor, terminal and
 /// browser beside it), or what the page draws itself: GitHub (pull requests),
 /// Activity (GitHub and Linear notifications together) and Settings (the bar's gear, not a tab). (The Linear, Files,
 /// Terminal and Conquer tabs were removed at the user's request: an agent's files and terminal are its workspace's
 /// editor beside its conversation, and its browser is beside it too. A saved `linear`, `files`, `terminal` or
-/// `conquer` mode is no mode, so the map shows.)
+/// `conquer` mode is no mode, so HQ shows.)
 enum Mode: String, CaseIterable {
-    case crew, command, github, activity, settings
+    case hq, command, github, activity, settings, crew
 
     var title: String {
         switch self {
+        case .hq: "HQ"
         case .crew: "Crew"
         case .command: "Command"
         case .github: "GitHub"
@@ -20,6 +21,7 @@ enum Mode: String, CaseIterable {
     }
     var symbol: String {
         switch self {
+        case .hq: "building.2"
         case .crew: "map"
         case .command: "bubble.left.and.bubble.right"
         case .github: "arrow.triangle.pull"
@@ -33,10 +35,11 @@ enum Mode: String, CaseIterable {
     /// The page's tabs that always show (no integration of their own).
     static let alwaysShown: Set<Mode> = [.settings]
     /// The tabs, in the bar's order (⌘1…⌘4 count those shown); Settings is the tools' gear instead.
-    static let tabs = allCases.filter { $0 != .settings }
+    static let tabs: [Mode] = [.hq, .command, .github, .activity]
     /// What it shows; the bar's tooltip adds its keys (`keys(at:)`).
     var tip: String {
         switch self {
+        case .hq: "Your configured project leads"
         case .crew: "The crew: every host, project, workspace and agent"
         case .command: "The open conversation, with its editor, terminal and browser"
         case .github: "Pull requests, in the map's place"
@@ -206,7 +209,7 @@ final class ModeBar: NSView {
     }
     /// Activity's unread notifications, shown on its tab.
     var activityUnread = 0 { didSet { if activityUnread != oldValue { restyle() } } }
-    var mode: Mode = .crew { didSet { settings.on = mode == .settings; restyle() } }
+    var mode: Mode = .hq { didSet { settings.on = mode == .settings; restyle() } }
     /// Where the bar's content starts: past the traffic lights.
     var leading: CGFloat = 0 { didSet { titleLeading?.constant = leading } }
     var updateReady = false { didSet { if updateReady != oldValue { update.isHidden = !updateReady } } }
@@ -432,7 +435,7 @@ final class ModeBar: NSView {
         for button in [settings, releases, games, shortcuts, panelSide, panelLayout, panelToggle] { button.restyle() }
         let shown = buttons.filter { !$0.1.isHidden }.map(\.0)
         for (mode, button) in buttons {
-            let on = mode == self.mode
+            let on = mode == self.mode || (mode == .hq && self.mode == .crew)
             button.layer?.backgroundColor = on ? Ink.color(Ink.pane, look).cgColor
                 : button.hovered ? Ink.color(Ink.tabFocused, look, 0.6).cgColor : nil
             button.layer?.shadowOpacity = on ? 0.12 : 0

@@ -34,13 +34,3 @@ test("by status, needing you first; by host in the map's order; or not at all", 
   ]);
   assert.deepEqual(shape(groupItems(items, "none", "recent")), [["", ["b", "c", "a", "d"]]]);
 });
-
-test("HQ stays first for both crew list sort orders", () => {
-  const pinned = item("hq", { project: items[0].project, order: 10, hq: true });
-  for (const sort of ["created", "recent"] as const)
-    assert.equal(groupItems([...items, pinned], "project", sort)[0].items[0].key, "hq");
-});
-
-test("registered projects keep an HQ entry point without inventing a session", () => {
-  assert.deepEqual(shape(groupItems([], "project", "recent", ["Zebra", "App", "app"])), [["App", []], ["Zebra", []]]);
-});

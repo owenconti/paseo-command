@@ -354,9 +354,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         AppKeys.addTools(to: view, target: self, action: #selector(tool(_:)))
         // ⌘R while GitHub or Activity shows: the page's shown view refreshes (never a reload of the web view).
         AppKeys.addRefreshPage(to: view, target: self, action: #selector(refreshPage))
-        // ⌘` steps Crew → Command → GitHub → Activity → Crew, through those shown
+        // ⌘` steps HQ → Command → GitHub → Activity → HQ, through those shown
         // (ahead of macOS's own window cycling, as the app has one window).
-        view.addItem(withTitle: "Next: Crew, Command", action: #selector(toggleMode), keyEquivalent: "`").target = self
+        view.addItem(withTitle: "Next: HQ, Command", action: #selector(toggleMode), keyEquivalent: "`").target = self
         view.addItem(.separator())
         // Your editor's text size, while it has the keyboard. ⌘= reaches "Bigger" too, as ⌘+ needs ⇧ on most layouts.
         for (title, key, step, hidden) in [("Bigger Terminal Text", "+", 1, false), ("Bigger Terminal Text", "=", 1, true),
@@ -421,7 +421,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let main else { return false }
         switch item.action {
         case #selector(showMode(_:)):
-            item.state = item.representedObject as? String == main.mode.rawValue ? .on : .off
+            let tab = main.mode == .crew ? Mode.hq : main.mode
+            item.state = item.representedObject as? String == tab.rawValue ? .on : .off
             return (item.representedObject as? String).flatMap(Mode.init(rawValue:)).map(main.shownModes.contains) ?? false
         case #selector(toggleMode):
             item.title = "Next: " + main.shownModes.map(\.title).joined(separator: ", ")

@@ -12,8 +12,7 @@ import { daemonAgentId } from "../agentIdentity";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
 import { placeText } from "../names";
-import { HQButton } from "../ProjectHQ";
-import { projectKey, workspaceKey } from "../workspaces";
+import { workspaceKey } from "../workspaces";
 import type { Selection, Workspace } from "../types";
 import type { WorkSummaries } from "../useWorkingOn";
 import { buildRoster, hostAgents, hostSpans, projectAgents, stateTally, type RosterAgent, type RosterWorkspace } from "./roster";
@@ -35,12 +34,13 @@ type Props = CrewFleet & {
   detail: ReactNode;
   /** Nothing is open: the overview shows in the detail's place. */
   empty: boolean;
-  /** Which of Crew shows: the map (the macOS app's Crew tab, full width: what is open waits for the Command tab), the
+  /** Which of Crew shows: the map (the macOS app's Crew map, full width: what is open waits for the Command tab), the
    *  open conversation (its Command tab: the map aside), or both (a browser: an agent opens over the map, ← Crew goes back). */
   place: "map" | "conversation" | "both";
-  /** The Command tab with nothing open: back to the Crew tab. */
+  /** The Command tab with nothing open: back to the Crew map. */
   onShowMap?: () => void;
-  /** The Crew tab: show the Command tab, where what was picked opens. */
+  onShowHQ?: () => void;
+  /** The Crew map: show the Command tab, where what was picked opens. */
   onShowConversation?: () => void;
   loaded: boolean;
   blocked: boolean;
@@ -50,8 +50,6 @@ type Props = CrewFleet & {
   code?: { shown: boolean; toggle: () => void };
   /** A terminal in its workspace beside the conversation (the workspace's shell, kept): shown or hidden, ⇧⌘T's toggle. */
   terminal?: { shown: boolean; toggle: () => void };
-  hq: (p: CrewFleet["projects"][number]) => void;
-  hqDisabled: (p: CrewFleet["projects"][number]) => boolean;
   /** Archive a workspace (its confirmation), and those being archived (by `workspaceKey`). */
   onArchive?: (w: Workspace) => void;
   archiving?: Set<string>;
@@ -168,7 +166,7 @@ export function CrewMap(props: Props) {
   }, [drawerWidth]);
   // Focus: an agent open (in the macOS app, the Command tab). The map unmounts and saves its scroll position, the
   // conversation stands on the left and its tools (Files, the terminal and the browser: main's FilesPane, WorkspaceEditor and BoardBrowser, beside
-  // it) fill the right. On the Command tab whatever is open takes the window; the Crew tab is the map alone (what is open
+  // it) fill the right. On the Command tab whatever is open takes the window; the Crew map is the map alone (what is open
   // waits for the Command tab). In a browser a strip's ← Crew goes back to the map.
   const toolsShown = focus && !!(props.browser?.shown || props.terminal?.shown || props.code?.shown);
   // The crew list down the left of the macOS app's Command tab, unless hidden (⌘S, ⌘K); a browser keeps the map and ← Crew.
@@ -265,9 +263,9 @@ export function CrewMap(props: Props) {
     if (!s) return;
     opened.current = key;
     props.select(s);
-    // The macOS app's Crew tab: what you pick opens on the Command tab, the one already open too (picking it again changes
+    // The macOS app's Crew map: what you pick opens on the Command tab, the one already open too (picking it again changes
     // nothing open, so nothing else would take you there).
-    if (place === "map") props.onShowConversation?.();
+    if (place === "map" && !(s.type === "agent" && props.agents.some((a) => a.id === s.id && a.hq))) props.onShowConversation?.();
   };
   const rowOf = (key: string) => snapshot.agents.find((a) => a.key === key);
   const summaryOf = (a: RosterAgent) => {
@@ -284,10 +282,10 @@ export function CrewMap(props: Props) {
       const add = (a: RosterAgent, project?: { key: string; name: string }, workspace?: RosterWorkspace) => {
         const snap = snapshot.agents.find((x) => x.key === a.key);
         const row = snap && rows.get(`${snap.hostId}|${snap.clientId ?? snap.id}`);
+        if (row?.hq) return;
         const active = [row?.updatedAt, row?.lastUserMessageAt].filter((t): t is string => !!t).sort().at(-1);
         out.push({
           key: a.key,
-          hq: row?.hq,
           state: a.state,
           ...(a.created ? { created: a.created } : {}),
           ...(row?.lastUserMessageAt ? { prompted: row.lastUserMessageAt } : {}),
@@ -311,14 +309,6 @@ export function CrewMap(props: Props) {
     }
     return out;
   }, [sideHere, hosts, props.agents, snapshot]);
-  const projectRow = (key: string) => {
-    const s = targetSelection({ kind: "project", key }, snapshot);
-    return s && props.projects.find((p) => projectKey(p) === s.id);
-  };
-  const hqLink = (key: string, host?: string) => {
-    const p = projectRow(key);
-    return p && <HQButton key={key} project={p} host={host} open={props.hq} disabled={props.blocked || props.hqDisabled(p)} />;
-  };
   const workspaceRow = (w: { key: string } | undefined) => {
     const s = w && snapshot.workspaces.find((x) => x.key === w.key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
@@ -327,7 +317,7 @@ export function CrewMap(props: Props) {
   /** Arrow keys (and Home/End) move through the map's robots and heads, in reading order. */
   const boardKeys = (e: KeyboardEvent<HTMLElement>) => {
     if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || e.target instanceof HTMLInputElement) return;
-    const items = [...(board.current?.querySelectorAll<HTMLButtonElement>(".crew-node, .crew-head, .hq-link:not(:disabled)") ?? [])];
+    const items = [...(board.current?.querySelectorAll<HTMLButtonElement>(".crew-node, .crew-head") ?? [])];
     if (!items.length) return;
     e.preventDefault();
     e.stopPropagation();
@@ -377,9 +367,9 @@ export function CrewMap(props: Props) {
   const running = roster.counts.running ?? 0;
   const need = (["failed", "approval", "question", "asking"] as State[]).reduce((n, s) => n + (roster.counts[s] ?? 0), 0);
 
-  // The macOS app's Crew tab is the map alone, full width: what is open is the Command tab's.
+  // The macOS app's Crew map is the map alone, full width: what is open is the Command tab's.
   const open = !props.empty && place !== "map";
-  // What is open is marked on the map only while it shows beside it (a browser): on the macOS app's Crew tab it's the Command
+  // What is open is marked on the map only while it shows beside it (a browser): on the macOS app's Crew map it's the Command
   // tab's, so no card stays marked as you come back.
   const marked = place === "map" ? null : selected;
   return (
@@ -397,12 +387,6 @@ export function CrewMap(props: Props) {
       {sideShown && (
         <CrewSide
           items={sideItems}
-          projects={snapshot.projects.map((p) => p.name)}
-          hqLinks={(group) => {
-            const places = snapshot.projects.filter((p) => `project:${p.name.toLowerCase()}` === group);
-            return places.map((p) => sideItems.some((i) => i.project?.key === p.key && i.hq)
-              ? null : hqLink(p.key, places.length > 1 ? snapshot.hosts.find((h) => h.id === p.hostId)?.name : undefined));
-          }}
           selected={selected}
           open={(key) => pick("agent", key)}
           openSubagent={(key, subagent) => {
@@ -422,10 +406,10 @@ export function CrewMap(props: Props) {
       {nothingOpen && (
         <div className="crew-command-empty">
           <p>No conversation is open.</p>
-          <p>Open an agent from the crew list or the Crew tab, or step through them with J and K.</p>
+          <p>Open an agent from the crew list or map, or step through agents with J and K.</p>
           {props.onShowMap && (
             <button className="page-btn" onClick={props.onShowMap}>
-              Show the crew
+              Show the crew map
             </button>
           )}
         </div>
@@ -481,6 +465,9 @@ export function CrewMap(props: Props) {
                         .join(" · ")}
               </p>
             </div>
+            {props.onShowHQ && place === "map" && (
+              <button className="ghost-btn" onClick={props.onShowHQ}><ArrowLeft size={14} /> Back to HQ</button>
+            )}
           </header>
           <div className="crew-hosts">
           {hosts.map((h) => {
@@ -539,7 +526,6 @@ export function CrewMap(props: Props) {
                             <button className="crew-head project" data-key={p.key} aria-current={marked === p.key ? "true" : undefined} onClick={() => pick("project", p.key)}>
                               {p.name}
                             </button>
-                            {hqLink(p.key)}
                             {shut && <Tally agents={projectAgents(p)} />}
                           </div>
                           {!shut && (
@@ -662,7 +648,7 @@ function Tally({ agents }: { agents: readonly { state: State }[] }) {
   );
 }
 
-/** Focus's strip across the top in a browser (the macOS app has its Crew tab instead): back to the crew. */
+/** Focus's strip across the top in a browser (the macOS app has its Crew map instead): back to the crew. */
 function FocusStrip({ back }: { back: () => void }) {
   return (
     <nav className="crew-focus-strip" aria-label="The crew">

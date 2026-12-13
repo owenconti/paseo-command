@@ -252,7 +252,7 @@ export function hostRows(input: {
       ...row,
       ...(projectId ? { projectId } : {}),
       ...(label(e.agent, HQ_LABEL) === projectId && projectId
-        ? { hq: true, name: "HQ" }
+        ? { hq: true, name: row.name === "-" ? "HQ" : row.name }
         : title ? { title } : {}),
       ...(child ? { child } : {}),
       ...(subagentsRunning ? { subagentsRunning } : {}),

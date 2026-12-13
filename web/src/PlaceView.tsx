@@ -8,7 +8,6 @@ import {
   GitCompare,
   LoaderCircle,
   Plus,
-  Pin,
   Server,
   Tag,
   Trash2,
@@ -42,7 +41,7 @@ function AgentList({
   if (!agents.length) return <p className="muted">No active agents here.</p>;
   return (
     <div className="place-agents">
-      {[...agents].sort((a, b) => Number(!!b.hq) - Number(!!a.hq)).map((a) => (
+      {agents.map((a) => (
         <button
           key={a.id}
           className="registry-row"
@@ -378,7 +377,6 @@ export function ProjectView({
   online,
   onBack,
   onDispatch,
-  onHQ,
   onRemove,
   removing = false,
   onNotice,
@@ -394,7 +392,6 @@ export function ProjectView({
   online: boolean;
   onBack: () => void;
   onDispatch: () => void;
-  onHQ?: () => void;
   onRemove: () => void;
   /** Being removed in the background. */
   removing?: boolean;
@@ -470,9 +467,6 @@ export function ProjectView({
         >
           <Plus size={14} />
           Dispatch to this project
-        </button>
-        <button className="secondary" disabled={!onHQ} onClick={onHQ}>
-          <Pin size={14} /> Open HQ
         </button>
         <button
           className="workspace-archive"

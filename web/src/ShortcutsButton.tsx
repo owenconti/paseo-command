@@ -58,6 +58,7 @@ const GROUPS: Group[] = [
   },
 ];
 const TAB_NAMES: Record<AppMode, string> = {
+  hq: "HQ",
   crew: "the crew",
   command: "the conversation",
   activity: "Activity",
@@ -69,11 +70,11 @@ const NATIVE: Group = {
   rows: [
     {
       keys: [["⌘", "`"]],
-      label: "Next in the map's place: the crew, the conversation, GitHub, Activity",
+      label: "Next in the map's place: HQ, the conversation, GitHub, Activity",
     },
     {
       keys: [["⌘", "1…4"]],
-      label: "The mode bar's tab in that place: the crew, the conversation, GitHub, Activity",
+      label: "The mode bar's tab in that place: HQ, the conversation, GitHub, Activity",
     },
     { keys: [["⇧", "⌘", "F"]], label: "From anywhere: the open agent's Files tab beside its conversation, with the keyboard" },
     { keys: [["⌥", "⌘", "B"]], label: "From anywhere: hide the tools beside the conversation, or show them again with the last one shown" },
@@ -100,13 +101,13 @@ const PAGES: Group = {
 /** The Crew map (src/crew/CrewMap.tsx): the map of robots, and an open agent's browser beside its conversation. */
 const CREW: Group = {
   title: "The crew",
-  note: "The Crew tab: the map of robots; the Command tab: the open conversation (in a browser, both)",
+  note: "Open the Crew map from HQ. Command holds the current conversation.",
   rows: [
     { keys: [["←"], ["→"], ["↑"], ["↓"]], label: "On the map: move through its robots, workspaces and projects" },
     { keys: [["Home"], ["End"]], label: "On the map: the first or last" },
     { keys: [["⌥", "↑"], ["⌥", "↓"]], label: "On a host's head: move the host earlier or later (or drag its head)" },
     { keys: [["Enter"]], label: "Open the robot, workspace or project" },
-    { keys: [["Esc"]], label: "In a browser: back to the crew from the conversation, once out of its message box (the macOS app's Command tab stays: ⌘1 shows the Crew tab)" },
+    { keys: [["Esc"]], label: "In a browser: back to the crew from the conversation, once out of its message box (the macOS app's Command tab stays: ⌘1 opens HQ, where you can open the Crew map)" },
     { keys: [["←"], ["→"]], label: "On the conversation's left edge: make it wider or narrower (⇧ for bigger steps; drag it, double-click for the default)" },
     { keys: [["B"]], label: "Show or hide the open robot's browser beside its conversation (the macOS app's)" },
     { keys: [["F"]], label: "Show or hide its workspace's Files tab beside the conversation (the macOS app's)" },

@@ -54,7 +54,7 @@ import {
   RotateCw,
   X,
 } from "lucide-react";
-import { ResetHQ, startHQ, type HQSession } from "./ProjectHQ";
+import { HQDialog, HQPage, type HQSession, type HQAction, type Lead } from "./ProjectHQ";
 import { ArchiveWorkspaceDialog } from "./ArchiveWorkspaceDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
 import {
@@ -92,7 +92,7 @@ import {
 } from "./links";
 import { NewAgent, type DispatchTarget, type DraftSettings } from "./Dispatch";
 import { installPageRefresh } from "./pageRefresh";
-import { appTabs, modeKey, shownModes, useAppMode, type AppMode } from "./appMode";
+import { appTabs, modeKey, showMode, shownModes, useAppMode, type AppMode } from "./appMode";
 import type { ActivityViewState } from "./activity/ActivityView";
 import type { GithubViewState } from "./github/GitHubView";
 import { openGithubPlace, prPlaceOf } from "./github/place";
@@ -178,6 +178,7 @@ import { PeersContext, type Peers } from "./peers";
 installNativeLinks();
 // The palette's page for each of the mode bar's places (its entries for the page on screen win ties).
 const MODE_PAGES: Record<AppMode, Page> = {
+  hq: "HQ",
   crew: "Command",
   command: "Command",
   activity: "Activity",
@@ -329,19 +330,19 @@ function App() {
       readStore<{ collapsed?: boolean } | null>("unity-panel", null)
         ?.collapsed === true,
   });
-  const [selection, setSelection] = useState<Selection>(initial.selection);
+  const [commandSelection, setSelection] = useState<Selection>(initial.selection);
   // Kept in the URL: a new selection is a new history entry (Back returns to
   // the last); a subagent's opening or closing replaces the current one.
   const shownPlace = useRef(placeKey(initial.selection));
   useEffect(() => {
-    const search = urlSearch({ selection });
+    const search = urlSearch({ selection: commandSelection });
     if (search === location.search) return;
-    const place = placeKey(selection);
+    const place = placeKey(commandSelection);
     const url = `${location.pathname}${search}${location.hash}`;
     if (place !== shownPlace.current) history.pushState(null, "", url);
     else history.replaceState(null, "", url);
     shownPlace.current = place;
-  }, [selection]);
+  }, [commandSelection]);
   useEffect(() => {
     const restore = () => {
       const state = readUrlState();
@@ -354,8 +355,8 @@ function App() {
   }, []);
   const [errors, setErrors] = useState<string[]>([]),
     [loading, setLoading] = useState(true),
-    [dispatchTarget, setDispatchTarget] = useState<DispatchTarget | null>(null),
-    [addingProject, setAddingProject] = useState(false),
+    [commandDraft, setDispatchTarget] = useState<DispatchTarget | null>(null),
+    [commandAdding, setAddingProject] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const [archiveWorkspace, setArchiveWorkspace] = useState<Workspace | null>(
@@ -366,11 +367,11 @@ function App() {
   const [removingProjects, setRemovingProjects] = useState<Set<string>>(
     () => new Set(),
   );
-  const [resetHQ, setResetHQ] = useState<{ project: Project; agent: Agent } | null>(null);
-  const [openingHQ, setOpeningHQ] = useState(false);
+  const [hqAction, setHQAction] = useState<HQAction | null>(null);
+  const [hqSelection, setHQSelection] = useState(() => ({ id: readStore("hq:selected", ""), subagent: undefined as string | undefined }));
   const [hqReply, setHQReply] = useState<{ id: string; text: string; key: string } | null>(null);
   /** A confirming dialog is open: it stays modal. */
-  const confirming = !!archiveWorkspace || !!removeProject || !!resetHQ;
+  const confirming = !!archiveWorkspace || !!removeProject || !!hqAction;
   useEffect(
     () =>
       onAgentArchived((id, host) => {
@@ -569,13 +570,43 @@ function App() {
       )[0];
     return top && projectKey(top);
   }, [projects, active, projectOf]);
+  // Keep the Command conversation (including a draft) independent of the HQ tab.
+  const appMode = useAppMode();
+  const settingsShown = useSettingsShown(appMode);
+  const hqShown = appMode === "hq" && !settingsShown;
+  const leads = useMemo(() => active.flatMap((agent): Lead[] => {
+    if (!agent.hq) return [];
+    const project = projectOf(agent);
+    return project ? [{ agent, project }] : [];
+  }).sort((a, b) => a.project.name.localeCompare(b.project.name)), [active, projectOf]);
+  const currentHQ = leads.find((l) => l.agent.id === hqSelection.id) ?? leads[0];
+  const currentHQId = currentHQ?.agent.id;
+  const selection = useMemo<Selection>(() => {
+    if (!hqShown) return commandSelection;
+    if (!currentHQId) return null;
+    const subagent = hqSelection.id === currentHQId ? hqSelection.subagent : undefined;
+    return { type: "agent", id: currentHQId, ...(subagent ? { subagent } : {}) };
+  }, [hqShown, commandSelection, currentHQId, hqSelection]);
+  const dispatchTarget = hqShown ? null : commandDraft;
+  const addingProject = !hqShown && commandAdding;
+  const openLead = useCallback((id: string, subagent?: string) => {
+    setHQSelection({ id, subagent });
+    writeStore("hq:selected", id);
+    if (!macApp()) closeSettings();
+    showMode("hq");
+  }, []);
+  const routing = useRef({ leads, hqShown });
+  routing.current = { leads, hqShown };
   const select = useCallback((s: Selection) => {
+    if (s?.type === "agent" && routing.current.leads.some((l) => l.agent.id === s.id))
+      return openLead(s.id, s.subagent);
+    if (s && routing.current.hqShown) showMode("command");
     if (s) setFocusRevision((revision) => revision + 1);
     setSelection(s);
     // Choosing anything leaves a new agent unstarted (its draft is kept).
     setDispatchTarget(null);
     setAddingProject(false);
-  }, []);
+  }, [openLead]);
   const selected = useRef<Selection>(null);
   selected.current = selection;
   /** The user chose something (in the list, the world or a notification). */
@@ -607,11 +638,8 @@ function App() {
     );
     previousAgentIds.current = ids;
     if (!removed.size) return;
-    if (selection?.type === "agent" && removed.has(selection.id)) select(null);
-  }, [agents, selection, select]);
-  // The mode bar's tab (macOS app): Activity, GitHub and Settings draw in the map's place.
-  const appMode = useAppMode();
-  const settingsShown = useSettingsShown(appMode);
+    if (commandSelection?.type === "agent" && removed.has(commandSelection.id)) setSelection(null);
+  }, [agents, commandSelection]);
   // The map's frame: Crew's place on the Command tab; its rectangle goes to the macOS app (mapBridge.ts).
   const worldFrame = useRef<HTMLDivElement>(null);
   // Agents' own browser tools open and drive its tabs (Settings → Browser): the macOS app is told, and registers
@@ -624,7 +652,7 @@ function App() {
   }, [browserTools]);
   // Crew, the map, on the Command tab (a chat app in the map's place, in a browser too): its drawer is where what is
   // open shows, and the session panel is gone while it does. Beside the other tabs the session panel shows it instead.
-  // Crew: in the macOS app its Crew tab (the map) and Command tab (the open conversation); in a browser both at once.
+  // The macOS app opens the map from HQ. A browser shows the map and conversation together.
   const crewShown = (appMode === "crew" || appMode === "command") && !settingsShown;
   const crewPlace: "map" | "conversation" | "both" = !macApp() ? "both" : appMode === "crew" ? "map" : "conversation";
   const crewSide = useCrewSide();
@@ -637,7 +665,7 @@ function App() {
   const crewSideHidden = crewSide.hidden;
   // Reading an agent's conversation views it: Crew's drawer, or the session panel while it isn't hidden.
   const viewing =
-    selection?.type === "agent" && (crewShown || !floatingVisibility.collapsed)
+    selection?.type === "agent" && (hqShown || (crewShown && crewPlace !== "map") || (!macApp() && !floatingVisibility.collapsed))
       ? selection.id
       : undefined;
   // As in the Paseo app, listed subagents never notify or count as unread.
@@ -731,8 +759,8 @@ function App() {
   const { order: hostOrder, shown: shownHosts } = useHostOrder();
   const sideOrder = useSideOrder();
   const navigationOrder = useMemo(
-    () => inSideOrder(conversationOrder(active, hostRank(hostOrder)), sideOrder),
-    [active, hostOrder, sideOrder],
+    () => hqShown ? leads.map((l) => l.agent) : inSideOrder(conversationOrder(active.filter((a) => !a.hq), hostRank(hostOrder)), sideOrder),
+    [active, hqShown, leads, hostOrder, sideOrder],
   );
   const order = navigationOrder;
   const attentionAgents = useMemo(
@@ -797,6 +825,8 @@ function App() {
       if (!macApp()) return;
       if (!filesAsks.current.agentOpen) return setNotice("Open one of its agents to see the workspace’s files.");
       if (!(event as CustomEvent<FilesAsk>).detail) return;
+      if (routing.current.hqShown && filesAsks.current.key)
+        setSelection({ type: "agent", id: filesAsks.current.key });
       setAgentTool(filesAsks.current.key, "files");
       postAppMenu("command");
     };
@@ -823,6 +853,8 @@ function App() {
       const now = toolKeys.current;
       if (!macApp()) return setNotice(`The ${tool} beside a conversation ${tool === "files" ? "are" : "is"} the macOS app’s.`);
       if (!now.agentOpen) return setNotice(`Open an agent to show its ${tool}.`);
+      if (routing.current.hqShown && now.key)
+        setSelection({ type: "agent", id: now.key });
       postAppMenu("command");
       setAgentTool(now.key, tool);
       // Already shown: give it the keyboard (a new one takes it as it's placed).
@@ -848,7 +880,7 @@ function App() {
       show(lastAgentTool(now.key));
     });
     const offComposer = onAppCommand("focus-composer", () => {
-      if (macApp() && toolKeys.current.agentOpen) postAppMenu("command");
+      if (macApp() && toolKeys.current.agentOpen && !routing.current.hqShown) postAppMenu("command");
       // Once the conversation is drawn (it may have been on another tab).
       requestAnimationFrame(() => requestAnimationFrame(() => focusComposer() || setNotice("No message box is open.")));
     });
@@ -944,16 +976,16 @@ function App() {
   const detailEmpty = !addingProject && !dispatchTarget && !agent && !workspace && !project;
   // In the macOS app what is open (an agent, a workspace, a project, New agent, Add project) is the Command tab's only
   // (the user's call): Crew, GitHub and Activity take the full width, with no session panel or drawer beside them.
-  const panelAbsent = crewShown || detailEmpty || macApp();
+  const panelAbsent = hqShown || crewShown || detailEmpty || macApp();
   // So opening something from another tab (a node, J/K, ⌘K, a notification, New agent ⌘N) moves to the Command tab.
-  const openKey = detailEmpty
+  const openKey = !commandSelection && !commandDraft && !commandAdding
     ? ""
-    : JSON.stringify([selection ?? null, dispatchTarget ? "dispatch" : "", addingProject ? "add" : ""]);
+    : JSON.stringify([commandSelection, commandDraft ? "dispatch" : "", commandAdding ? "add" : ""]);
   const opened = useRef(openKey);
   useEffect(() => {
     if (openKey === opened.current) return;
     opened.current = openKey;
-    if (macApp() && openKey && appMode !== "command") postAppMenu("command");
+    if (macApp() && openKey && appMode !== "command" && appMode !== "hq") postAppMenu("command");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openKey]);
   // The open project's repository on GitHub, for G: its workspaces' remote.
@@ -1041,6 +1073,7 @@ function App() {
   /** New agent: in what is open's place (Crew's drawer, or the session panel beside the other tabs). */
   const openDispatch = useCallback(
     (target?: DispatchTarget) => {
+      if (routing.current.hqShown) showMode("command");
       setDispatchRevision((revision) => revision + 1);
       setAddingProject(false);
       setFocusRevision((revision) => revision + 1);
@@ -1083,7 +1116,7 @@ function App() {
   const openPaseo = useCallback(
     (m: PaseoMatch) => {
       choose(m.agent ? { type: "agent", id: m.agent.id } : { type: "workspace", id: workspaceKey(m.workspace) });
-      postAppMenu("command");
+      if (!m.agent?.hq) postAppMenu("command");
     },
     [choose],
   );
@@ -1114,7 +1147,7 @@ function App() {
       onAppCapture((c) => {
         if ("open" in c) {
           choose({ type: "agent", id: c.open });
-          postAppMenu("command");
+          if (!routing.current.leads.some((l) => l.agent.id === c.open)) postAppMenu("command");
           return;
         }
         prepareCaptureDraft(c.capture, c.message ?? "", c.newAgent.host, c.images, c.transcript !== false).then(
@@ -1232,7 +1265,7 @@ function App() {
         !modalOpen() &&
         !layerOpen()
       ) {
-        // The macOS app's Command tab never goes back to the Crew tab (the user's call; its tab and ⌘1 do): Esc only leaves a
+        // The macOS app’s Command tab stays open. Esc only leaves a
         // subagent for its agent, and New agent or Add project unstarted, back to what was open.
         if (crewPlace === "conversation" && !selection?.subagent && !dispatchTarget && !addingProject) return;
         e.preventDefault();
@@ -1456,47 +1489,31 @@ function App() {
   const sounds = useSoundSettings();
   const radio = useMusic();
   const addProject = () => {
+    if (hqShown) showMode("command");
     setAddingProject(true);
     setFocusRevision((revision) => revision + 1);
   };
-  const pinned = useMemo(() => new Map(active.flatMap((a) =>
-    a.hq && a.projectId ? [[projectKey({ projectId: a.projectId, host: a.host }), a] as const] : [],
-  )), [active]);
-  const hqFor = (p: Project) => pinned.get(projectKey(p));
-  const hqDisabled = (p: Project) => removingProjects.has(projectKey(p)) ||
-    (!hqFor(p) && (!online || !!p.stale || openingHQ ||
-      (!!p.host && !hosts.some((h) => h.serverId === p.host && h.status === "online" && h.state !== "offline"))));
-  const showHQ = async (p: Project) => {
-    if (hqDisabled(p)) return;
-    const existing = hqFor(p);
-    if (existing) {
-      choose({ type: "agent", id: existing.id });
-      if (macApp() && appMode !== "command") postAppMenu("command");
-      return;
-    }
-    const from = selected.current;
-    setOpeningHQ(true);
-    try {
-      const { id } = await startHQ(p);
-      await refresh();
-      if (selected.current === from) choose({ type: "agent", id });
-    } catch (e) {
-      setNotice(errorMessage(e) || "Couldn’t open HQ.");
-    } finally {
-      setOpeningHQ(false);
-    }
+  const availableProjects = projects.filter((p) => !p.stale && !removingProjects.has(projectKey(p))
+    && !leads.some((l) => projectKey(l.project) === projectKey(p))
+    && (!p.host || hosts.some((h) => h.serverId === p.host && h.status === "online" && h.state !== "offline")));
+  const addHQ = online && !loading && availableProjects.length ? () => setHQAction({ kind: "add" }) : undefined;
+  const showMap = () => {
+    if (!macApp()) select(null);
+    showMode("crew");
   };
+  const sessionStatus = (a: Agent) => !online || a.stale ? "offline" : questionAgents.has(a.id) || asking.has(a.id) ? "question"
+    : permissionAgents.has(a.id) ? "awaiting approval" : unread.has(a.id) ? "unread" : shownStatus(a);
   const hqProject = agent?.hq && !subagent && !dispatchTarget && !addingProject ? projectOf(agent) : undefined;
   const hq: HQSession | undefined = agent && hqProject ? {
     project: hqProject,
     others: active.filter((a) => a.id !== agent.id && sameHost(a, hqProject) &&
       (a.projectId ?? workspaceOf(a)?.projectId) === hqProject.projectId),
-    status: (a) => a.stale ? "offline" : questionAgents.has(a.id) || asking.has(a.id) ? "question"
-      : permissionAgents.has(a.id) ? "awaiting approval" : unread.has(a.id) ? "unread" : shownStatus(a),
+    status: sessionStatus,
     open: (id) => choose({ type: "agent", id }),
     reportReply: setHQReply,
     ...(online && !agent.stale && !isWorking(agent) && !permissionAgents.has(agent.id) ? {
-      reset: () => setResetHQ({ project: hqProject, agent }),
+      reset: () => setHQAction({ kind: "reset", lead: { project: hqProject, agent } }),
+      remove: () => setHQAction({ kind: "remove", lead: { project: hqProject, agent } }),
       ...(hqReply?.id === agent.id && hqReply.text ? {
         dispatch: () => openDispatch({
           projectId: projectKey(hqProject),
@@ -1708,6 +1725,7 @@ function App() {
   };
   // The mode bar's tabs shown, in order, for ⌘`'s entry.
   const modeNames: Record<AppMode, string> = {
+    hq: "HQ",
     crew: "crew",
     command: "conversation",
     activity: "Activity",
@@ -1829,12 +1847,31 @@ function App() {
     : [];
   const paletteCommands: Command[] = [
     ...mermaidPalette(diagramCommand),
+    ...(!hqShown ? [{
+      id: "hq-show", page: "HQ" as const, group: "App", label: "Show HQ",
+      keys: tabKeys("hq"), keywords: "back project leads headquarters tab", run: () => {
+        if (!macApp()) closeSettings();
+        showMode("hq");
+      },
+    }] : []),
+    ...(addHQ ? [{
+      id: "add-hq", page: "HQ" as const, group: "Actions", label: "Add HQ agent…",
+      keywords: "project lead configure headquarters new", run: addHQ,
+    }] : []),
+    ...(hq?.remove ? [{
+      id: "remove-hq", page: "HQ" as const, group: "Actions", label: "Remove from HQ…",
+      keywords: "archive remove project lead", run: hq.remove,
+    }] : []),
+    ...(!macApp() && hqShown ? [
+      { id: "command-show", page: "Command" as const, group: "App", label: "Show Command", keywords: "conversation tab", run: () => showMode("command") },
+      { id: "crew-show", page: "Command" as const, group: "App", label: "Show the crew map", keywords: "projects workspaces", run: showMap },
+    ] : []),
     ...(hq?.reset ? [{
-      id: "reset-hq", page: "Command" as const, group: "Actions", label: "Reset HQ…",
+      id: "reset-hq", page: "HQ" as const, group: "Actions", label: "Reset HQ…",
       keywords: "project lead settings provider model instructions system prompt fresh", run: hq.reset,
     }] : []),
     ...(hq?.dispatch ? [{
-      id: "dispatch-hq", page: "Command" as const, group: "Actions", label: "Dispatch the latest HQ reply…",
+      id: "dispatch-hq", page: "HQ" as const, group: "Actions", label: "Dispatch the latest HQ reply…",
       keywords: "project handoff new agent session brief", run: hq.dispatch,
     }] : []),
     {
@@ -1956,7 +1993,7 @@ function App() {
           },
         ]
       : []),
-    ...(agent ? agentCommands(agent) : []),
+    ...(agent ? agentCommands(agent).map((c) => hqShown && c.page === "Command" ? { ...c, page: "HQ" as const } : c) : []),
     ...(workspace &&
     online &&
     realWorkspaceIds.has(workspaceKey(workspace))
@@ -1986,8 +2023,8 @@ function App() {
     {
       id: "next",
       group: "Navigate",
-      page: "Command" as const,
-      label: "Next agent",
+      page: hqShown ? "HQ" : "Command",
+      label: hqShown ? "Next HQ agent" : "Next agent",
       // Right steps too while Command shows.
       keys: crewShown ? [["J"], ["→"]] : [["J"]],
       run: () => step(1),
@@ -1995,8 +2032,8 @@ function App() {
     {
       id: "previous",
       group: "Navigate",
-      page: "Command" as const,
-      label: "Previous agent",
+      page: hqShown ? "HQ" : "Command",
+      label: hqShown ? "Previous HQ agent" : "Previous agent",
       keys: crewShown ? [["K"], ["←"]] : [["K"]],
       run: () => step(-1),
     },
@@ -2009,7 +2046,7 @@ function App() {
       keywords: "attention approval question",
       run: nextAttention,
     },
-    ...(selection
+    ...(selection && (!hqShown || selection.subagent)
       ? [
           {
             id: "back",
@@ -2150,8 +2187,7 @@ function App() {
                   id: "crew-show",
                   group: "App",
                   page: "Command" as const,
-                  label: "Show the crew",
-                  keys: tabKeys("crew"),
+                  label: "Show the crew map",
                   keywords: "crew map agents hosts projects workspaces mode tab",
                   run: () => postAppMenu("crew"),
                 },
@@ -2163,7 +2199,7 @@ function App() {
                   id: "command-show",
                   group: "App",
                   page: "Command" as const,
-                  label: agent ? `Show the conversation with ${agentName(agent, workspaceOf(agent)?.branch)}` : "Show the conversation",
+                  label: hqShown ? "Show Command" : agent ? `Show the conversation with ${agentName(agent, workspaceOf(agent)?.branch)}` : "Show the conversation",
                   keys: tabKeys("command"),
                   keywords: "command conversation chat agent open mode tab",
                   run: () => postAppMenu("command"),
@@ -2832,7 +2868,7 @@ function App() {
       keywords: "keys help",
       run: () => runAppCommand("show-shortcuts"),
     },
-    ...active.map((a) => {
+    ...active.filter((a) => !a.hq).map((a) => {
       const ws = workspaceOf(a);
       return {
         id: `agent:${a.id}`,
@@ -2859,15 +2895,15 @@ function App() {
       searchOnly: true,
       run: () => choose({ type: "workspace", id: workspaceKey(w) }),
     })),
-    ...projects.filter((p) => !hqDisabled(p)).map((p) => ({
-      id: `hq:${projectKey(p)}`,
-      group: "Projects",
-      page: "Command" as const,
-      label: `Open HQ for ${placeText(p.name, "Project")}`,
-      detail: p.host ? hostText(p) : "local",
-      keywords: "pinned project lead headquarters",
+    ...leads.map(({ agent, project }) => ({
+      id: `hq:${agent.id}`,
+      group: "Agents",
+      page: "HQ" as const,
+      label: `Open HQ for ${placeText(project.name, "Project")}`,
+      detail: [agentName(agent), project.host ? hostText(project) : "local"].join(" · "),
+      keywords: "project lead headquarters",
       searchOnly: true,
-      run: () => void showHQ(p),
+      run: () => openLead(agent.id),
     })),
     ...projects.map((p) => ({
       id: `project:${projectKey(p)}`,
@@ -2879,9 +2915,9 @@ function App() {
       run: () => choose({ type: "project", id: projectKey(p) }),
     })),
   ];
-  // The tabs' Show entries in the mode bar's order (Crew, Command, GitHub, Activity),
+  // The tabs' Show entries in the mode bar's order (HQ, Command, GitHub, Activity),
   // in the places they take among the rest.
-  const tabEntries = ["crew-show", "command-show", "github-show", "activity-show"];
+  const tabEntries = ["hq-show", "command-show", "github-show", "activity-show"];
   const tabSlots = paletteCommands.flatMap((c, i) => (tabEntries.includes(c.id) ? [i] : []));
   tabSlots
     .map((i) => paletteCommands[i])
@@ -2932,7 +2968,8 @@ function App() {
                         soundEvent("dispatched");
                         setDispatchTarget(null);
                         await refresh();
-                        if (id) select({ type: "agent", id });
+                        // A handoff may finish refreshing after the user returned to HQ.
+                        if (id) setSelection({ type: "agent", id });
                       }}
                     />
                   ) : agent && subagent ? (
@@ -2958,7 +2995,7 @@ function App() {
                         workspace={workspaceOf(agent)}
                         waiting={permissionAgents.has(agent.id)}
                         online={online}
-                        onBack={onBack}
+                        onBack={hqShown ? undefined : onBack}
                         onSelectWorkspace={() => {
                           const ws = workspaceOf(agent);
                           if (ws)
@@ -2983,7 +3020,7 @@ function App() {
                         onOpenSubagent={(id) =>
                           choose({ type: "agent", id: agent.id, subagent: id })
                         }
-                        position={position}
+                        position={hqShown ? undefined : position}
                       />
                     </PeersContext.Provider>
                   ) : workspace ? (
@@ -3018,7 +3055,6 @@ function App() {
                       onDispatch={() =>
                         openDispatch({ projectId: projectKey(project) })
                       }
-                      onHQ={hqDisabled(project) ? undefined : () => void showHQ(project)}
                       onRemove={() => openRemoveProject(project)}
                       removing={removingProjects.has(projectKey(project))}
                       onNotice={setNotice}
@@ -3057,10 +3093,17 @@ function App() {
       >
         {native && (
           <div className="native-world-frame" ref={worldFrame}>
+            {hqShown && (
+              <HQPage leads={leads} selected={currentHQ?.agent.id} loading={loading} add={addHQ}
+                unavailable={!online ? "Paseo is offline." : !projects.length ? "Add a project in ⌘K to get started." : "No other online projects are available."}
+                open={(a) => openLead(a.id)} map={showMap} status={sessionStatus}>
+                <CrewDetail hosts={hosts} projects={projects} workspaces={workspaces} agents={active}
+                  permissions={permissionAgents} questions={questionAgents} asking={asking} unread={unread}
+                  selection={selection} select={choose} workingOn={workingOn} detail={detailView} />
+              </HQPage>
+            )}
             {crewShown && (
               <CrewMap
-                hq={showHQ}
-                hqDisabled={hqDisabled}
                 hosts={hosts}
                 projects={projects}
                 workspaces={workspaces}
@@ -3075,7 +3118,8 @@ function App() {
                 detail={detailView}
                 empty={detailEmpty}
                 place={crewPlace}
-                onShowMap={() => postAppMenu("crew")}
+                onShowMap={showMap}
+                onShowHQ={() => showMode("hq")}
                 onShowConversation={() => postAppMenu("command")}
                 loaded={!loading}
                 blocked={confirming}
@@ -3168,6 +3212,7 @@ function App() {
         <FloatingPanel
           enabled={unity}
           suppressed={panelAbsent}
+          hq={{ shown: hqShown, show: (mode) => { closeSettings(); showMode(mode); } }}
           activeKey={activeKey}
           activeLabel={
             addingProject
@@ -3187,7 +3232,7 @@ function App() {
         >
           <AppPanel>
             {/* Beside the other tabs, what is open shows here exactly as in Crew's drawer on the Command tab. */}
-            {!crewShown && !detailEmpty && (
+            {!hqShown && !crewShown && !detailEmpty && (
               <CrewDetail
                 hosts={hosts}
                 projects={projects}
@@ -3238,11 +3283,12 @@ function App() {
             )}
           </AnimatePresence>
         </div>
-        {resetHQ && (
-          <ResetHQ {...resetHQ} close={() => setResetHQ(null)} opened={({ id, warning }) => {
+        {hqAction && (
+          <HQDialog action={hqAction} choices={availableProjects} close={() => setHQAction(null)} done={(id, warning) => {
             if (warning) setNotice(warning);
-            setResetHQ(null);
-            choose({ type: "agent", id });
+            setHQAction(null);
+            if (id) openLead(id);
+            else showMode("hq");
             void refresh();
           }} />
         )}

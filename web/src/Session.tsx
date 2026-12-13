@@ -616,7 +616,7 @@ export function SessionView({
         <div className="session-title">
           <div>
             {hq ? (
-              <h2>{placeText(hq.project.name, "Project")} · HQ</h2>
+              <h2>{placeText(hq.project.name, "Project")} · {agentName(agent)}</h2>
             ) : (
               <InlineName
                 kind={renameTarget.kind}

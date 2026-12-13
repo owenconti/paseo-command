@@ -1,5 +1,6 @@
 /** The part of Paseo Command an entry belongs to, shown on its right. */
 export const PAGES = [
+  "HQ",
   "Command",
   "Activity",
   "GitHub",

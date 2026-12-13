@@ -41,16 +41,20 @@ The map requires the macOS app; conversations and panels also work in a regular 
 
 ## Project HQ
 
-Choose **HQ** beside a project in Crew or search for **Open HQ** in ⌘K. The first visit
-creates a pinned conversation in the project checkout on that host. Bring an idea there,
-ask about other sessions, or say “Dispatch this plan to a new agent.” With Paseo tools,
-HQ can start the work directly. **Dispatch reply…** lets you edit the latest reply in
-New agent and choose the provider and workspace yourself.
+Open **HQ** (⌘1) and choose **Add HQ agent**. Pick a project and provider, then
+choose a model, name and instructions for its lead. Only projects you set up
+appear here. Switching between HQ and Command keeps each conversation in place.
+The **Crew map** button in HQ opens the map.
+
+Discuss an idea, ask about other sessions, or say “Dispatch this plan to a new
+agent.” With Paseo tools, HQ can start the work directly. **Dispatch reply…** lets
+you edit the latest reply in New agent and choose the provider and workspace yourself.
 
 The session picker in HQ opens each agent directly. When you message HQ, Command
 includes up to 40 other session names and statuses from that project when available.
 HQ runs on demand. **Reset HQ…** archives the conversation and starts a fresh one
-with your choice of provider, model and additional instructions.
+with your choice of provider, model and additional instructions. **Remove from HQ…**
+archives the lead and leaves other sessions alone.
 
 ## Optional integrations
 

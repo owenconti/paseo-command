@@ -663,8 +663,8 @@ const ANSWER_MODES = `(() => {
       const post = h.postMessage.bind(h);
       h.postMessage = (m) => {
         post(m);
-        if (m && m.type === "menu" && (m.action === "crew" || m.action === "command") && (mode === "crew" || mode === "command")) { mode = m.action; tell(); }
-        if (m && m.type === "mode" && (mode === "crew" || mode === "command")) tell();
+        if (m && m.type === "menu" && (m.action === "hq" || m.action === "crew" || m.action === "command") && (mode === "hq" || mode === "crew" || mode === "command")) { mode = m.action; tell(); }
+        if (m && m.type === "mode" && (mode === "hq" || mode === "crew" || mode === "command")) tell();
       };
       h.__modes = true;
     }
