@@ -57,6 +57,23 @@
   background: var(--surface);
 }
 .hq-chat .crew-detail { min-width: 0; }
+/* HQ has no back button or agent counter, so the title can share the tools row. */
+.hq-chat .session-header:has(.hq-tools) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+}
+.hq-chat .session-header:has(.hq-tools) > * {
+  grid-column: 1 / -1;
+}
+.hq-chat .session-header:has(.hq-tools) > .session-title {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+.hq-chat .session-header:has(.hq-tools) > .session-nav {
+  grid-area: 1 / 2;
+  margin: 0;
+}
 .hq-empty {
   margin: auto;
   max-width: 410px;

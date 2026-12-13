@@ -1118,6 +1118,15 @@ test("HQ lists only configured leads, keeps its own conversation, and dispatches
   assert.equal(requests[0].provider, "claude");
   assert.equal(requests[0].instructions, "Prioritize reliability.");
   assert.equal(await page.locator(".hq-row").count(), 1);
+  const original = page.viewportSize()!;
+  for (const width of [original.width, 360]) {
+    await page.setViewportSize({ width, height: original.height });
+    const heading = (await title.boundingBox())!;
+    const tools = (await page.locator(".hq-chat .session-tools").boundingBox())!;
+    assert.ok(Math.abs(heading.y + heading.height / 2 - tools.y - tools.height / 2) < 2, "HQ title shares the toolbar row");
+    assert.ok(heading.x + heading.width <= tools.x && tools.x + tools.width <= width, "title leaves room for all tools");
+  }
+  await page.setViewportSize(original);
   const picker = page.getByLabel("Open a project session");
   const worker = fleet.agents[0];
   await picker.selectOption(worker.id);
