@@ -4,6 +4,8 @@
 .session {
   --chat-text: 1pt;
   --chat-max-width: 840px;
+  --chat-wide-width: 1200px;
+  --chat-avatar-offset: 0px;
   --fs-2xs: calc(10px + var(--chat-text));
   --fs-xs: calc(11px + var(--chat-text));
   --fs-sm: calc(12px + var(--chat-text));
@@ -372,6 +374,7 @@
   /* Keep a focused item's ring clear of the edges and the "Latest" pill. */
   scroll-padding: var(--space-4) 0 48px;
   background: var(--panel-2);
+  container: timeline / inline-size;
 }
 /* Content wrapper: its size changes (images loading) keep the view pinned. */
 .timeline-body {
@@ -561,8 +564,13 @@ button.agent-report-name:hover {
 .md h5,
 .md h6,
 .md .md-code,
-.md .md-table {
+.md .md-table,
+.md .md-wide {
   margin: 0 0 var(--space-2);
+}
+.md .md-wide > .md-code,
+.md .md-wide .md-table {
+  margin-bottom: 0;
 }
 .md > :last-child,
 .md blockquote > :last-child,
@@ -664,7 +672,13 @@ button.agent-report-name:hover {
   text-transform: lowercase;
   color: var(--text-3);
 }
-.md .md-copy {
+.md .md-code-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.md .md-copy,
+.md-expanded-bar .md-copy {
   display: grid;
   place-items: center;
   width: 24px;
@@ -678,11 +692,13 @@ button.agent-report-name:hover {
     background var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out);
 }
-.md .md-copy:hover {
+.md .md-copy:hover,
+.md-expanded-bar .md-copy:hover {
   background: var(--fill-strong);
   color: var(--text);
 }
-.md .md-copy:focus-visible {
+.md .md-copy:focus-visible,
+.md-expanded-bar .md-copy:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
@@ -724,6 +740,54 @@ button.agent-report-name:hover {
 .md .tok-del {
   color: var(--red-text);
   background: var(--red-soft);
+}
+.md .md-wide {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+}
+.md .md-wide > .md-code,
+.md .md-table-card {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.md .md-table-card th:last-child {
+  padding-right: 34px;
+}
+.md .md-expand-btn {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line-mid);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.md .md-table-card:hover .md-expand-btn,
+.md .md-table-card:focus-within .md-expand-btn {
+  opacity: 1;
+}
+.md .md-expand-btn:hover {
+  background: var(--fill-strong);
+  color: var(--text-strong);
+}
+.md .md-expand-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .md .md-table {
   max-width: 100%;
@@ -768,8 +832,83 @@ button.agent-report-name:hover {
   background: var(--fill-soft);
 }
 .md td {
-  /* Natural width (the wrapper scrolls), but prose cells still wrap. */
-  max-width: 32ch;
+  /* Natural width (the wrapper scrolls), but long prose cells still wrap cleanly. */
+  max-width: 48ch;
+}
+/* Wide non-text blocks break out symmetrically past the 840px prose rail when the pane has room,
+   staying sized to content (at least the prose width) so short snippets stay aligned while wide tables,
+   code blocks, diagrams, and visual replies breathe comfortably without overflowing the timeline. */
+@container timeline (min-width: 880px) {
+  .session .timeline .msg.assistant > .md > :is(.md-wide, .mermaid-block),
+  .session .timeline .msg.visual-reply > .visual-block {
+    --wide-w: min(calc(100cqi - var(--chat-avatar-offset) - 4px), var(--chat-wide-width));
+    width: var(--wide-w);
+    max-width: var(--wide-w);
+    margin-left: calc((100% - var(--wide-w)) / 2);
+  }
+  .session .timeline .msg.assistant > .md > .md-wide > :is(.md-code, .md-table-card) {
+    width: max-content;
+    min-width: min(100%, calc(var(--chat-max-width) - var(--chat-avatar-offset) - 4px));
+    max-width: 100%;
+  }
+  /* Keep a reply's very first block clear of the left-hand robot avatar. */
+  .crew-detail .timeline .msg.assistant > .md > :is(.md-wide, .mermaid-block):first-child {
+    --wide-first-w: min(
+      calc(50cqi + var(--chat-max-width) / 2 - var(--chat-avatar-offset) - 4px),
+      var(--chat-wide-width)
+    );
+    width: var(--wide-first-w);
+    max-width: var(--wide-first-w);
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+}
+/* Full-width modal viewer for markdown tables and code blocks */
+.md-expanded-dialog {
+  width: min(1600px, 100%);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 35%);
+}
+.md-expanded-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--line-mid);
+  background: var(--panel-2);
+  font-size: var(--fs-sm);
+  color: var(--text-strong);
+}
+.md-expanded-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.md-expanded-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  background: var(--panel);
+}
+.md-expanded-md .md-table {
+  margin: 0;
+}
+.md-expanded-md td {
+  max-width: none;
+}
+.md-expanded-md .md-code-expanded {
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-md);
 }
 .md blockquote {
   padding-left: 10px;

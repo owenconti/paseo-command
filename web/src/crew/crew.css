@@ -801,6 +801,9 @@
 }
 
 /* Inside the conversation: each reply beside its robot, and the robot at work in the working row. */
+.crew-detail .timeline {
+  --chat-avatar-offset: 40px;
+}
 .crew-detail .timeline-body > .msg.assistant {
   position: relative;
   margin-left: 40px;

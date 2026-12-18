@@ -3,8 +3,12 @@ import {
   memo,
   useContext,
   useMemo,
+  useRef,
+  useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
+import { Maximize2, X } from "lucide-react";
 import ReactMarkdown, {
   defaultUrlTransform,
   type Components,
@@ -15,6 +19,7 @@ import ReactMarkdown, {
 type PluggableList = NonNullable<Options["remarkPlugins"]>;
 import remarkGfm from "remark-gfm";
 import { CopyButton } from "./CodeCopyButton";
+import { useFocusTrap } from "./focus";
 import { MermaidBlock } from "./mermaid/MermaidBlock";
 import { VisualBlock } from "./visual/VisualBlock";
 import { fenceClosed, isVisualLang } from "./visual/page";
@@ -70,8 +75,99 @@ function safeHighlight(text: string, lang: string): Token[] {
   }
 }
 
+/** Full-width modal viewer for wide non-text markdown blocks (tables, code blocks). */
+function ExpandedBlock({
+  title,
+  actions,
+  onClose,
+  children,
+}: {
+  title: string;
+  actions?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  useFocusTrap(root, close);
+  return createPortal(
+    <div
+      className="mermaid-overlay md-expanded-overlay"
+      ref={root}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Full-width ${title.toLowerCase()}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") {
+          e.nativeEvent.stopImmediatePropagation();
+          onClose();
+        }
+      }}
+    >
+      <div className="md-expanded-dialog">
+        <div className="md-expanded-bar">
+          <strong>{title}</strong>
+          <span className="md-expanded-actions">
+            {actions}
+            <button
+              ref={close}
+              type="button"
+              className="md-copy"
+              aria-label={`Close full-width ${title.toLowerCase()}`}
+              data-tip="Close (Esc)"
+              onClick={onClose}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+        <div className="md-expanded-body">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function MarkdownTable({ children }: { children?: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="md-wide md-table-wide">
+      <div className="md-table-card">
+        <button
+          type="button"
+          className="md-expand-btn"
+          aria-label="Open table full width"
+          data-tip="Open full width"
+          onClick={() => setExpanded(true)}
+        >
+          <Maximize2 size={13} aria-hidden="true" />
+        </button>
+        {/* Wide tables scroll sideways inside the reply, not the whole rail. */}
+        <div className="md-table" tabIndex={0} role="region" aria-label="Table">
+          <table>{children}</table>
+        </div>
+      </div>
+      {expanded && (
+        <ExpandedBlock title="Table" onClose={() => setExpanded(false)}>
+          <div className="md md-expanded-md">
+            <div className="md-table" tabIndex={0} role="region" aria-label="Table">
+              <table>{children}</table>
+            </div>
+          </div>
+        </ExpandedBlock>
+      )}
+    </div>
+  );
+}
+
 export function CodeBlock({ node }: ExtraProps) {
   const stream = useContext(MarkdownStream);
+  const [expanded, setExpanded] = useState(false);
   const code = (node?.children[0] ?? { type: "root" }) as Hast;
   const classes = code.properties?.className;
   const rawLang = (Array.isArray(classes) ? classes : [])
@@ -94,25 +190,52 @@ export function CodeBlock({ node }: ExtraProps) {
       <VisualBlock source={text} pending={pending} host={stream.host} />
     );
   }
+  const highlighted = (
+    <pre>
+      <code>
+        {safeHighlight(text, lang).map((t, i) =>
+          t.kind ? (
+            <span key={i} className={`tok-${t.kind}`}>
+              {t.text}
+            </span>
+          ) : (
+            t.text
+          ),
+        )}
+      </code>
+    </pre>
+  );
   return (
-    <div className="md-code">
-      <div className="md-code-bar">
-        <span className="md-code-lang">{lang || "text"}</span>
-        <CopyButton text={text} />
+    <div className="md-wide md-code-wide">
+      <div className="md-code">
+        <div className="md-code-bar">
+          <span className="md-code-lang">{lang || "text"}</span>
+          <span className="md-code-actions">
+            <button
+              type="button"
+              className="md-copy"
+              aria-label="Open code block full width"
+              data-tip="Open full width"
+              onClick={() => setExpanded(true)}
+            >
+              <Maximize2 size={13} aria-hidden="true" />
+            </button>
+            <CopyButton text={text} />
+          </span>
+        </div>
+        {highlighted}
       </div>
-      <pre>
-        <code>
-          {safeHighlight(text, lang).map((t, i) =>
-            t.kind ? (
-              <span key={i} className={`tok-${t.kind}`}>
-                {t.text}
-              </span>
-            ) : (
-              t.text
-            ),
-          )}
-        </code>
-      </pre>
+      {expanded && (
+        <ExpandedBlock
+          title={lang ? `Code · ${lang}` : "Code"}
+          actions={<CopyButton text={text} />}
+          onClose={() => setExpanded(false)}
+        >
+          <div className="md md-expanded-md">
+            <div className="md-code md-code-expanded">{highlighted}</div>
+          </div>
+        </ExpandedBlock>
+      )}
     </div>
   );
 }
@@ -160,12 +283,7 @@ function components(imageHost?: string): Components {
         host={imageHost}
       />
     ),
-    table: ({ children }) => (
-      // Wide tables scroll sideways inside the reply, not the whole rail.
-      <div className="md-table" tabIndex={0} role="region" aria-label="Table">
-        <table>{children}</table>
-      </div>
-    ),
+    table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,
     input: ({ checked }) => (
       <input
         type="checkbox"

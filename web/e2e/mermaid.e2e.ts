@@ -148,7 +148,7 @@ test("Mermaid charts render, keep source/copy controls, zoom and expand with key
   });
   await waitFor(
     () => svg(page),
-    (s) => s.includes("#e2e9f2"),
+    (s) => s.includes("#e4e4e8"),
     "dark chart text",
   );
   await page.screenshot({ path: "/tmp/chat-mermaid-dark.png" });
@@ -157,7 +157,7 @@ test("Mermaid charts render, keep source/copy controls, zoom and expand with key
   });
   await waitFor(
     () => svg(page),
-    (s) => s.includes("#29394e"),
+    (s) => s.includes("#27272d"),
     "light chart text",
   );
   const second = page.locator(".mermaid-block").nth(1);

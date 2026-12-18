@@ -1366,3 +1366,61 @@ test("conversations cap the chat history and input width and center them in thei
   assert.ok(narrowBody.x >= narrowTimeline.x && narrowBody.x + narrowBody.width <= narrowTimeline.x + narrowTimeline.width + 1);
   await page.context().close();
 });
+
+test("wide tables and code blocks break out past the prose cap and can open full width", async () => {
+  const md = [
+    "Warm cache timings across rounds:",
+    "",
+    "| Operation | Baseline (025246c124) | Round 1 (948f3eff8b) | Round 2 (19abd169a9) | Delta vs baseline |",
+    "| --- | --- | --- | --- | --- |",
+    "| Add resource field (POST .../fields) | 2,876.8 ms (14 HTTP) | 699.0 ms (3 HTTP) | 477.9 ms (2 HTTP) | -83.4% latency / -12 HTTP |",
+    "| Edit resource field (PUT .../fields/{id}) | 2,678.8 ms (13 HTTP) | 628.9 ms (3 HTTP) | 519.1 ms (2 HTTP) | -80.6% latency / -11 HTTP |",
+    "",
+    "```ts",
+    "export const wideLine = { operation: 'add-resource-field', baselineMs: 2876.8, round1Ms: 699.0, round2Ms: 477.9, requests: [14, 3, 2], note: 'all warm direct commits are now at the 2-HTTP floor' };",
+    "```",
+  ].join("\n");
+  const page = await open({
+    mac: true,
+    timeline: [
+      { kind: "user", text: "Show benchmark results." },
+      { kind: "assistant", text: md },
+    ],
+  });
+  await page.setViewportSize({ width: 1680, height: 960 });
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  await page.locator(".crew-side-card").first().click();
+  await page.locator(".crew-detail .md-table").waitFor();
+
+  const [timeline, prose, tableCard, codeCard, overflow] = await Promise.all([
+    page.locator(".crew-detail .timeline").boundingBox(),
+    page.locator(".crew-detail .msg.assistant > .md > p").first().boundingBox(),
+    page.locator(".crew-detail .md-table-card").boundingBox(),
+    page.locator(".crew-detail .md-code").boundingBox(),
+    page.locator(".crew-detail .timeline").evaluate((el) => el.scrollWidth - el.clientWidth),
+  ]);
+  assert.ok(timeline && prose && tableCard && codeCard);
+  assert.ok(prose.width <= 840, `prose stays capped (${prose.width})`);
+  assert.ok(tableCard.width > prose.width + 80, `wide table breaks out wider than prose (${tableCard.width} vs ${prose.width})`);
+  assert.ok(codeCard.width > prose.width + 80, `wide code block breaks out wider than prose (${codeCard.width} vs ${prose.width})`);
+  assert.ok(overflow <= 2, `timeline does not overflow horizontally (${overflow}px)`);
+
+  // Open the table full width and verify cells lose their max-width clamp; Escape closes it.
+  await page.locator(".crew-detail .md-table-card").hover();
+  await page.getByRole("button", { name: "Open table full width" }).click();
+  const tableDialog = page.getByRole("dialog", { name: "Full-width table" });
+  await tableDialog.waitFor();
+  assert.equal(await tableDialog.locator("td").first().evaluate((el) => getComputedStyle(el).maxWidth), "none");
+  await page.keyboard.press("Escape");
+  await tableDialog.waitFor({ state: "detached" });
+
+  // Open the code block full width too and close with Escape.
+  await page.getByRole("button", { name: "Open code block full width" }).click();
+  const codeDialog = page.getByRole("dialog", { name: "Full-width code · ts" });
+  await codeDialog.waitFor();
+  assert.ok((await codeDialog.locator(".md-expanded-dialog").boundingBox())!.width > tableCard.width);
+  await page.keyboard.press("Escape");
+  await codeDialog.waitFor({ state: "detached" });
+
+  await page.context().close();
+});
