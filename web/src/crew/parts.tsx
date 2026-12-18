@@ -141,15 +141,13 @@ export function Medals({ workspace: w, pr, size }: { workspace: RosterWorkspace 
   );
 }
 
-/** At the conversation's foot, above its message box: the agent's robot (working, resting or offline), its state and progress, and its
- * workspace's pull request medallions. Its name is the conversation's own header's, its tools the tool tabs'. */
+/** At the conversation's foot, above its message box: the agent's robot (working, resting or offline), its state and progress.
+ * Its name and workspace pull-request medallions live in the conversation header, its tools in the workspace tab bar. */
 export function Stage(props: {
   agent: RosterAgent;
   sentence?: string;
-  workspace?: CrewWorkspace;
-  medals: (w: CrewWorkspace, size: number) => ReactNode;
 }) {
-  const { agent, workspace } = props;
+  const { agent } = props;
   const running = agent.state === "running";
   const subagents = running ? agent.subagents ?? 0 : 0;
   return (
@@ -172,9 +170,6 @@ export function Stage(props: {
         )}
         {!running && props.sentence && <div className="crew-stage-work">{props.sentence}</div>}
       </div>
-      {/* Its workspace's pull request medallions (the editor, terminal and browser are the tools' tabs', and the
-          workspace the conversation's header's: the user's call). */}
-      {workspace && <div className="crew-stage-tools">{props.medals(workspace, 26)}</div>}
     </div>
   );
 }

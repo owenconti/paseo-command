@@ -13,8 +13,7 @@ import { usePeers } from "./peers";
 import { Robot } from "./crew/parts";
 import { robotColorOf } from "./crew/sheets";
 import { MODEL_COLORS, modelColor } from "./model/fleet";
-import { ChatDecorContext, ChatFooterContext } from "./chatDecor";
-import { ContextMeter } from "./ContextMeter";
+import { ChatDecorContext, ChatFooterContext, ChatHeaderMedalsContext } from "./chatDecor";
 import { toggleConversationOnly, useConversationOnly } from "./chatView";
 import {
   memo,
@@ -238,13 +237,6 @@ export type SessionProps = {
   onNewAgent: () => void;
   /** Open one of its subagents' conversations. */
   onOpenSubagent: (subagentId: string) => void;
-  /** Its place among the listed agents; absent where the surface steps through them itself. */
-  position?: {
-    index: number;
-    total: number;
-    prev: () => void;
-    next: () => void;
-  };
 };
 
 /** What differs where the conversation shows somewhere other than the side panel (the Dungeon Board's
@@ -291,11 +283,11 @@ export function SessionView({
   onFreshDraft,
   onNewAgent,
   onOpenSubagent,
-  position,
   session,
   surface,
 }: SessionProps & { session: AgentSession; surface?: SessionSurface }) {
   const chatFooter = useContext(ChatFooterContext);
+  const headerMedals = useContext(ChatHeaderMedalsContext);
   const [drop, setDrop] = useState<{ files: File[]; at: number } | null>(null);
   const [answerQuote, setAnswerQuote] = useState<{ text: string; at: number } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -548,7 +540,7 @@ export function SessionView({
         </div>
       )}
       <header className="session-header">
-        <div className="session-nav">
+        <div className="session-top">
           {onBack && (
             <button
               className="ghost-btn session-back"
@@ -559,32 +551,31 @@ export function SessionView({
               Fleet
             </button>
           )}
-          <span className="session-position">
-            {position && position.index >= 0 && (
-              <>
-                <button
-                  className="icon-btn"
-                  onClick={position.prev}
-                  data-tip="Previous agent (K)"
-                  aria-label="Previous agent"
-                >
-                  <ChevronRight
-                    size={15}
-                    style={{ transform: "rotate(180deg)" }}
-                  />
-                </button>
-                {position.index + 1} / {position.total}
-                <button
-                  className="icon-btn"
-                  onClick={position.next}
-                  data-tip="Next agent (J)"
-                  aria-label="Next agent"
-                >
-                  <ChevronRight size={15} />
-                </button>
-              </>
-            )}
-          </span>
+          <div className="session-title">
+            <div>
+              {hq ? (
+                <h2>{placeText(hq.project.name, "Project")} · {agentName(agent)}</h2>
+              ) : (
+                <InlineName
+                  kind={renameTarget.kind}
+                  renameKey={renameTarget.key}
+                  shown={agentName(agent, workspace?.branch)}
+                  value={renameTarget.value || agentName(agent, workspace?.branch)}
+                  disabled={archived || !online}
+                  onSave={(name) => void rename(renameTarget, name, onNotice)}
+                />
+              )}
+              {/* The issue key is the Linear chip's (HeaderLinks); the ID is behind "Copy agent ID". */}
+              {agent.hostLabel && (
+                <p>
+                  <span className="host-chip">
+                    <Server size={10} />
+                    {hostText(agent)}
+                  </span>
+                </p>
+              )}
+            </div>
+          </div>
           <span className="session-tools">
             <ConversationOnlyButton />
             <button
@@ -624,35 +615,9 @@ export function SessionView({
             )}
           </span>
         </div>
-        <div className="session-title">
-          <div>
-            {hq ? (
-              <h2>{placeText(hq.project.name, "Project")} · {agentName(agent)}</h2>
-            ) : (
-              <InlineName
-                kind={renameTarget.kind}
-                renameKey={renameTarget.key}
-                shown={agentName(agent, workspace?.branch)}
-                value={renameTarget.value || agentName(agent, workspace?.branch)}
-                disabled={archived || !online}
-                onSave={(name) => void rename(renameTarget, name, onNotice)}
-              />
-            )}
-            {/* The issue key is the Linear chip's (HeaderLinks); the ID is behind "Copy agent ID". */}
-            {agent.hostLabel && (
-              <p>
-                <span className="host-chip">
-                  <Server size={10} />
-                  {hostText(agent)}
-                </span>
-              </p>
-            )}
-          </div>
-        </div>
         <div className="session-meta">
           <ProviderIcon provider={agent.provider} />
           <Badge status={status} />
-          <ContextMeter usage={usage} />
           <SubagentsControl
             agent={agent}
             onOpen={onOpenSubagent}
@@ -681,6 +646,7 @@ export function SessionView({
             )}
           </button>
           <HeaderLinks agent={agent} workspace={workspace} />
+          {headerMedals && <span className="session-medals">{headerMedals}</span>}
           {hq && <HQTools hq={hq} />}
         </div>
         <AnimatePresence>
@@ -872,6 +838,7 @@ export function SessionView({
           label={surface?.label}
           placeholder={hq ? "Message HQ about this project…" : surface?.placeholder}
           pullRequest={workspace?.pr ?? undefined}
+          usage={usage}
         />
       </footer>
     </div>

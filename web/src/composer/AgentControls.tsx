@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronsRight, Zap } from "lucide-react";
 import { api, errorMessage } from "../api";
+import { ContextMeter } from "../ContextMeter";
+import type { Usage } from "../contextUsage";
 import type { Agent, Mode, Model } from "../types";
 import { hostQuery, providerName } from "../types";
 import { ProviderIcon } from "../ui";
@@ -28,6 +30,7 @@ export function AgentControls({
   onSetMode,
   disabled,
   readOnly,
+  usage,
   onNotice,
 }: {
   agent: Agent;
@@ -36,6 +39,7 @@ export function AgentControls({
   onSetMode: (id: string) => void;
   disabled: boolean;
   readOnly: boolean;
+  usage?: Usage;
   onNotice: (m: string) => void;
 }) {
   const host = agent.host;
@@ -114,6 +118,7 @@ export function AgentControls({
         {modeControl || <SettingsSummary parts={settingParts({ model: null, thinking: null, mode: mode || null, features: [] })} />}
         <SettingsSummary parts={features} />
         <span className="agent-controls-spacer" aria-hidden="true" />
+        {usage && <ContextMeter usage={usage} />}
         <span className="agent-controls-model">
           {provider && <ProviderIcon provider={provider} />}
           <SettingsSummary parts={fixed} />
@@ -182,6 +187,7 @@ export function AgentControls({
           </label>
         ))}
       <span className="agent-controls-spacer" aria-hidden="true" />
+      {usage && <ContextMeter usage={usage} />}
       {models.length > 0 && config && (
         <label
           className={`control ${disabled ? "disabled" : ""}`}

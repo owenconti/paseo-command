@@ -135,9 +135,12 @@ test("the open agent's actions and the header's tools are in the palette", async
     "Open the agent in Paseo",
     "Copy the agent's ID",
     "Settings",
-    "Open the mini games",
   ])
     await palette.getByRole("option", { name: label }).first().waitFor();
+  assert.equal(
+    await palette.getByRole("option", { name: "Open the mini games" }).count(),
+    0,
+  );
   // Idle: nothing to interrupt.
   assert.equal(
     await palette.getByRole("option", { name: "Interrupt the agent" }).count(),

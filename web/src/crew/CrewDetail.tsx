@@ -5,7 +5,7 @@
  * tab, and in the session panel beside the other tabs (GitHub, Activity). */
 import { useMemo, type ReactNode } from "react";
 import { selectionKey } from "../atlasData";
-import { ChatDecorContext, ChatFooterContext, type ChatDecor } from "../chatDecor";
+import { ChatDecorContext, ChatFooterContext, ChatHeaderMedalsContext, type ChatDecor } from "../chatDecor";
 import type { Selection } from "../types";
 import type { WorkSummaries } from "../useWorkingOn";
 import { Medals, Robot, Stage, useCrewData, type CrewFleet, type CrewWorkspace } from "./parts";
@@ -23,6 +23,7 @@ export function CrewDetail(props: CrewDetailProps) {
   const { snapshot, data } = useCrewData(props);
   const selected = selectionKey(props.selection, snapshot);
   const shownAgent = props.selection?.type === "agent" ? data.agents.find((a) => a.key === selected) : undefined;
+  const shownWorkspace = shownAgent?.workspace ? data.workspaces.find((w) => w.key === shownAgent.workspace) : undefined;
   const workspaceRow = (key: string) => {
     const s = snapshot.workspaces.find((x) => x.key === key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
@@ -41,26 +42,19 @@ export function CrewDetail(props: CrewDetailProps) {
   return (
     <div className="detail-content crew-detail" id="detail-panel">
       <ChatDecorContext.Provider value={decor}>
-        <ChatFooterContext.Provider
-          value={
-            shownAgent && (
-              <Stage
-                agent={shownAgent}
-                sentence={sentence}
-                workspace={shownAgent.workspace ? data.workspaces.find((w) => w.key === shownAgent.workspace) : undefined}
-                medals={medals}
-              />
-            )
-          }
-        >
-          {props.detail}
-        </ChatFooterContext.Provider>
+        <ChatHeaderMedalsContext.Provider value={shownWorkspace ? medals(shownWorkspace, 20) : null}>
+          <ChatFooterContext.Provider
+            value={shownAgent && <Stage agent={shownAgent} sentence={sentence} />}
+          >
+            {props.detail}
+          </ChatFooterContext.Provider>
+        </ChatHeaderMedalsContext.Provider>
       </ChatDecorContext.Provider>
     </div>
   );
 }
 
-/** Per-agent chat decor (robot reply avatars + stage bar above composer) for a tiled agent pane. */
+/** Per-agent chat decor (robot reply avatars + stage bar above composer + header workspace medallions) for a tiled agent pane. */
 export function AgentTileDecor(props: CrewFleet & {
   agentId: string;
   workingOn?: WorkSummaries;
@@ -69,6 +63,7 @@ export function AgentTileDecor(props: CrewFleet & {
   const { snapshot, data } = useCrewData(props);
   const selected = selectionKey({ type: "agent", id: props.agentId }, snapshot);
   const shownAgent = data.agents.find((a) => a.key === selected);
+  const shownWorkspace = shownAgent?.workspace ? data.workspaces.find((w) => w.key === shownAgent.workspace) : undefined;
   const workspaceRow = (key: string) => {
     const s = snapshot.workspaces.find((x) => x.key === key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
@@ -87,20 +82,13 @@ export function AgentTileDecor(props: CrewFleet & {
   return (
     <div className="detail-content crew-detail">
       <ChatDecorContext.Provider value={decor}>
-        <ChatFooterContext.Provider
-          value={
-            shownAgent && (
-              <Stage
-                agent={shownAgent}
-                sentence={sentence}
-                workspace={shownAgent.workspace ? data.workspaces.find((w) => w.key === shownAgent.workspace) : undefined}
-                medals={medals}
-              />
-            )
-          }
-        >
-          {props.children}
-        </ChatFooterContext.Provider>
+        <ChatHeaderMedalsContext.Provider value={shownWorkspace ? medals(shownWorkspace, 20) : null}>
+          <ChatFooterContext.Provider
+            value={shownAgent && <Stage agent={shownAgent} sentence={sentence} />}
+          >
+            {props.children}
+          </ChatFooterContext.Provider>
+        </ChatHeaderMedalsContext.Provider>
       </ChatDecorContext.Provider>
     </div>
   );

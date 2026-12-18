@@ -18,7 +18,7 @@ const defaults = declarations(block(base, ':root {'));
 const light = { ...defaults, ...declarations(block(base, '[data-theme="light"]')) };
 const dark = { ...defaults, ...declarations(block(themes, ':root[data-theme="galaxy"]')) };
 const colors = ['panel', 'panel-2', 'panel-raised', 'input-bg', 'fill', 'fill-strong', 'row-hover', 'row-selected',
-  'line', 'line-strong', 'line-hover', 'text', 'text-strong', 'text-2', 'text-3', 'text-4', 'accent', 'on-accent',
+  'line-soft', 'line', 'line-mid', 'line-strong', 'line-hover', 'text', 'text-strong', 'text-2', 'text-3', 'text-4', 'accent', 'on-accent',
   'focus', 'selection', 'red-text'];
 const metrics = ['radius-md', 'radius-lg', 'control-sm', 'control-md', 'fs-sm', 'fs-xs'];
 const color = (value) => {

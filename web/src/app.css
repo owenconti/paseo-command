@@ -193,11 +193,12 @@
   align-items: center;
   height: var(--app-bar);
   padding: 0 8px 0 var(--app-bar-lead, 14px);
-  background: var(--panel);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line-soft);
   color: var(--text);
 }
 /* In the macOS app the top bar is native: what its tools open (usage, What's new,
-   games, shortcuts) still lives in the page, without buttons of its own. */
+   shortcuts) still lives in the page, without buttons of its own. */
 .app-bar-hosted {
   display: contents;
 }
@@ -206,10 +207,10 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: var(--fs-md);
-  font-weight: var(--fw-bold);
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
   letter-spacing: -0.01em;
-  color: var(--text-strong);
+  color: var(--text-2);
 }
 .app-bar-tools {
   display: flex;

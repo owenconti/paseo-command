@@ -57,23 +57,6 @@
   background: var(--surface);
 }
 .hq-chat .crew-detail { min-width: 0; }
-/* HQ has no back button or agent counter, so the title can share the tools row. */
-.hq-chat .session-header:has(.hq-tools) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--space-3);
-}
-.hq-chat .session-header:has(.hq-tools) > * {
-  grid-column: 1 / -1;
-}
-.hq-chat .session-header:has(.hq-tools) > .session-title {
-  grid-area: 1 / 1;
-  align-self: center;
-}
-.hq-chat .session-header:has(.hq-tools) > .session-nav {
-  grid-area: 1 / 2;
-  margin: 0;
-}
 .hq-empty {
   margin: auto;
   max-width: 410px;
@@ -90,28 +73,36 @@
 .hq-empty p, .hq-target { margin: 0 0 6px; font-size: var(--fs-md); line-height: 1.6; color: var(--text-2); }
 .hq-tabs {
   display: flex;
-  gap: 2px;
-  margin-left: 12px;
-  padding: 2px;
-  background: var(--fill);
-  border-radius: var(--radius-md);
+  align-items: center;
+  gap: 4px;
+  margin-left: 16px;
 }
 .hq-tabs button {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  height: 26px;
+  padding: 0 10px;
   background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  border-radius: 7px;
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
+  font-weight: var(--fw-medium);
   cursor: pointer;
   color: var(--text-3);
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
-.hq-tabs button:hover { color: var(--text-strong); }
-.hq-tabs button[aria-current] { color: var(--text-strong); background: var(--surface); }
+.hq-tabs button:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+.hq-tabs button[aria-current] {
+  border-color: var(--line-mid);
+  background: var(--panel-raised);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-sm);
+}
 @media (max-width: 570px) {
   .app-bar:has(.hq-tabs) .app-bar-title { display: none; }
   .hq-tabs { margin: 0; }

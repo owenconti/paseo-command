@@ -488,10 +488,7 @@ body[data-tiling-drag="true"] * {
 /* Compact header/footer spacing inside vertically split (short) tiles so timeline & composer stay cleanly visible */
 @container panel (max-height: 540px) {
   .wt-pane-body .session-header {
-    padding: 6px var(--space-3) 8px;
-  }
-  .wt-pane-body .session-nav {
-    margin: 0 0 4px -4px;
+    padding: 8px var(--space-3) 8px;
   }
   .wt-pane-body .session-title h2 {
     font-size: var(--fs-md);

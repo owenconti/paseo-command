@@ -19,27 +19,33 @@
 }
 .session-header {
   flex-shrink: 0;
-  padding: 10px var(--space-4) var(--space-3);
+  padding: 12px var(--space-4) var(--space-3);
   border-bottom: 1px solid var(--line-soft);
   background: var(--panel-2);
+}
+.session-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.session-top > .session-back {
+  flex: none;
+  margin-left: -6px;
+}
+.session-top > .session-title {
+  flex: 1;
+  min-width: 0;
+}
+.session-top > .session-tools {
+  flex: none;
+  align-self: center;
 }
 .session-nav {
   display: flex;
   align-items: center;
   gap: 6px;
   margin: 0 0 10px -6px;
-}
-.session-position {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  font-size: var(--fs-xs);
-  color: var(--text-4);
-  font-variant-numeric: tabular-nums;
-}
-.session-position .icon-btn {
-  width: 24px;
-  height: 24px;
 }
 .session-tools {
   display: flex;
@@ -87,10 +93,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-top: var(--space-3);
-}
-.session-links {
   margin-top: var(--space-2);
+}
+.session-medals {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.session-medals .crew-medals {
+  gap: 4px;
 }
 .branch-chip,
 .usage-chip {

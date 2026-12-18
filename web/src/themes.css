@@ -333,9 +333,10 @@
   color: var(--text);
 }
 :root[data-theme="galaxy"] .app-bar-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  color: var(--text-2);
 }
 :root[data-theme="galaxy"] .session-title h2 {
   font-size: calc(17px + var(--chat-text, 0px));

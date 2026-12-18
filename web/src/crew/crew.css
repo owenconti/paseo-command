@@ -1497,16 +1497,16 @@
     border-color var(--dur-1) var(--ease-out),
     opacity var(--dur-1) var(--ease-out);
 }
-/* Dim non-selected conversations slightly whenever one is active so the open one stands out immediately. */
+/* Keep non-selected conversations comfortably legible (gently recessed) while the active one stands out clearly. */
 .crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]) {
-  opacity: 0.58;
+  opacity: 0.78;
 }
 .crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]):hover,
 .crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]):focus-visible {
-  opacity: 0.94;
+  opacity: 1;
 }
 .crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]) + .crew-tree {
-  opacity: 0.62;
+  opacity: 0.82;
   transition: opacity var(--dur-1) var(--ease-out);
 }
 .crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]) + .crew-tree:hover,
@@ -1528,13 +1528,16 @@
   background: color-mix(in srgb, var(--crew-state) 14%, transparent);
 }
 .crew-side-card[aria-current="true"] {
-  border-color: var(--line-strong);
-  background: var(--row-selected);
-  box-shadow: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel-raised));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent),
+    0 4px 14px -6px rgb(0 0 0 / 45%);
   opacity: 1;
 }
 .crew-side-card[aria-current="true"]:hover {
-  background: var(--row-selected);
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--line-strong));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-raised));
 }
 .crew-side-card:focus-visible {
   outline: 2px solid var(--focus);

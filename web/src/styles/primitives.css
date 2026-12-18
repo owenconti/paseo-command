@@ -114,6 +114,11 @@
   color: var(--opencode);
   background: var(--opencode-soft);
 }
+.provider-icon.gemini,
+.provider-icon.antigravity {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
 .registry-icon {
   background: var(--fill);
   color: var(--icon-muted);

@@ -57,11 +57,16 @@ enum Mode: String, CaseIterable {
     }
 }
 
-/// One of the mode bar's tabs: it says when the pointer is over it, and shows a pointing hand.
+/// One of the mode bar's tabs: floating obsidian pill with balanced horizontal padding, hover tracking and pointing hand.
 final class ModeButton: NSButton {
     var onHover: ((Bool) -> Void)?
     private(set) var hovered = false
 
+    override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        size.width += 20
+        return size
+    }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
@@ -86,7 +91,7 @@ final class BarButton: NSButton {
         super.init(frame: .zero)
         isBordered = false
         wantsLayer = true
-        layer?.cornerRadius = 6
+        layer?.cornerRadius = 7
         imagePosition = .imageOnly
         setSymbol(symbol, label: label)
         toolTip = tip
@@ -128,10 +133,11 @@ final class BarButton: NSButton {
 
     func restyle() {
         let look = effectiveAppearance
-        // Lit as the tabs' track is, which shows on the bar where a tab's raised pane wouldn't.
-        layer?.backgroundColor = on ? Ink.color(Ink.tabShown, look).cgColor
-            : hovered && isEnabled ? Ink.color(Ink.tabFocused, look, 0.6).cgColor : nil
-        contentTintColor = Ink.color(!isEnabled ? Ink.off : on || hovered ? Ink.strong : Ink.mid, look)
+        layer?.backgroundColor = on ? Ink.color(Ink.pane, look).cgColor
+            : hovered && isEnabled ? Ink.color(Ink.hover, look).cgColor : nil
+        layer?.borderWidth = on ? 1 : 0
+        layer?.borderColor = on ? Ink.color(Ink.border, look).cgColor : nil
+        contentTintColor = Ink.color(!isEnabled ? Ink.off : on || hovered ? Ink.strong : Ink.faint, look)
         dotLayer.backgroundColor = Ink.color(Ink.accent, look).cgColor
     }
 }
@@ -191,11 +197,11 @@ final class UsageMeters: NSButton {
 /// switch the map's place between the map (Crew), the open conversation (Command), GitHub and Activity (⌘` steps
 /// through them, ⌘1…⌘4
 /// pick the one in that place), "Update ready" when a newer build
-/// is in, and the app's tools at the right: who needs you, usage, the glance (`GlanceBar`), the Settings gear, What's new, mini games,
+/// is in, and the app's tools at the right: who needs you, usage, the glance (`GlanceBar`), the Settings gear, What's new,
 /// keyboard shortcuts and the session panel's side, layout and visibility. All of it is native;
 /// the page says what the tools show (`apply`) and opens what they ask for (`onAction`, with the
 /// button, so its popovers open beneath it). It stands in for the hidden title bar: it drags the
-/// window, and it is the same surface as the chrome under it, with no line between them.
+/// window, and shares the obsidian bar plane with a subtle hairline along its bottom edge.
 final class ModeBar: NSView {
     var onSelect: ((Mode) -> Void)?
     /// A tool was used: its action's name and its button.
@@ -217,9 +223,10 @@ final class ModeBar: NSView {
     private let title = NSTextField(labelWithString: "")
     private let update = NSTextField(labelWithString: "Update ready · Restart app")
     private let buttons: [(Mode, ModeButton)]
-    /// The control's track, behind the tabs.
+    /// The horizontal row of floating page tabs.
     private let track = NSStackView()
     private let tools = NSStackView()
+    private let bottomLine = CALayer()
     private let attention = NSButton()
     private let usage = UsageMeters()
     /// The glance (Linear, GitHub, Diagonal), left of the gear.
@@ -227,51 +234,40 @@ final class ModeBar: NSView {
     /// Settings, in the map's place: lit while it shows; again goes back to the side before.
     private let settings = BarButton(symbol: "gearshape", label: "Settings", tip: "\(Mode.settings.tip) (⌘,)")
     private let releases = BarButton(symbol: "sparkles", label: "What's new", tip: "What's new")
-    private let games = BarButton(symbol: "gamecontroller", label: "Mini games", tip: "Mini games (B)")
     private let shortcuts = BarButton(symbol: "keyboard", label: "Keyboard shortcuts", tip: "Keyboard shortcuts (?)")
     private let panelSide = BarButton(symbol: "sidebar.right", label: "Move panel to the right", tip: "Move panel to the right")
     private let panelLayout = BarButton(symbol: "rectangle.split.2x1", label: "Show list and details together", tip: "Show list and details together")
     private let panelToggle = BarButton(symbol: "minus", label: "Hide session panel", tip: "Hide session panel (⌘B)")
     private var attentionCount = 0
 
-    /// The product's name is the page's header font, bundled beside the icon (see native/scripts/bundle.sh).
-    private static let registerFont: Void = {
-        if let url = Bundle.main.url(forResource: "paseo-barlow-600", withExtension: "woff2") {
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        }
-    }()
-
     override init(frame: NSRect) {
         buttons = Mode.tabs.map { ($0, ModeButton()) }
         super.init(frame: frame)
         wantsLayer = true
-        ModeBar.registerFont
+        layer?.addSublayer(bottomLine)
         title.setAccessibilityLabel("Paseo Command")
         title.translatesAutoresizingMaskIntoConstraints = false
         addSubview(title)
         track.orientation = .horizontal
-        track.spacing = 2
-        track.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 2)
-        track.wantsLayer = true
-        track.layer?.cornerRadius = 8
+        track.spacing = 4
+        track.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         track.translatesAutoresizingMaskIntoConstraints = false
         for (index, (mode, button)) in buttons.enumerated() {
             button.isBordered = false
             button.wantsLayer = true
-            button.layer?.cornerRadius = 6
+            button.layer?.cornerRadius = 7
             button.target = self
             button.action = #selector(pick(_:))
             button.tag = index
             button.toolTip = mode.tip
             let symbol = NSImage(systemSymbolName: mode.symbol, accessibilityDescription: nil)
-            button.image = symbol?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+            button.image = symbol?.withSymbolConfiguration(.init(pointSize: 11.5, weight: .medium))
             button.imagePosition = .imageLeading
             button.imageHugsTitle = true
             button.onHover = { [weak self] _ in self?.restyle() }
             button.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                button.heightAnchor.constraint(equalToConstant: 20),
-                button.widthAnchor.constraint(greaterThanOrEqualToConstant: 92),
+                button.heightAnchor.constraint(equalToConstant: 26),
             ])
             button.isHidden = mode.drawnByPage
             track.addArrangedSubview(button)
@@ -283,7 +279,7 @@ final class ModeBar: NSView {
         update.translatesAutoresizingMaskIntoConstraints = false
         update.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         // The tools, right to left as the page had them: need you, usage, settings, What's new,
-        // games, shortcuts, then the panel's side, layout and visibility.
+        // shortcuts, then the panel's side, layout and visibility.
         attention.isBordered = false
         attention.wantsLayer = true
         attention.layer?.cornerRadius = 11
@@ -303,7 +299,7 @@ final class ModeBar: NSView {
             self.onAction?(inside ? "usage-enter" : "usage-leave", self.usage)
         }
         glance.onClick = { [weak self] name, view in self?.onAction?(name, view) }
-        for (button, name) in [(settings, "settings"), (releases, "releases"), (games, "games"), (shortcuts, "shortcuts"),
+        for (button, name) in [(settings, "settings"), (releases, "releases"), (shortcuts, "shortcuts"),
                                (panelSide, "panel-side"), (panelLayout, "panel-layout"), (panelToggle, "panel-toggle")] {
             button.target = self
             button.action = #selector(tool(_:))
@@ -312,7 +308,7 @@ final class ModeBar: NSView {
         tools.orientation = .horizontal
         tools.spacing = 2
         tools.translatesAutoresizingMaskIntoConstraints = false
-        for view in [update, attention, usage, glance, settings, releases, games, shortcuts, panelSide, panelLayout, panelToggle] as [NSView] {
+        for view in [update, attention, usage, glance, settings, releases, shortcuts, panelSide, panelLayout, panelToggle] as [NSView] {
             tools.addArrangedSubview(view)
         }
         tools.setCustomSpacing(10, after: update)
@@ -409,42 +405,47 @@ final class ModeBar: NSView {
         }
     }
 
+    override func layout() {
+        super.layout()
+        bottomLine.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 1)
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         restyle()
     }
 
-    /// Dark or light with the system, as the page's panels are.
+    /// Dark or light with the system, matching the page's obsidian/neutral chrome and floating pill tabs.
     private func restyle() {
         let look = effectiveAppearance
-        layer?.backgroundColor = Ink.color(Ink.base, look).cgColor
-        track.layer?.backgroundColor = Ink.color(Ink.tabShown, look).cgColor
+        layer?.backgroundColor = Ink.color(Ink.barBg, look).cgColor
+        bottomLine.backgroundColor = Ink.color(Ink.hairline, look).cgColor
         update.textColor = Ink.color(Ink.accent, look)
-        // The product's name, as the page's header had it: Barlow semibold, upper case, 0.08em apart.
-        let size: CGFloat = 17
-        title.attributedStringValue = NSAttributedString(string: "PASEO COMMAND", attributes: [
-            .font: NSFont(name: "BarlowSemiCondensed-SemiBold", size: size) ?? .systemFont(ofSize: size - 3, weight: .semibold),
-            .foregroundColor: Ink.color(Ink.strong, look),
-            .kern: size * 0.08,
+        title.attributedStringValue = NSAttributedString(string: "Paseo Command", attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: Ink.color(Ink.mid, look),
+            .kern: -0.15,
         ])
         attention.layer?.backgroundColor = Ink.color(Ink.accent, look).cgColor
         attention.attributedTitle = NSAttributedString(string: "  \(attentionCount) need you  ", attributes: [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
             .foregroundColor: Ink.color(Ink.onAccent, look),
         ])
-        for button in [settings, releases, games, shortcuts, panelSide, panelLayout, panelToggle] { button.restyle() }
+        for button in [settings, releases, shortcuts, panelSide, panelLayout, panelToggle] { button.restyle() }
         let shown = buttons.filter { !$0.1.isHidden }.map(\.0)
         for (mode, button) in buttons {
             let on = mode == self.mode || (mode == .hq && self.mode == .crew)
             button.layer?.backgroundColor = on ? Ink.color(Ink.pane, look).cgColor
-                : button.hovered ? Ink.color(Ink.tabFocused, look, 0.6).cgColor : nil
-            button.layer?.shadowOpacity = on ? 0.12 : 0
+                : button.hovered ? Ink.color(Ink.hover, look).cgColor : nil
+            button.layer?.borderWidth = on ? 1 : 0
+            button.layer?.borderColor = on ? Ink.color(Ink.border, look).cgColor : nil
+            button.layer?.shadowOpacity = on ? 0.14 : 0
             button.layer?.shadowRadius = 1.5
             button.layer?.shadowOffset = CGSize(width: 0, height: -0.5)
-            let ink = Ink.color(on ? Ink.strong : button.hovered ? Ink.mid : Ink.off, look)
+            let ink = Ink.color(on ? Ink.strong : button.hovered ? Ink.text : Ink.faint, look)
             button.contentTintColor = ink
             let title = NSMutableAttributedString(string: " \(mode.title)", attributes: [
-                .font: NSFont.systemFont(ofSize: 12, weight: on ? .semibold : .medium),
+                .font: NSFont.systemFont(ofSize: 12, weight: .medium),
                 .foregroundColor: ink,
             ])
             if mode == .activity && activityUnread > 0 {

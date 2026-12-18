@@ -388,16 +388,20 @@ test("a workspace's medallions show what they mean on hover", async () => {
   await page.context().close();
 });
 
-test("the conversation's header shows how full its context window is", async () => {
+test("the conversation's chat input shows how full its context window is, and workspace medallions sit in the header", async () => {
   const page = await open({ usage: { ContextUsedTokens: 150_000, ContextMaxTokens: 200_000, InputTokens: 1200, CachedTokens: 48_000, OutputTokens: 900, CostUsd: 0.4 } });
   await page.locator('.crew-node[data-state="idle"]').first().click();
-  const meter = page.locator(".crew-detail .session-meta .context-meter");
+  const meter = page.locator(".crew-detail .composer2 .context-meter");
   await meter.waitFor();
+  assert.equal(await page.locator(".crew-detail .session-header .context-meter").count(), 0, "usage moved out of the header");
   assert.match((await meter.textContent())!, /150k \/ 200k · 75%$/);
   assert.equal(await meter.getAttribute("data-level"), "high");
   assert.ok(Number(await meter.locator(".context-ring-fill").getAttribute("stroke-dasharray").then((d) => d!.split(" ")[0])) > 0);
   await meter.hover();
   await page.waitForFunction(() => /^Context: 150,000 of 200,000 tokens \(75%\); last turn 1\.2k in · 48k cached · 900 out · \$0\.40/.test(document.querySelector(".tooltip.shown")?.textContent ?? ""));
+  // Workspace status medallions live in the header alongside the workspace branch/links, not down in .crew-stage.
+  await page.locator(".crew-detail .session-links .session-medals .crew-medals").waitFor();
+  assert.equal(await page.locator(".crew-detail .crew-stage .crew-medals").count(), 0);
   await page.context().close();
 });
 
@@ -834,7 +838,7 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
     side.locator('.crew-side-card:not([aria-current="true"])').first().evaluate((el) => Number(getComputedStyle(el).opacity)),
   ]);
   assert.equal(selectedOpacity, 1, "selected sidebar conversation stays at full opacity");
-  assert.ok(otherOpacity < 0.75 && otherOpacity >= 0.5, `non-selected sidebar conversations are slightly dimmed (${otherOpacity})`);
+  assert.ok(otherOpacity < 0.9 && otherOpacity >= 0.7, `non-selected sidebar conversations are gently recessed (${otherOpacity})`);
   const sideBox = (await side.boundingBox())!;
   const drawerBox = (await page.locator(".wt-workspace").boundingBox())!;
   assert.ok(drawerBox.x >= sideBox.x + sideBox.width - 1, `the conversation (${drawerBox.x}) starts right of the list (${sideBox.x + sideBox.width})`);

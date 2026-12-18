@@ -19,7 +19,6 @@ import {
 import { readStore, writeStore } from "./api";
 import { ReleasesButton } from "./ReleasesButton";
 import { ShortcutsButton } from "./ShortcutsButton";
-import { GamesButton } from "./games/GamesButton";
 import { onAppCommand } from "./appCommands";
 import { macApp, nativeEvents, onAppBar, postAppBarState, postNative } from "./worldBridge";
 import { UsageCard } from "./UsageCard";
@@ -261,7 +260,6 @@ export function FloatingPanel(props: Props) {
           <UsageCard reports={props.usage} hosted />
           <GlanceBar hosted />
           <ReleasesButton hosted />
-          <GamesButton hidden />
           <ShortcutsButton hidden />
         </div>
       ) : (
@@ -294,7 +292,6 @@ export function FloatingPanel(props: Props) {
             <GlanceBar hosted={false} />
             <SettingsButton />
             <ReleasesButton />
-            <GamesButton />
             <ShortcutsButton />
             {/* Where the panel is absent (Crew in a browser) its side, layout and show/hide buttons go too. */}
             {!suppressed && (<>

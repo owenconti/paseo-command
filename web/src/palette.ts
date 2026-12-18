@@ -17,7 +17,7 @@ export type Command = {
   group: string;
   /** Its page: Command for the map and what's on it (an agent's editor and browser too), Activity,
    * GitHub, Settings, else App (the window,
-   * updates, text size, what's new, games). */
+   * updates, text size, what's new). */
   page: Page;
   /** What a found thing is ("Agent", "Workspace", …), after its page. */
   kind?: string;

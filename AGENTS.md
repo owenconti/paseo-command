@@ -44,7 +44,7 @@ The command palette (⌘K, `web/src/CommandPalette.tsx`) lists what the app can 
 `paletteCommands` in `web/src/main.tsx` (the open agent's own in `agentCommands`), ranked by `web/src/palette.ts`.
 Every entry has a `page`, the part of Paseo Command it belongs to (`PAGES`): HQ (the project leads and their settings), Command (the map, agents, workspaces,
 projects, hosts, dispatch, the tools beside a conversation and the agent's browser), Activity, GitHub, Settings (its toggles and editors too),
-else App (the window, updates, text size, ⌘` stepping, what's new, games). A "Show …" entry for a tab names that tab's page.
+else App (the window, updates, text size, ⌘` stepping, what's new). A "Show …" entry for a tab names that tab's page.
 The palette shows it on the row's right before any keys; found things add their `kind` ("Command · Agent"). Among equal
 matches the page on screen (`shown`) ranks first. Write it `page: "GitHub" as const` (spreads widen strings).
 Whenever you add, rename, remove or change a user-facing action (a button, a key, a menu item, a native
@@ -364,10 +364,7 @@ and GitHub publication; report the published version and release link.
   `native/tests/CaptureBundleTests.swift` (a generated recording through the whole bundle), `CaptureVoiceTests.swift` (sentences,
   moments, and `say`'s speech heard, when the language's model is on the Mac), `server/captures.test.ts`,
   `src/capture/targets.test.ts`, `e2e/capture.e2e.ts`.
-- `web/src/games/`: the top bar's mini games (gamepad button, or ⌘K "Open the mini games"; ⇧⌘B and plain B are the agent's browser's), a floating non-modal window with one game dealt at
-  random by the server (`web/server/games.ts`, `/api/games`): no choosing or restarting, the next game only once it ends.
-  Progress and each game's best score are kept in the data directory's `games.json`. Games implement `types.tsx`'s
-  `GameDef` (plain JSON state) and are listed in `catalog.ts` and `registry.ts`.
+- Mini games (`web/src/games/`, `web/server/games.ts`, `/api/games`, top bar gamepad button, ⌘K "Open the mini games") were removed at the user's request; don't add them back unless asked. Any existing `games.json` in the data directory is ignored.
 - `web/server/probe.ts`: Probe's verdict (Diagonal's `diagonalprobe` review bot) on each workspace's open PR, from one
   read-only GitHub GraphQL query per PR (`githubApi.ts`, the GitHub token) (`GET /api/probe`, polled by `web/src/useProbe.ts`): reviewing, approved,
   findings open (with their count), stale (new commits since, or deferred) or failed. Crew shows it as a medallion on the
@@ -385,16 +382,16 @@ and GitHub publication; report the published version and release link.
   While it's on, Crew's workspace head carries the auto-merge seal (`AUTO_MERGE` in `web/src/model/prStatus.ts`), its tooltip saying how
   it merges and who turned it on.
 - Top bar: native, all of it, in the macOS app (`ModeBar` in `ModeBar.swift`, its height an empty unified-compact toolbar's, which centres the traffic
-  lights): the traffic lights, "PASEO COMMAND" (the bundled Barlow), the mode tabs (HQ, Command, GitHub, Activity, those enabled;
+  lights): the traffic lights, "Paseo Command" (clean system sans), floating obsidian pill mode tabs (HQ, Command, GitHub, Activity, those enabled;
   ⌘1…⌘4 pick the one in that place among those shown, from anywhere in the window: `AppWindow.performKeyEquivalent` offers them to the View menu,
   whose items `numberModes` keys, ahead of the page, the terminal and the agent's browser, as ⇧⌘G Show Branch Changes (the workspace's branch changes in the Files tab, the web view taking the keyboard first) and View's tools are (⇧⌘F Show Files, ⇧⌘T Show
   Terminal, ⇧⌘B Show Browser, ⇧⌘D Focus Message Box: `AppKeys.tools`, asking the page's `tools-files|terminal|browser` and
   `focus-composer`, the web view taking the keyboard first for the first and last), `AppKeys.swift`), Update ready, and the tools: need you, usage meters, the Settings gear,
-  What's new, mini games, keyboard shortcuts and the session panel's side, layout and show/hide (`BarButton`, `UsageMeters`;
+  What's new, keyboard shortcuts and the session panel's side, layout and show/hide (`BarButton`, `UsageMeters`;
   the glance, `GlanceBar`, between the usage meters and the gear). The page lies below the bar
   (`--app-bar` 0) and draws no bar of its own there (`.app-bar-hosted` in `FloatingPanel.tsx` keeps what the tools open). The page says what the tools show
   (`postAppBarState` → `barState`: attention, usage meters, What's new unseen, the radio connecting, panel side, layout and visibility), and a tool's click
-  comes to the page as `paseo:bar` (`onAppBar`) with the button's rectangle in page coordinates, so usage, What's new, games and shortcuts open beneath it.
+  comes to the page as `paseo:bar` (`onAppBar`) with the button's rectangle in page coordinates, so usage, What's new, and shortcuts open beneath it.
   In a browser the page keeps its own `.app-bar` (name, HQ and Command, tools, gear). The page's other content keeps to `content`, the window below the bar (`--workspace-width`/
   `--workspace-height`, `layoutWorkspace`). The map and page are `command`'s; `content` (the terminal and the agent's browser) is the window root's, over `command` and
   below the bar, passing other events through (`PassThroughView`): a view after the web view in its own parent stays off screen until the web view is

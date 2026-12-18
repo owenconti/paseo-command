@@ -12,6 +12,7 @@ import {
 } from "react";
 import { GitPullRequest, ImagePlus, Plus, Upload } from "lucide-react";
 import { errorMessage, readStore, removeStore, writeStore } from "./api";
+import type { Usage } from "./contextUsage";
 import type { Agent, Mode } from "./types";
 import { pastedText } from "./paste";
 import { enqueue, toOutgoing, type Queued } from "./queue";
@@ -99,6 +100,7 @@ export function Composer({
   draftScope = "",
   onQueued,
   pullRequest,
+  usage,
   active: isActive = true,
 }: {
   /** Current-work summary, kept with the sticky input. */
@@ -144,6 +146,8 @@ export function Composer({
   onQueued?: () => void;
   /** The workspace's pull request, which a preset's `{{pr}}` names. */
   pullRequest?: { number: number; url?: string };
+  /** The conversation's context usage, shown beside the model selector in the composer. */
+  usage?: Usage;
   /** Whether this composer is in the active/focused tile and owns ⌘L and ⌘K presets. */
   active?: boolean;
 }) {
@@ -731,6 +735,7 @@ export function Composer({
                 onSetMode={onSetMode}
                 disabled={disabled}
                 readOnly={started}
+                usage={usage}
                 onNotice={onNotice}
               />
             ) : (

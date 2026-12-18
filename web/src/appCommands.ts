@@ -25,7 +25,6 @@ export type AppCommand =
   | "show-settings"
   | "manage-linear-key"
   | "manage-typesafe-key"
-  | "show-games"
   | "show-releases"
   | "agent-interrupt"
   | "agent-open-paseo"

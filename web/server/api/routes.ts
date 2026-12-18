@@ -37,7 +37,6 @@ import {
   renameFork,
 } from "../forks";
 import type { Fork } from "../../src/forks/types";
-import { finishGame, gamesRecord, nextGame, saveGameState } from "../games";
 import { forwarded, setTailnet, tailnetStatus } from "../tailnet";
 import { importClaudeCodeOnce, recordSkillRun, skillUsage } from "../skillUsage";
 import { draftGet } from "./drafts";
@@ -199,9 +198,6 @@ export async function handleApi(
   if (url.pathname.startsWith("/api/github/")) return githubRoute(req, url, reply);
   // The macOS app's screen captures: this Mac's files (server/captures.ts). Sending one is a POST below.
   if (req.method === "GET" && isCapturesPath(url.pathname)) return capturesGet(url, res, reply);
-  // The mini games' record: this app's own file, never the daemon.
-  if (url.pathname === "/api/games" || url.pathname.startsWith("/api/games/"))
-    return gamesRoute(req, url.pathname, reply);
   // Skill usage: this app's own file (server/skillUsage.ts); your past runs imported once, in the background.
   void importClaudeCodeOnce();
   if (url.pathname === "/api/skill-usage") return skillUsageRoute(req, reply);
@@ -634,26 +630,6 @@ async function skillUsageRoute(req: IncomingMessage, reply: ReturnType<typeof re
         return kind === "skill" || kind === "command" ? kind : undefined;
       }),
     );
-  } catch (error) {
-    reply(400, { error: errorText(error) });
-  }
-}
-
-async function gamesRoute(
-  req: IncomingMessage,
-  path: string,
-  reply: ReturnType<typeof replier>,
-) {
-  try {
-    if (req.method === "GET" && path === "/api/games") return reply(200, gamesRecord());
-    if (req.method !== "POST") return reply(405, { error: "Method not allowed" });
-    if (!req.headers["content-type"]?.startsWith("application/json"))
-      return reply(415, { error: "JSON required" });
-    const body = await bodyOf(req, 256 * 1024);
-    if (path === "/api/games/state") return reply(200, saveGameState(body));
-    if (path === "/api/games/finish") return reply(200, finishGame(body));
-    if (path === "/api/games/next") return reply(200, nextGame());
-    return reply(404, { error: "Unknown endpoint" });
   } catch (error) {
     reply(400, { error: errorText(error) });
   }

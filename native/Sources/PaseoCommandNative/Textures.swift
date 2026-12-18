@@ -18,8 +18,12 @@ enum Textures {
 enum Ink {
     typealias Tone = String
     static let base = "panel"
+    static let barBg = "panel-2"
     static let bar = "fill"
     static let pane = "panel-raised"
+    static let hover = "row-hover"
+    static let hairline = "line-soft"
+    static let border = "line-mid"
     static let divider = "line-strong"
     static let tabFocused = "row-selected"
     static let tabShown = "fill-strong"

@@ -175,6 +175,16 @@
   min-width: 0;
   max-width: 100%;
 }
+.agent-controls .context-meter {
+  flex: none;
+  height: 22px;
+  margin-right: 4px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
 .agent-controls .provider-icon {
   width: 16px;
   height: 16px;

@@ -3245,14 +3245,6 @@ function App() {
       keywords: "music stream audio",
       run: () => setMusicSettings({ enabled: !radio.enabled }),
     },
-    {
-      id: "games",
-      group: "App",
-      page: "App" as const,
-      label: "Open the mini games",
-      keywords: "play game break",
-      run: () => runAppCommand("show-games"),
-    },
     ...(!(unity && floatingVisibility.collapsed)
       ? [
           {
@@ -3329,12 +3321,6 @@ function App() {
     .map((i) => paletteCommands[i])
     .sort((a, b) => tabEntries.indexOf(a.id) - tabEntries.indexOf(b.id))
     .forEach((c, n) => (paletteCommands[tabSlots[n]] = c));
-  const position = {
-    index: agent ? navigationOrder.findIndex((a) => a.id === agent.id) : -1,
-    total: navigationOrder.length,
-    prev: () => step(-1),
-    next: () => step(1),
-  };
 
   // What the panel's detail shows (a conversation, New agent, a workspace or project, Add project), or, on Crew,
   // its conversation side (one copy at a time: the panel's is empty while Crew shows).
@@ -3426,7 +3412,6 @@ function App() {
                         onOpenSubagent={(id) =>
                           choose({ type: "agent", id: agent.id, subagent: id })
                         }
-                        position={hqShown ? undefined : position}
                       />
                     </PeersContext.Provider>
                   ) : workspace ? (
@@ -3579,7 +3564,6 @@ function App() {
                       openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active", workspaceTabIds);
                       choose({ type: "agent", id: tabAgent.id, subagent: subId });
                     }}
-                    position={focused ? position : undefined}
                   />
                 </PeersContext.Provider>
               </AgentTileDecor>

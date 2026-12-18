@@ -264,7 +264,6 @@ export type BarAction =
   | "usage-leave"
   | "usage"
   | "releases"
-  | "games"
   | "shortcuts"
   | "panel-side"
   | "panel-layout"

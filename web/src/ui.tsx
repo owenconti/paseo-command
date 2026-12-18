@@ -1,6 +1,6 @@
 import { copyText } from "./nativePlatform";
 import { useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Bot, Check, Copy } from "lucide-react";
 import { providerLogos } from "./providerLogos";
 import { providerName, tone } from "./types";
 
@@ -20,20 +20,27 @@ export function Badge({ status }: { status: string }) {
     </span>
   );
 }
+const PROVIDER_LOGO_ALIAS: Record<string, string> = {
+  antigravity: "gemini",
+  google: "gemini",
+  "gemini-cli": "gemini",
+  agy: "gemini",
+};
 export function ProviderIcon({ provider }: { provider: string }) {
-  const name = providerName(provider);
-  const logo = Object.hasOwn(providerLogos, name)
-    ? providerLogos[name]
-    : undefined;
+  const name = providerName(provider).toLowerCase();
+  const logoKey = Object.hasOwn(providerLogos, name)
+    ? name
+    : PROVIDER_LOGO_ALIAS[name];
+  const logo = logoKey ? providerLogos[logoKey] : undefined;
   return logo ? (
     <span
-      className={`provider-icon ${name}`}
+      className={`provider-icon ${name}${logoKey && logoKey !== name ? ` ${logoKey}` : ""}`}
       aria-hidden="true"
       dangerouslySetInnerHTML={{ __html: logo }}
     />
   ) : (
     <span className={`provider-icon ${name}`} aria-hidden="true">
-      ◇
+      <Bot size={13} />
     </span>
   );
 }
