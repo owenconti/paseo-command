@@ -239,7 +239,7 @@ body[data-tiling-drag="true"] * {
   gap: 7px;
   min-width: 0;
   height: 100%;
-  padding: 0 9px;
+  padding: 0 4px 0 9px;
   background: transparent;
   border: 0;
   color: inherit;
@@ -247,10 +247,6 @@ body[data-tiling-drag="true"] * {
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   cursor: inherit;
-}
-.wt-tab[data-selected] .wt-tab-btn,
-.wt-tab:hover .wt-tab-btn {
-  padding-right: 4px;
 }
 .wt-tab-btn:last-child {
   padding-right: 9px;
@@ -278,27 +274,25 @@ body[data-tiling-drag="true"] * {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 0;
+  width: 18px;
   height: 18px;
-  margin-right: 0;
+  margin-right: 5px;
   padding: 0;
-  overflow: hidden;
   border: 0;
   border-radius: 5px;
   background: transparent;
   color: var(--text-3);
-  opacity: 0;
+  opacity: 0.55;
   cursor: pointer;
   transition:
     opacity var(--dur-1) var(--ease-out),
-    background-color var(--dur-1) var(--ease-out);
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
 }
 .wt-tab:hover .wt-tab-close,
 .wt-tab[data-selected] .wt-tab-close,
 .wt-tab-close:focus-visible {
-  width: 18px;
-  margin-right: 5px;
-  opacity: 0.8;
+  opacity: 0.85;
 }
 .wt-tab-close:hover {
   opacity: 1;

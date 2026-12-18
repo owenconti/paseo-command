@@ -825,10 +825,16 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
   const side = page.getByRole("navigation", { name: "Crew list" });
   await side.waitFor();
   assert.equal(await page.locator(".crew-board").count(), 0, "only the Crew list mounts beside the conversation");
-  // Every agent is a row; the open one is marked; the conversation stands right of the list.
+  // Every agent is a row; the open one is marked and non-selected rows are subtly dimmed; the conversation stands right of the list.
   assert.equal(await side.locator(".crew-side-card").count(), dungeon.agents.filter((a) => !(a as { child?: unknown }).child).length);
   const open1 = await side.locator('.crew-side-card[aria-current="true"]').getAttribute("data-key");
   assert.ok(open1);
+  const [selectedOpacity, otherOpacity] = await Promise.all([
+    side.locator('.crew-side-card[aria-current="true"]').evaluate((el) => Number(getComputedStyle(el).opacity)),
+    side.locator('.crew-side-card:not([aria-current="true"])').first().evaluate((el) => Number(getComputedStyle(el).opacity)),
+  ]);
+  assert.equal(selectedOpacity, 1, "selected sidebar conversation stays at full opacity");
+  assert.ok(otherOpacity < 0.75 && otherOpacity >= 0.5, `non-selected sidebar conversations are slightly dimmed (${otherOpacity})`);
   const sideBox = (await side.boundingBox())!;
   const drawerBox = (await page.locator(".wt-workspace").boundingBox())!;
   assert.ok(drawerBox.x >= sideBox.x + sideBox.width - 1, `the conversation (${drawerBox.x}) starts right of the list (${sideBox.x + sideBox.width})`);

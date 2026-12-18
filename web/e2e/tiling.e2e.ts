@@ -219,9 +219,10 @@ test("single unified tab bar lists every agent, fork, subagent and tool; drag/dr
   await menu.getByRole("menuitem", { name: "Files" }).click();
   await page.locator('.wt-pane[data-active-tab="tool:files"] .files-view').waitFor();
 
-  // Also verify closing a fork keeps its glyph inline (compact horizontal) inside the + menu.
+  // Also verify closing an unselected fork tab directly (× button is always rendered without hover) keeps its glyph inline inside the + menu.
   const forkTabEl = page.locator('.wt-pane[data-active-tab="tool:files"] .wt-tab[data-kind="fork"]');
-  await forkTabEl.hover();
+  const closeBox = (await forkTabEl.locator(".wt-tab-close").boundingBox())!;
+  assert.ok(closeBox.width >= 16, `unselected tab always renders close button (${closeBox.width}px)`);
   await forkTabEl.locator(".wt-tab-close").click();
   await page.locator('.wt-pane[data-active-tab="tool:files"] .wt-pane-add').click();
   const forkGlyph = (await menu.locator(".wt-glyph-fork").boundingBox())!;
