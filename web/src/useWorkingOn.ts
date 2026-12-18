@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { isBackgroundHelperTitle } from "./model/fleet";
 import { isRunning, isArchived, type Agent } from "./types";
 export type WorkSummary = {
   sentence: string | null;
@@ -22,7 +23,7 @@ export function useWorkingOn(agents: Agent[], waiting: Set<string>) {
       !isArchived(a) &&
       !waiting.has(a.id) &&
       a.workspaceId &&
-      a.name !== "Current work summary",
+      !isBackgroundHelperTitle(a.name),
   );
   const signature = eligible.map(turnKey).sort().join("\n");
   useEffect(() => {

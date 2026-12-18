@@ -26,6 +26,7 @@ import {
 import {
   agentItems,
   archivedAgent,
+  backgroundHelperAgent,
   hostRows,
   serverIdOf,
   unarchivedAgents,
@@ -166,7 +167,9 @@ export class Feed {
   agent(id: string) {
     if (this.excluded(id)) return undefined;
     const agent = this.active.get(id)?.agent ?? this.background.get(id)?.agent;
-    return archivedAgent(agent) ? undefined : agent;
+    return archivedAgent(agent) || backgroundHelperAgent(agent)
+      ? undefined
+      : agent;
   }
   /** Number a read of an agent's record before it is requested. */
   issue() {
@@ -181,6 +184,7 @@ export class Feed {
       !agent?.id ||
       this.excluded(agent.id) ||
       archivedAgent(agent) ||
+      backgroundHelperAgent(agent) ||
       this.active.entries.has(agent.id)
     )
       return false;
@@ -490,7 +494,8 @@ export class Feed {
     const archivedRemovals = (
       Array.isArray(payload?.entries) ? payload.entries : []
     ).flatMap((entry) =>
-      archivedAgent(entry.agent) && typeof entry.syncSeq === "number"
+      (archivedAgent(entry.agent) || backgroundHelperAgent(entry.agent)) &&
+      typeof entry.syncSeq === "number"
         ? [{ id: entry.agent.id, seq: entry.syncSeq }]
         : [],
     );
@@ -523,7 +528,16 @@ export class Feed {
     if (!p) return;
     let outcome;
     if (p.kind === "upsert" && p.agent?.id && this.excluded(p.agent.id)) return;
-    if (p.kind === "upsert" && p.agent?.id && archivedAgent(p.agent)) {
+    if (p.kind === "upsert" && p.agent?.id && backgroundHelperAgent(p.agent)) {
+      const hadBg = Boolean(this.background.get(p.agent.id));
+      outcome = this.active.event(
+        "remove",
+        p.agent.id,
+        undefined,
+        this.versionOf(p),
+      );
+      if (outcome.changed || hadBg) this.afterAgents([p.agent.id]);
+    } else if (p.kind === "upsert" && p.agent?.id && archivedAgent(p.agent)) {
       outcome = this.active.event(
         "remove",
         p.agent.id,

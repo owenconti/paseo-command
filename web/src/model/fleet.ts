@@ -171,3 +171,16 @@ export const ROBOT_OF: Record<string, string> = {
   lime: "green",
   blue: "blue",
 };
+
+/** Exact titles of short-lived background metadata helpers (`runHelper`). */
+export const BACKGROUND_HELPER_TITLES = new Set([
+  "current work summary",
+  "agent task title",
+  "suggested answers",
+  "tidied transcript",
+]);
+
+/** Whether a title/name belongs to a short-lived background metadata helper. */
+export const isBackgroundHelperTitle = (value: unknown): boolean =>
+  typeof value === "string" &&
+  BACKGROUND_HELPER_TITLES.has(value.trim().toLowerCase());

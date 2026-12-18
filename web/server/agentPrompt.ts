@@ -98,6 +98,8 @@ line (src/app.ts:12), which they can click to open there.
 
 export const HQ_LABEL = "paseo-command.hq";
 export const HANDOFF_LABEL = "paseo-command.handoff";
+/** Marks short-lived background metadata helpers (`runHelper` in workingOn.ts). */
+export const SUMMARY_LABEL = "paseo-command-summary";
 
 export function hqPrompt(projectId: string, instructions: string) {
   return `${AGENT_SYSTEM_PROMPT}

@@ -4,9 +4,12 @@ import { timelineWindow, type TimelineItem } from "./daemon";
 import type { DaemonClient } from "./api/hosts";
 import type { AgentRecord } from "./api/agents";
 import { FORK_LABEL } from "../src/forks/types";
+import { SUMMARY_LABEL } from "./agentPrompt";
 import { redactText } from "./redact";
 import { errorText } from "./wire";
 import { allWorkspaces } from "./live/hostRows";
+
+export { SUMMARY_LABEL };
 
 /** Whether the daemon still has the workspace open (closed or archived ones aren't listed). */
 async function workspaceOpen(client: DaemonClient, workspaceId: string) {
@@ -14,7 +17,6 @@ async function workspaceOpen(client: DaemonClient, workspaceId: string) {
   return rows.some((w) => w.id === workspaceId && !w.archivedAt);
 }
 
-export const SUMMARY_LABEL = "paseo-command-summary";
 export type WorkSummary = {
   sentence: string | null;
   pending: boolean;

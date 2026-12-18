@@ -31,6 +31,8 @@ import { FORK_LABEL } from "../src/forks/types";
 import type { AgentRecord } from "./live/client";
 import {
   archivedAgent,
+  backgroundHelperAgent,
+  backgroundHelperSubagent,
   childAgent,
   rootAgent,
   unarchivedAgents,
@@ -208,8 +210,14 @@ export function planArchive(input: {
 }): Plan {
   const byId = new Map<string, AgentEntry>();
   for (const a of input.agents)
-    // A reply fork's helper is the panel's own, closed or reopened there.
-    if (a?.id && !archivedAgent(a) && !a.labels?.[FORK_LABEL])
+    // A reply fork's helper is the panel's own, closed or reopened there;
+    // short-lived background metadata helpers manage their own lifecycle.
+    if (
+      a?.id &&
+      !archivedAgent(a) &&
+      !a.labels?.[FORK_LABEL] &&
+      !backgroundHelperAgent(a)
+    )
       byId.set(a.id, { agent: a });
   // Hidden descendants: every agent whose parents up to `parent` are hidden.
   const depth = new Map<string, number>();
@@ -241,7 +249,9 @@ export function planArchive(input: {
   const provider = new Map(
     owners.map((id) => [
       id,
-      input.provider(id).filter((s) => !input.hidden?.(s)),
+      input
+        .provider(id)
+        .filter((s) => !input.hidden?.(s) && !backgroundHelperSubagent(s)),
     ]),
   );
   // Whether anything under a hidden child (at any depth) is running.

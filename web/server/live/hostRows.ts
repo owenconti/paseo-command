@@ -14,7 +14,13 @@ import type {
   WorkspaceRecord,
 } from "./client";
 import { FORK_LABEL } from "../../src/forks/types";
-import { HANDOFF_LABEL, HQ_LABEL, ORCHESTRATED_LABEL } from "../agentPrompt";
+import { isBackgroundHelperTitle } from "../../src/model/fleet";
+import {
+  HANDOFF_LABEL,
+  HQ_LABEL,
+  ORCHESTRATED_LABEL,
+  SUMMARY_LABEL,
+} from "../agentPrompt";
 
 export { ORCHESTRATED_LABEL };
 import {
@@ -28,7 +34,7 @@ const atOf = (iso: unknown) => {
   const t = Date.parse(typeof iso === "string" ? iso : "");
   return Number.isFinite(t) ? t : 0;
 };
-const label = (agent: AgentRecord | undefined, name: string) => {
+const label = (agent: AgentRecord | null | undefined, name: string) => {
   const v = agent?.labels?.[name];
   return typeof v === "string" ? v.trim() : "";
 };
@@ -105,6 +111,22 @@ export const archivedAgent = (agent: AgentRecord | null | undefined) =>
   Boolean(agent?.archivedAt || agent?.archived) ||
   /archived/i.test(String(agent?.status ?? ""));
 
+/** Short-lived background metadata helpers (work summaries, automatic titles,
+ *  suggested answers, tidied transcripts) and daemon-internal agents are never
+ *  shown anywhere, counted as work, or asked about. */
+export const backgroundHelperAgent = (agent: AgentRecord | null | undefined) =>
+  Boolean(agent?.internal) ||
+  Boolean(label(agent, SUMMARY_LABEL)) ||
+  isBackgroundHelperTitle(agent?.title);
+
+/** Provider subagents matching internal/background metadata helpers are also hidden. */
+export const backgroundHelperSubagent = (
+  s: SubagentRecord | null | undefined,
+) =>
+  Boolean((s as { internal?: unknown } | null | undefined)?.internal) ||
+  isBackgroundHelperTitle(s?.description) ||
+  isBackgroundHelperTitle(s?.title);
+
 /**
  * Every fan-out resource for one host, from its SDK records. Agents are
  * `{ agent, project }` entries; active ones win over background rows for an id.
@@ -129,9 +151,13 @@ export function hostRows(input: {
   for (const e of input.inactive) if (e?.agent?.id) byId.set(e.agent.id, e);
   for (const e of input.active) if (e?.agent?.id) byId.set(e.agent.id, e);
   for (const [id, e] of byId) if (archivedAgent(e.agent)) byId.delete(id);
-  // A reply fork's helper is the panel's own: never on the map, in lists,
-  // counted as work or asking for attention.
-  for (const [id, e] of byId) if (label(e.agent, FORK_LABEL)) byId.delete(id);
+  // A reply fork's helper is the panel's own; background metadata helpers
+  // (current work summaries, automatic titles, suggested answers, tidied
+  // transcripts) and daemon-internal agents are never on the map, in lists,
+  // tabs, subagent trees, counted as work, or asking for attention.
+  for (const [id, e] of byId)
+    if (label(e.agent, FORK_LABEL) || backgroundHelperAgent(e.agent))
+      byId.delete(id);
   const entries = [...byId.values()].filter((e) =>
     rootAgent(e.agent, byId, input.serverId),
   );
@@ -161,7 +187,7 @@ export function hostRows(input: {
   // A hidden daemon subagent's own provider subagents are nested under it.
   const provider = (id: string, nestedUnder?: string) =>
     (input.subagents?.(id) ?? [])
-      .filter((s) => !input.hidden?.(s))
+      .filter((s) => !input.hidden?.(s) && !backgroundHelperSubagent(s))
       .map(subagentRow)
       .map((row) =>
         nestedUnder
@@ -287,7 +313,12 @@ export function hostRows(input: {
 /** Unarchived directory entries, as a feed holds them. */
 export const agentItems = (entries: AgentEntry[] | undefined) =>
   (Array.isArray(entries) ? entries : [])
-    .filter((e) => e?.agent?.id && !archivedAgent(e.agent))
+    .filter(
+      (e) =>
+        e?.agent?.id &&
+        !archivedAgent(e.agent) &&
+        !backgroundHelperAgent(e.agent),
+    )
     .map((e) => ({
       id: e.agent.id,
       value: { agent: e.agent, project: e.project ?? null },
@@ -308,7 +339,9 @@ export async function unarchivedAgents(
     });
     out.push(
       ...(Array.isArray(r?.entries)
-        ? r.entries.filter((e) => !archivedAgent(e.agent))
+        ? r.entries.filter(
+            (e) => !archivedAgent(e.agent) && !backgroundHelperAgent(e.agent),
+          )
         : []),
     );
     cursor = r?.pageInfo?.nextCursor ?? undefined;

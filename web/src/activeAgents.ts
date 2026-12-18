@@ -1,4 +1,5 @@
 import { agentIdParts } from "./agentIdentity";
+import { isBackgroundHelperTitle } from "./model/fleet";
 import { isArchived, type Agent } from "./types";
 
 /** Tombstones fence late daemon events after a confirmed archive. Host is part
@@ -19,9 +20,15 @@ try {
   /* Storage may be unavailable. */
 }
 export function agentExcluded(
-  agent: Pick<Agent, "id" | "host" | "status" | "archived">,
+  agent: Pick<Agent, "id" | "host" | "status" | "archived"> & {
+    name?: string;
+  },
 ) {
-  return isArchived(agent) || archived.has(agentIdentity(agent.id, agent.host));
+  return (
+    isArchived(agent) ||
+    isBackgroundHelperTitle(agent.name) ||
+    archived.has(agentIdentity(agent.id, agent.host))
+  );
 }
 export function archiveAgent(id: string, host?: string) {
   const key = agentIdentity(id, host);
@@ -39,7 +46,22 @@ export function archiveAgent(id: string, host?: string) {
 }
 export function activeAgents<T extends Agent>(rows: T[]): T[] {
   for (const row of rows) if (isArchived(row)) archiveAgent(row.id, row.host);
-  return rows.filter((row) => !agentExcluded(row));
+  const out: T[] = [];
+  for (const row of rows) {
+    if (agentExcluded(row)) continue;
+    if (row.subagents?.some((s) => isBackgroundHelperTitle(s.name))) {
+      const subagents = row.subagents.filter(
+        (s) => !isBackgroundHelperTitle(s.name),
+      );
+      const next = { ...row };
+      if (subagents.length) next.subagents = subagents;
+      else delete next.subagents;
+      out.push(next);
+    } else {
+      out.push(row);
+    }
+  }
+  return out;
 }
 export function onAgentArchived(listener: (id: string, host?: string) => void) {
   listeners.add(listener);

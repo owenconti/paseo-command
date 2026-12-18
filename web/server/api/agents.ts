@@ -10,6 +10,7 @@ import { forget, remember, rememberPage, scopeOf } from "../fleet";
 import {
   MISSING_CWD,
   archivedAgent,
+  backgroundHelperAgent,
   feedOf,
   missingCwd,
   watchOf,
@@ -75,6 +76,11 @@ export function agentSnapshot(
         throw Object.assign(new Error("Archived agents are excluded."), {
           refused: true,
         });
+      if (backgroundHelperAgent(r.agent))
+        throw Object.assign(
+          new Error("Background helper agents are excluded."),
+          { refused: true },
+        );
       return r.agent;
     }),
   );

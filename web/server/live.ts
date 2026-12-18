@@ -43,6 +43,8 @@ export {
 export {
   allWorkspaces,
   archivedAgent,
+  backgroundHelperAgent,
+  backgroundHelperSubagent,
   childAgent,
   hostRows,
   rootAgent,
