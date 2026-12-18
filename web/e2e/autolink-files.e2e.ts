@@ -177,7 +177,7 @@ test("file paths in the conversation link, and open in the Files tab at their li
     // A click: the Files tab shows beside the conversation with the file, at its line.
     await reply.getByRole("link", { name: "/work/atlas/a/src/long.ts:2700" }).click();
     await page.locator(".files-view").waitFor();
-    assert.equal(await page.locator(".crew-tool-tabs [role=tab][aria-selected=true]").textContent(), "Files");
+    assert.equal(await page.locator('.wt-pane[data-active-tab="tool:files"] [role=tab][aria-selected=true]').textContent(), "Files");
     await page.locator(".files-bar .files-name").getByText("long.ts", { exact: true }).waitFor();
     await page.locator(".files-editor .cm-line").getByText("const needle = true;").waitFor();
     assert.equal(new URL(page.url()).hash, "", "the page stays where it is");

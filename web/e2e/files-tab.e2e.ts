@@ -162,7 +162,7 @@ async function openFilesTab(page: Page) {
   await asMacAppWithLsp(page);
   const state = await setUp(page);
   await page.goto(`${app.url}?agent=a-idle`);
-  await page.locator(".crew-drawer .crew-detail").waitFor();
+  await page.locator(".wt-workspace .crew-detail").waitFor();
   await appEvent(page, "paseo:command", "tools-files");
   await page.locator(".files-view").waitFor();
   return state;
@@ -178,9 +178,10 @@ test("the Files tab: first of the three tools, the branch's changes with a file'
   await page.setViewportSize({ width: 1600, height: 950 });
   try {
     await openFilesTab(page);
-    const tabs = page.locator(".crew-tool-tabs [role=tab]");
-    assert.deepEqual(await tabs.allInnerTexts(), ["Files", "Terminal", "Browser"]);
-    assert.equal(await tabs.first().getAttribute("aria-selected"), "true");
+    const toolChips = page.locator(".wt-bar-tools .wt-chip");
+    assert.deepEqual(await toolChips.allInnerTexts(), ["Files", "Terminal", "Browser"]);
+    assert.equal(await toolChips.first().getAttribute("data-open"), "true");
+    assert.equal(await page.locator('.wt-pane[data-active-tab="tool:files"] [role=tab][aria-selected=true]').textContent(), "Files");
     // Branch (the default): the changed file, its counts and the base.
     await page.getByText("1 file · +1 −1 · against main").waitFor();
     await page.locator(".files-row[data-kind=M]").click();
@@ -379,15 +380,15 @@ test("a Files tab whose module is gone (the app rebuilt under the page) says so 
     await asMacAppWithLsp(page);
     await setUp(page);
     await page.goto(`${app.url}?agent=a-idle`);
-    await page.locator(".crew-drawer .crew-detail").waitFor();
+    await page.locator(".wt-workspace .crew-detail").waitFor();
     await appEvent(page, "paseo:command", "tools-files");
     const crash = page.locator(".crash-boundary");
     await crash.waitFor();
     assert.match(await crash.innerText(), /Couldn’t load the Files tab\.[\s\S]*updated since this page loaded/);
     assert.equal(await crash.getByRole("button", { name: "Reload" }).count(), 1);
-    // The rest of the page stands: the conversation and its tool tabs.
+    // The rest of the page stands: the conversation and the workspace bar's tool tabs.
     assert.equal(await page.locator(".crew-detail .session").count(), 1);
-    assert.equal(await page.locator(".crew-tool-tabs").count(), 1);
+    assert.equal(await page.locator(".wt-bar-tools").count(), 1);
     // The crash went to the app's log.
     const logged = await waitFor(
       () => page.evaluate(() => (window as unknown as { sentToApp: { type: string; text?: string }[] }).sentToApp.filter((m) => m.type === "log")),
@@ -422,8 +423,8 @@ test("⇧⌘G shows the branch's changes in the Files tab, and F shows or hides 
     await appEvent(page, "paseo:command", "branch-changes");
     await page.locator(".files-view").waitFor();
     assert.equal(await page.getByRole("radio", { name: "Branch" }).getAttribute("aria-checked"), "true");
-    // F (outside a field and the tab) hides it, and again shows it; the tools have no Editor tab.
-    assert.deepEqual((await page.locator(".crew-tool-tabs [role=tab]").allInnerTexts()).map((t) => t.replace(/ · \d+$/, "")), ["Files", "Terminal", "Browser"]);
+    // F (outside a field and the tab) hides it, and again shows it; the workspace tools have no Editor tab.
+    assert.deepEqual((await page.locator(".wt-bar-tools .wt-chip").allInnerTexts()).map((t) => t.replace(/\s*\d+$/, "")), ["Files", "Terminal", "Browser"]);
     await page.locator(".crew-detail .session").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("f");
     await page.locator(".files-view").waitFor({ state: "detached" });
@@ -454,7 +455,7 @@ test("an agent's show_in_files opens the Files tab at its place as it arrives, i
     await asMacAppWithLsp(page);
     await setUp(page, () => ({ items }));
     await page.goto(`${app.url}?agent=a-running`);
-    await page.locator(".crew-drawer .crew-detail").waitFor();
+    await page.locator(".wt-workspace .crew-detail").waitFor();
     const chips = page.locator(".msg.files-shown a");
     await chips.first().waitFor();
     assert.equal(await chips.first().innerText(), "src/util.ts:2");

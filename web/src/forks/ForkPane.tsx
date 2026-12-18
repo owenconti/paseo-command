@@ -6,20 +6,22 @@
  * chat input, with a way back, Send back and Close in its header. Moving
  * between forks is the markers' under the replies, and the crew list's tree.
  */
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeft, Check, CornerUpLeft, LoaderCircle, Maximize2, PanelRight, TextQuote, X } from "lucide-react";
-import { readStore, writeStore } from "../api";
+import { errorMessage, readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
 import { setForkLayout, useForkLayout } from "./layoutSetting";
-import { agentClientId } from "../agentIdentity";
+import { agentClientId, daemonAgentId } from "../agentIdentity";
 import { Composer, type Outgoing } from "../Composer";
 import { PermissionCard } from "../PermissionCard";
 import { Timeline } from "../Session";
 import { useAgentSession } from "../useAgentSession";
+import { enqueue } from "../queue";
+import { soundEvent } from "../soundCues";
 import type { Agent } from "../types";
-import type { ForkRow } from "./api";
-import { forkState } from "./store";
-import { FIRST_PROMPT_LEAD, forkName, type Quote } from "./types";
+import { closeFork, concludeFork, createFork, listForks, markSent, renameFork, type ForkRow } from "./api";
+import { clearForkDraft, forkState, patchFork, removeForkDraftQuote, setAgentForks, useForkDraft, useForksForAgent } from "./store";
+import { FIRST_PROMPT_LEAD, forkName, nextColour, type Quote } from "./types";
 import { InlineName } from "../InlineName";
 
 /** Beside the conversation: its width, dragged on its left edge; null is the default (`--fork-pane-w` in forks.css). */
@@ -80,11 +82,12 @@ export function ForkPieces({
 }
 
 /** The chat input's settings for a fork: no archive or fresh draft. */
-const forkComposer = (onNotice: (m: string) => void) => ({
+const forkComposer = (onNotice: (m: string) => void, inputId = "fork-composer", active = true) => ({
   dropFiles: null,
   onArchive: () => onNotice("Close the fork instead."),
   onFreshDraft: () => onNotice("Close the fork instead."),
-  inputId: "fork-composer",
+  inputId,
+  active,
 });
 
 /** The question about the collected pieces: its first message starts it. */
@@ -94,12 +97,16 @@ function Question({
   onRemove,
   onAsk,
   onNotice,
+  inputId,
+  active,
 }: {
   agentId: string;
   collected: Quote[];
   onRemove: (i: number) => void;
   onAsk: (question: string) => Promise<boolean>;
   onNotice: (message: string) => void;
+  inputId?: string;
+  active?: boolean;
 }) {
   const send = async (message: Outgoing) => {
     if (message.images.length || message.attachments.length) {
@@ -119,7 +126,7 @@ function Question({
       </div>
       <footer className="fork-footer">
         <Composer
-          {...forkComposer(onNotice)}
+          {...forkComposer(onNotice, inputId, active)}
           activity={
             collected.length ? (
               <ForkPieces
@@ -154,10 +161,14 @@ function Conversation({
   fork,
   host,
   onNotice,
+  inputId,
+  active,
 }: {
   fork: ForkRow;
   host?: string;
   onNotice: (message: string) => void;
+  inputId?: string;
+  active?: boolean;
 }) {
   const id = agentClientId(fork.helperId, host);
   const s = useAgentSession({ id, host }, { onNotice });
@@ -210,7 +221,7 @@ function Conversation({
           />
         ))}
         <Composer
-          {...forkComposer(onNotice)}
+          {...forkComposer(onNotice, inputId, active)}
           agent={helper}
           label="Reply in fork"
           placeholder="Reply in fork…"
@@ -242,6 +253,7 @@ export function ForkPane({
   collected,
   draftColour,
   busy,
+  active = true,
   onBack,
   onAsk,
   onRemove,
@@ -250,8 +262,8 @@ export function ForkPane({
   onSendBack,
   onNotice,
 }: {
-  /** In the conversation's place ("over"), or beside it ("side": the setting, where the conversation is wide enough). */
-  layout: "side" | "over";
+  /** In the conversation's place ("over"), beside it ("side"), or as a standalone workspace tile ("tile"). */
+  layout: "side" | "over" | "tile";
   /** The main agent's id. */
   agentId: string;
   host?: string;
@@ -260,6 +272,7 @@ export function ForkPane({
   collected: Quote[];
   draftColour: number;
   busy: string | null;
+  active?: boolean;
   onBack: () => void;
   onAsk: (question: string) => Promise<boolean>;
   onRemove: (i: number) => void;
@@ -306,11 +319,13 @@ export function ForkPane({
   const layoutTip = beside
     ? "Open forks in the conversation's place"
     : `Open forks beside the conversation${layout === "over" ? " (where it's wide enough)" : ""}`;
+  const tiled = layout === "tile";
+  const inputId = active ? "fork-composer" : `fork-composer-${shown}`;
   return (
     <section
       ref={pane}
-      id="fork-pane"
-      className="fork-pane"
+      id={tiled ? undefined : "fork-pane"}
+      className={`fork-pane${tiled ? " session" : ""}`}
       role="region"
       aria-label="Fork"
       data-layout={layout}
@@ -330,13 +345,17 @@ export function ForkPane({
       )}
       {/* A breadcrumb back to the main conversation: other forks are its markers', and the crew list's. */}
       <header className="fork-head">
-        <button type="button" className="ghost-btn fork-back" onClick={onBack}>
-          <ArrowLeft size={14} aria-hidden="true" />
-          Main conversation
-        </button>
-        <span className="fork-crumb-sep" aria-hidden="true">
-          /
-        </span>
+        {!tiled && (
+          <>
+            <button type="button" className="ghost-btn fork-back" onClick={onBack}>
+              <ArrowLeft size={14} aria-hidden="true" />
+              Main conversation
+            </button>
+            <span className="fork-crumb-sep" aria-hidden="true">
+              /
+            </span>
+          </>
+        )}
         <span className="fork-crumb">
           <i className="fork-dot" aria-hidden="true" />
           {fork || shown !== "draft" ? "Fork" : "New question"}
@@ -350,16 +369,17 @@ export function ForkPane({
           )}
         </span>
         <span className="fork-tools">
-          {/* Where forks open: in the conversation's place, or beside it (kept for every fork). */}
-          <button
-            type="button"
-            className="icon-btn fork-layout"
-            aria-label={layoutTip}
-            data-tip={layoutTip}
-            onClick={() => setForkLayout(beside ? "replace" : "beside")}
-          >
-            {beside ? <Maximize2 size={14} /> : <PanelRight size={15} />}
-          </button>
+          {!tiled && (
+            <button
+              type="button"
+              className="icon-btn fork-layout"
+              aria-label={layoutTip}
+              data-tip={layoutTip}
+              onClick={() => setForkLayout(beside ? "replace" : "beside")}
+            >
+              {beside ? <Maximize2 size={14} /> : <PanelRight size={15} />}
+            </button>
+          )}
         {fork && (
           <>
             <button
@@ -404,7 +424,7 @@ export function ForkPane({
             {fork.title && <p className="fork-asked">{fork.question}</p>}
             <ForkPieces quotes={fork.quotes} label="Asked about" colour={fork.colour} />
           </div>
-          <Conversation key={fork.id} fork={fork} host={host} onNotice={onNotice} />
+          <Conversation key={fork.id} fork={fork} host={host} onNotice={onNotice} inputId={inputId} active={active} />
         </>
       ) : shown !== "draft" ? (
         // Asked for before this conversation's own list of forks has come in (the crew list's tree).
@@ -416,8 +436,130 @@ export function ForkPane({
           onRemove={onRemove}
           onAsk={onAsk}
           onNotice={onNotice}
+          inputId={inputId}
+          active={active}
         />
       )}
     </section>
+  );
+}
+
+/**
+ * A fork rendered directly inside a workspace tile, independent of whether its
+ * parent agent's Session is currently mounted in another pane.
+ */
+export function TiledForkPane({
+  agent,
+  forkId,
+  active,
+  onCreated,
+  onClosed,
+  onNotice,
+}: {
+  agent: Agent;
+  forkId: string;
+  active: boolean;
+  onCreated: (fork: ForkRow) => void;
+  onClosed: (forkId: string) => void;
+  onNotice: (message: string) => void;
+}) {
+  const daemonId = daemonAgentId(agent);
+  const forks = useForksForAgent(agent.host, daemonId);
+  const draft = useForkDraft(agent.id);
+  const [busy, setBusy] = useState<string | null>(null);
+  const draftColour = nextColour(forks.filter((f) => !f.closedAt).map((f) => f.colour));
+
+  // Ensure the parent agent's fork list is loaded even if its Session isn't mounted.
+  useEffect(() => {
+    if (forkId === "draft" || forks.some((f) => f.id === forkId)) return;
+    let stop = false;
+    void listForks(agent.id, agent.host)
+      .then((r) => {
+        if (!stop && Array.isArray(r?.forks)) setAgentForks(agent.host, daemonId, r.forks);
+      })
+      .catch(() => {});
+    return () => {
+      stop = true;
+    };
+  }, [agent.id, agent.host, daemonId, forkId, forks]);
+
+  const ask = async (question: string) => {
+    if (!draft.boundary) {
+      onNotice("This reply can't be forked.");
+      return false;
+    }
+    setBusy("ask");
+    try {
+      const created = await createFork(agent.id, agent.host, {
+        question,
+        quotes: draft.quotes,
+        boundary: draft.boundary,
+      });
+      patchFork(created);
+      clearForkDraft(agent.id);
+      onCreated(created);
+      return true;
+    } catch (e) {
+      soundEvent("actionFailed");
+      onNotice(errorMessage(e));
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const close = async (id: string) => {
+    try {
+      patchFork(await closeFork(id));
+      onClosed(id);
+    } catch (e) {
+      onNotice(errorMessage(e));
+    }
+  };
+
+  const rename = async (id: string, title: string) => {
+    try {
+      patchFork(await renameFork(id, title));
+    } catch (e) {
+      soundEvent("actionFailed");
+      onNotice(errorMessage(e));
+    }
+  };
+
+  const sendBack = async (id: string) => {
+    setBusy(`send:${id}`);
+    try {
+      const { text } = await concludeFork(id);
+      await enqueue(agent.id, text, []);
+      const running = agent.status === "running" || agent.status === "starting";
+      onNotice(running ? "Queued for the main agent" : "Sent back to the main agent");
+      patchFork(await markSent(id));
+    } catch (e) {
+      soundEvent("actionFailed");
+      onNotice(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <ForkPane
+      layout="tile"
+      agentId={agent.id}
+      host={agent.host}
+      forks={forks}
+      shown={forkId}
+      collected={draft.quotes}
+      draftColour={draftColour}
+      busy={busy}
+      active={active}
+      onBack={() => onClosed(forkId)}
+      onAsk={ask}
+      onRemove={(i) => removeForkDraftQuote(agent.id, i)}
+      onClose={(id) => void close(id)}
+      onRename={(id, title) => void rename(id, title)}
+      onSendBack={(id) => void sendBack(id)}
+      onNotice={onNotice}
+    />
   );
 }

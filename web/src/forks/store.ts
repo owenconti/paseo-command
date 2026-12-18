@@ -5,6 +5,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { listAllForks, type ForkRow } from "./api";
+import type { Boundary, Quote } from "./types";
 
 /** The pane: a fork's id, or the question being written about collected pieces. */
 export type Shown = string | "draft" | null;
@@ -88,6 +89,95 @@ export function patchFork(fork: ForkRow) {
   const row = { ...list[at], ...fork } as ForkRow;
   if (fork.closedAt === undefined) delete row.closedAt;
   byAgent = new Map(byAgent).set(key, at < 0 ? [row, ...list] : list.map((f, i) => (i === at ? row : f)));
+  notify();
+}
+
+/** Feeds an agent's per-session fork list into the shared store (so tiled fork tabs & workspace bar see them at once). */
+export function setAgentForks(host: string | null | undefined, agentId: string, rows: ForkRow[]) {
+  const key = forkAgentKey(host, agentId);
+  const sorted = [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const prev = byAgent.get(key);
+  if (
+    prev &&
+    prev.length === sorted.length &&
+    prev.every(
+      (p, i) =>
+        p.id === sorted[i].id &&
+        p.title === sorted[i].title &&
+        p.question === sorted[i].question &&
+        p.closedAt === sorted[i].closedAt &&
+        p.sentBackAt === sorted[i].sentBackAt &&
+        p.waiting === sorted[i].waiting &&
+        p.running === sorted[i].running,
+    )
+  ) {
+    return;
+  }
+  byAgent = new Map(byAgent).set(key, sorted);
+  notify();
+}
+
+const EMPTY_FORKS: ForkRow[] = [];
+/** Live forks for one agent from the shared store (kept in sync with both polling and tiled ForkPane actions). */
+export function useForksForAgent(host: string | null | undefined, agentId: string): ForkRow[] {
+  const key = forkAgentKey(host, agentId);
+  return useSyncExternalStore(subscribe, () => byAgent.get(key) ?? EMPTY_FORKS);
+}
+
+// ── Per-agent pending fork drafts (shared between Session and tiled ForkPane) ──
+export type ForkDraft = {
+  quotes: Quote[];
+  /** Boundary captured when each quote was picked (keyed by quote replyKey), so submission works even if the parent pane isn't mounted. */
+  boundaries: Record<string, Boundary>;
+  /** Newest boundary captured for this draft. */
+  boundary: Boundary | null;
+};
+
+const EMPTY_DRAFT: ForkDraft = { quotes: [], boundaries: {}, boundary: null };
+let drafts = new Map<string, ForkDraft>();
+
+export function getForkDraft(agentId: string): ForkDraft {
+  return drafts.get(agentId) ?? EMPTY_DRAFT;
+}
+
+export function useForkDraft(agentId: string): ForkDraft {
+  return useSyncExternalStore(subscribe, () => drafts.get(agentId) ?? EMPTY_DRAFT);
+}
+
+export function addForkDraftQuote(agentId: string, quote: Quote, boundary: Boundary | null) {
+  const prev = drafts.get(agentId) ?? EMPTY_DRAFT;
+  const dup = prev.quotes.some(
+    (x) => x.replyKey === quote.replyKey && x.start === quote.start && x.end === quote.end,
+  );
+  const quotes = dup ? prev.quotes : [...prev.quotes, quote];
+  const boundaries = boundary ? { ...prev.boundaries, [quote.replyKey]: boundary } : prev.boundaries;
+  const nextBoundary = boundary ?? prev.boundary;
+  drafts = new Map(drafts).set(agentId, { quotes, boundaries, boundary: nextBoundary });
+  notify();
+}
+
+export function removeForkDraftQuote(agentId: string, index: number) {
+  const prev = drafts.get(agentId);
+  if (!prev) return;
+  const quotes = prev.quotes.filter((_, i) => i !== index);
+  if (!quotes.length) {
+    drafts = new Map(drafts);
+    drafts.delete(agentId);
+  } else {
+    const last = quotes[quotes.length - 1];
+    drafts = new Map(drafts).set(agentId, {
+      quotes,
+      boundaries: prev.boundaries,
+      boundary: prev.boundaries[last.replyKey] ?? prev.boundary,
+    });
+  }
+  notify();
+}
+
+export function clearForkDraft(agentId: string) {
+  if (!drafts.has(agentId)) return;
+  drafts = new Map(drafts);
+  drafts.delete(agentId);
   notify();
 }
 

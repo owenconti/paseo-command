@@ -227,19 +227,19 @@ test("in a browser, picking a robot opens it in focus (the map steps aside, ← 
   const name = (await node.locator(".crew-node-name").textContent())!;
   const key = (await node.getAttribute("data-key"))!;
   await node.click();
-  await page.locator(".crew-drawer .crew-detail .session").waitFor();
+  await page.locator(".wt-workspace .crew-detail .session").waitFor();
   assert.equal(await page.locator(".session").count(), 1, "one copy of the conversation");
   assert.equal(await page.locator(".crew-board").count(), 0, "the map is unmounted in focus");
-  // Focus (in a browser): the map steps aside, the conversation takes the window under a strip back to the crew.
+  // Focus (in a browser): the map steps aside, the tiled workspace takes the window under a strip back to the crew.
   const focusStrip = page.getByRole("navigation", { name: "The crew" });
   await focusStrip.waitFor();
-  const [stripBox, drawer] = await Promise.all([focusStrip, page.locator(".crew-drawer")].map((l) => l.evaluate((el) => el.getBoundingClientRect().toJSON())));
+  const [stripBox, drawer] = await Promise.all([focusStrip, page.locator(".wt-workspace")].map((l) => l.evaluate((el) => el.getBoundingClientRect().toJSON())));
   assert.ok(drawer.top >= stripBox.bottom - 1 && drawer.left <= 1 && drawer.width >= stripBox.width - 2, `the conversation under the strip, the window wide: ${JSON.stringify({ stripBox, drawer })}`);
   // The strip is only ← Crew now (no tabs for the other robots: the user's call); the conversation's own "← Fleet"
   // gives way to it.
   assert.equal(await focusStrip.locator(".crew-focus-agent").count(), 0);
   await focusStrip.getByRole("button", { name: "Crew" }).waitFor();
-  assert.equal(await page.locator(".crew-drawer .session-back").isVisible(), false);
+  assert.equal(await page.locator(".wt-workspace .session-back").isVisible(), false);
   // The robot, its state and progress sit at the foot, above the message box.
   const stage = page.locator(".crew-detail .session-footer .crew-stage");
   assert.equal(await stage.getAttribute("data-state"), "idle");
@@ -253,9 +253,9 @@ test("in a browser, picking a robot opens it in focus (the map steps aside, ← 
   await box.focus();
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.activeElement?.matches("textarea"));
-  assert.equal(await page.locator(".crew-drawer").count(), 1, "still open after leaving the message box");
+  assert.equal(await page.locator(".wt-workspace").count(), 1, "still open after leaving the message box");
   await page.keyboard.press("Escape");
-  await page.locator(".crew-drawer").waitFor({ state: "detached" });
+  await page.locator(".wt-workspace").waitFor({ state: "detached" });
   await page.waitForFunction((k) => document.activeElement?.getAttribute("data-key") === k, key);
   // The arrow keys move through the map.
   await page.keyboard.press("ArrowRight");
@@ -278,13 +278,13 @@ test("a started conversation's permission mode still changes, from its message b
     accept: (path, body) => (posts.push({ path, body }), true),
   });
   await page.locator('.crew-node[data-state="idle"]').first().click();
-  await page.locator(".crew-drawer .session .msg.user").first().waitFor();
+  await page.locator(".wt-workspace .session .msg.user").first().waitFor();
   // Started: the mode is a picker in the settings line, set to the conversation's mode.
-  const picker = page.locator(".crew-drawer .session-footer").getByLabel("Permission mode");
+  const picker = page.locator(".wt-workspace .session-footer").getByLabel("Permission mode");
   await picker.waitFor({ state: "attached" });
   assert.equal(await picker.inputValue(), "default");
   assert.equal(await picker.isDisabled(), false);
-  assert.equal((await page.locator(".crew-drawer .session-footer .agent-controls .control > span").allInnerTexts()).join(" "), "Always Ask");
+  assert.equal((await page.locator(".wt-workspace .session-footer .agent-controls .control > span").allInnerTexts()).join(" "), "Always Ask");
   await picker.selectOption("plan");
   await waitFor(() => posts.find((p) => p.path.endsWith("/mode")), Boolean, "the mode to be set");
   assert.equal(posts.find((p) => p.path.endsWith("/mode"))!.body.mode, "plan");
@@ -674,28 +674,32 @@ test("in the macOS app: the open agent's browser stands beside its conversation 
   await page.locator(".crew-detail .session").waitFor();
   // The card above the message box has no buttons now (the user's call): no workspace chip, Browser or Editor.
   assert.equal(await page.locator(".crew-stage button").count(), 0);
-  assert.equal(await page.locator(".crew-tool-tabs").count(), 0, "no tools shown yet");
+  assert.equal(await page.locator(".wt-pane").count(), 1, "starts as a single pane");
   const showBrowser = () => appEvent(page, "paseo:command", "tools-browser");
   await showBrowser();
   await page.locator(".board-browser.crew").waitFor();
-  assert.equal(await page.locator(".crew-map[data-browser]").count(), 1);
-  // Focus: right of the conversation, under the tools' tabs (Files · Browser), not over it.
-  const [chat, browser, tabs] = await Promise.all([".crew-drawer", ".board-browser.crew", ".crew-tool-tabs"].map((sel) => page.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON())));
-  assert.ok(browser.left >= chat.right - 2 && browser.right >= tabs.right - 2, `conversation to ${chat.right}, browser from ${browser.left}`);
-  assert.ok(browser.top >= tabs.bottom - 1, "under its tabs");
-  assert.equal(await page.locator(".crew-tool-tabs").getByRole("tab", { name: /Browser/ }).getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator('.wt-pane[data-active-tab="tool:browser"]').count(), 1);
+  // Tiled beside the conversation: agent tile on the left, browser tile on the right under its tile header.
+  const [chat, browser, tileHead] = await Promise.all([
+    '.wt-pane[data-active-tab^="agent:"]',
+    ".board-browser.crew",
+    '.wt-pane[data-active-tab="tool:browser"] .wt-pane-head',
+  ].map((sel) => page.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON())));
+  assert.ok(browser.left >= chat.right - 2 && browser.right >= tileHead.right - 2, `conversation to ${chat.right}, browser from ${browser.left}`);
+  assert.ok(browser.top >= tileHead.bottom - 1, "under its tile header");
+  assert.equal(await page.locator('.wt-pane[data-active-tab="tool:browser"] [role=tab][aria-selected="true"]').textContent(), "Browser");
   const placed = await waitFor(() => sent(page, "browser"), (m) => (m.at(-1)?.width ?? 0) > 0, "the web page's box told");
   assert.ok(placed.at(-1).x >= chat.right - 2);
-  // It follows the conversation's edge as that is resized (from its right, in focus).
-  await page.getByRole("separator", { name: "Resize the conversation beside its tools" }).focus();
-  for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
-  const [chat2, browser2] = await Promise.all([".crew-drawer", ".board-browser.crew"].map((sel) => page.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON())));
+  // It follows the split divider as that is resized.
+  await page.getByRole("separator", { name: "Resize split columns" }).focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowRight");
+  const [chat2, browser2] = await Promise.all(['.wt-pane[data-active-tab^="agent:"]', ".board-browser.crew"].map((sel) => page.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON())));
   assert.ok(chat2.right > chat.right + 100, "wider");
-  assert.ok(Math.abs(browser2.left - chat2.right) <= 2, `conversation to ${chat2.right}, browser from ${browser2.left}`);
-  // The tools: Files, Terminal, Browser (the Editor tab was removed at the user's request).
-  assert.deepEqual((await page.locator(".crew-tool-tabs [role=tab]").allInnerTexts()).map((t) => t.replace(/ · \d+$/, "")), ["Files", "Terminal", "Browser"]);
-  // The Terminal tab: a shell in the workspace, in the same place; × hides the tools, the conversation taking the width.
-  await page.locator(".crew-tool-tabs").getByRole("tab", { name: "Terminal" }).click();
+  assert.ok(Math.abs(browser2.left - chat2.right) <= 4, `conversation to ${chat2.right}, browser from ${browser2.left}`);
+  // The tools in the top workspace bar: Files, Terminal, Browser.
+  assert.deepEqual((await page.locator(".wt-bar-tools .wt-chip").allInnerTexts()).map((t) => t.replace(/\s*\d+$/, "")), ["Files", "Terminal", "Browser"]);
+  // The Terminal tab: a shell in the workspace, stacking into the tool pane; ⌥⌘B hides the tools, conversation taking full width.
+  await page.locator(".wt-bar-tools").getByRole("button", { name: "Terminal" }).click();
   await page.locator('.crew-editor[data-tool="terminal"]').waitFor();
   assert.equal(await page.locator(".board-browser").count(), 0);
   // ⇧⌘B, ⇧⌘T (the app's View menu asks the page): each tool in turn; ⇧⌘D the message box.
@@ -708,9 +712,9 @@ test("in the macOS app: the open agent's browser stands beside its conversation 
   await page.waitForFunction(() => document.activeElement?.matches(".crew-detail textarea"));
   // No strip of the other robots in the app: its Crew tab is the way back.
   assert.equal(await page.locator(".crew-focus-strip").count(), 0);
-  await page.locator(".crew-tool-tabs").getByRole("button", { name: "Hide the tools" }).click();
+  await appEvent(page, "paseo:command", "tools-toggle");
   await page.locator(".crew-files").waitFor({ state: "detached" });
-  assert.equal(await page.locator(".crew-tool-tabs").count(), 0);
+  assert.equal(await page.locator(".wt-pane").count(), 1);
   // Esc on the Command tab stays there (the user's call): the conversation stays open.
   await page.locator(".crew-detail textarea").first().evaluate((el) => (el as HTMLElement).blur());
   const asked = (await sent(page, "menu")).filter((m) => (m as { action?: string }).action === "crew").length;
@@ -722,7 +726,7 @@ test("in the macOS app: the open agent's browser stands beside its conversation 
   // The Crew tab (its tab, ⌘1): the map, the open agent's conversation kept for the Command tab.
   await appEvent(page, "paseo:mode", { mode: "crew" });
   await waitFor(() => page.locator(".crew-map").getAttribute("data-place"), (p) => p === "map", "on the Crew tab");
-  assert.equal(await page.locator(".crew-drawer").count(), 0, "the conversation waits for the Command tab");
+  assert.equal(await page.locator(".crew-drawer, .wt-workspace").count(), 0, "the conversation waits for the Command tab");
   assert.equal(await page.locator(".crew-node[aria-current], .crew-head[aria-current]").count(), 0, "no card stays marked on the Crew tab");
   assert.equal(await page.locator(".crew-board").evaluate((el) => getComputedStyle(el).visibility), "visible");
   // The same agent clicked again opens it on the Command tab again (nothing about what's open changes).
@@ -743,7 +747,7 @@ test("in the macOS app: the open agent's browser stands beside its conversation 
   await waitFor(() => page.locator(".crew-map").getAttribute("data-place"), (p) => p === "conversation", "the workspace on the Command tab");
   await appEvent(page, "paseo:mode", { mode: "crew" });
   await waitFor(() => page.locator(".crew-map").getAttribute("data-place"), (p) => p === "map", "back on the Crew tab");
-  assert.equal(await page.locator(".crew-drawer").count(), 0, "nothing beside the map");
+  assert.equal(await page.locator(".crew-drawer, .wt-workspace").count(), 0, "nothing beside the map");
   await page.locator('.crew-node[data-state="running"]').first().click();
   await waitFor(() => page.locator(".crew-map").getAttribute("data-place"), (p) => p === "conversation", "the agent on the Command tab again");
   await showBrowser();
@@ -761,7 +765,7 @@ test("in the macOS app: the open agent's browser stands beside its conversation 
   await page.keyboard.press("Meta+n");
   await page.locator(".crew-detail .new-agent-form").waitFor();
   await page.locator(".board-browser").waitFor({ state: "detached" });
-  assert.equal(await page.locator(".crew-tool-tabs").count(), 0, "no Editor, Terminal or Browser tabs for a new agent");
+  assert.equal(await page.locator(".wt-bar-tools").count(), 0, "no Editor, Terminal or Browser tabs for a new agent");
   await page.context().close();
 });
 
@@ -827,19 +831,23 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
   const open1 = await side.locator('.crew-side-card[aria-current="true"]').getAttribute("data-key");
   assert.ok(open1);
   const sideBox = (await side.boundingBox())!;
-  const drawerBox = (await page.locator(".crew-drawer").boundingBox())!;
+  const drawerBox = (await page.locator(".wt-workspace").boundingBox())!;
   assert.ok(drawerBox.x >= sideBox.x + sideBox.width - 1, `the conversation (${drawerBox.x}) starts right of the list (${sideBox.x + sideBox.width})`);
-  // With a tool beside the conversation, the tool and its tabs start right of the conversation, the list still on the left.
+  // With a tool beside the conversation, the tool tile starts right of the conversation, the list still on the left.
   await appEvent(page, "paseo:command", "tools-browser");
   await page.locator(".board-browser.crew").waitFor();
-  const [chat, browser, tabs] = await Promise.all([".crew-drawer", ".board-browser.crew", ".crew-tool-tabs"].map((sel) => page.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON())));
+  const [chat, browser, tileHead] = await Promise.all([
+    '.wt-pane[data-active-tab^="agent:"]',
+    ".board-browser.crew",
+    '.wt-pane[data-active-tab="tool:browser"] .wt-pane-head',
+  ].map((sel) => page.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON())));
   assert.ok(chat.left >= sideBox.x + sideBox.width - 1, "the conversation right of the list");
-  assert.ok(Math.abs(browser.left - chat.right) <= 2 && Math.abs(tabs.left - chat.right) <= 2, `conversation to ${chat.right}, browser from ${browser.left}, tabs from ${tabs.left}`);
+  assert.ok(Math.abs(browser.left - chat.right) <= 4 && Math.abs(tileHead.left - chat.right) <= 4, `conversation to ${chat.right}, browser from ${browser.left}, tabs from ${tileHead.left}`);
   if (process.env.CREW_SHOT) {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.screenshot({ path: process.env.CREW_SHOT });
   }
-  await page.locator(".crew-tool-tabs-close").click();
+  await page.getByRole("button", { name: "Close Browser" }).click();
   await page.locator(".board-browser.crew").waitFor({ state: "detached" });
   // A row opens its agent.
   const other = side.locator('.crew-side-card[data-state="running"]').first();
@@ -871,7 +879,7 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
   await page.locator(".crew-stage-state").click();
   await page.keyboard.press("Meta+s");
   await side.waitFor({ state: "detached" });
-  assert.ok(((await page.locator(".crew-drawer").boundingBox())!.x) < 2, "the conversation from the left edge");
+  assert.ok(((await page.locator(".wt-workspace").boundingBox())!.x) < 2, "the conversation from the left edge");
   await page.keyboard.press("Meta+s");
   await side.waitFor();
   await page.keyboard.press("Meta+s");
@@ -923,10 +931,10 @@ test("⌥⌘B (the app's View menu asks the page) hides the tools beside the con
   await page.locator(".board-browser.crew").waitFor();
   await appEvent(page, "paseo:command", "tools-toggle");
   await page.locator(".board-browser.crew").waitFor({ state: "detached" });
-  assert.equal(await page.locator(".crew-tool-tabs").count(), 0, "the conversation takes the width");
+  assert.equal(await page.locator(".wt-pane").count(), 1, "the conversation takes the width");
   await appEvent(page, "paseo:command", "tools-toggle");
   await page.locator(".board-browser.crew").waitFor();
-  assert.equal(await page.locator(".crew-tool-tabs").getByRole("tab", { name: /Browser/ }).getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator('.wt-pane[data-active-tab="tool:browser"] [role=tab][aria-selected="true"]').textContent(), "Browser");
   // ⌘K has it, named for what it would do.
   await page.locator(".crew-stage-state").click();
   await page.keyboard.press("Meta+k");
@@ -936,47 +944,48 @@ test("⌥⌘B (the app's View menu asks the page) hides the tools beside the con
   await page.context().close();
 });
 
-test("each agent keeps its own tool beside its conversation (or none), across agents and a reload", async () => {
+test("each workspace keeps its own tiling layout and tools across workspaces and a reload", async () => {
   const page = await open({ mac: true });
   await map(page).locator(".crew-node").first().waitFor();
-  const openAgent = async (state: string) => {
+  const openAgent = async (name: string) => {
     await appEvent(page, "paseo:mode", { mode: "crew" });
     await waitFor(() => page.locator(".crew-map").getAttribute("data-place"), (p) => p === "map", "on the Crew tab");
-    await page.locator(`.crew-node[data-state="${state}"]`).first().click();
+    await page.locator(".crew-node", { hasText: name }).first().click();
     await waitFor(() => page.locator(".crew-map").getAttribute("data-place"), (p) => p === "conversation", "on the Command tab");
     await page.locator(".crew-detail .session").waitFor();
   };
-  const selected = async () =>
-    (await page.locator(".crew-tool-tabs").count()) === 0
-      ? null
-      : (await page.locator('.crew-tool-tabs [role=tab][aria-selected="true"]').innerText()).replace(/ · \d+$/, "");
-  await openAgent("idle");
+  const openTool = async () => {
+    const active = page.locator('.wt-pane[data-active-tab^="tool:"] [role=tab][aria-selected="true"]');
+    return (await active.count()) === 0 ? null : (await active.first().innerText()).replace(/\s*\d+$/, "");
+  };
+  // `api agent 2` is in wks_api; `cli agent 1` is in wks_cli (separate workspace).
+  await openAgent("api agent 2");
   await appEvent(page, "paseo:command", "tools-browser");
   await page.locator(".board-browser.crew").waitFor();
-  // Another agent: nothing shown for it yet, whatever the first shows.
-  await openAgent("running");
-  assert.equal(await selected(), null, "the second agent shows no tools");
+  // Another workspace: starts with its own clean layout, whatever the first workspace shows.
+  await openAgent("cli agent 1");
+  assert.equal(await openTool(), null, "the second workspace shows no tools");
   await appEvent(page, "paseo:command", "tools-terminal");
   await page.locator('.crew-editor[data-tool="terminal"]').waitFor();
-  // Back to the first: its browser again; then the second: its terminal.
-  await openAgent("idle");
+  // Back to the first workspace: its browser again; then the second: its terminal.
+  await openAgent("api agent 2");
   await page.locator(".board-browser.crew").waitFor();
-  assert.equal(await selected(), "Browser");
-  await openAgent("running");
+  assert.equal(await openTool(), "Browser");
+  await openAgent("cli agent 1");
   await page.locator('.crew-editor[data-tool="terminal"]').waitFor();
-  assert.equal(await selected(), "Terminal");
-  // Hiding the second's tools leaves the first's.
-  await page.locator(".crew-tool-tabs").getByRole("button", { name: "Hide the tools" }).click();
-  assert.equal(await selected(), null);
-  await openAgent("idle");
+  assert.equal(await openTool(), "Terminal");
+  // Hiding the second workspace's tools leaves the first's intact.
+  await appEvent(page, "paseo:command", "tools-toggle");
+  assert.equal(await openTool(), null);
+  await openAgent("api agent 2");
   await page.locator(".board-browser.crew").waitFor();
   // Kept across a reload.
   await page.reload();
   await page.locator(".crew-map").waitFor();
-  await openAgent("idle");
+  await openAgent("api agent 2");
   await page.locator(".board-browser.crew").waitFor();
-  await openAgent("running");
-  assert.equal(await selected(), null);
+  await openAgent("cli agent 1");
+  assert.equal(await openTool(), null);
   await page.context().close();
 });
 
@@ -1045,17 +1054,19 @@ test("the crew list holds each agent's forks and subagents, folded; each opens i
   if (process.env.SHOT) await tree.screenshot({ path: process.env.SHOT });
   await tree.getByRole("button", { name: "1 closed" }).click();
   await tree.getByRole("button", { name: /Which branch\?/ }).waitFor();
-  // A fork opens in the conversation's place, marked in the tree; the card is the way back.
+  // A fork opens as a side tile beside the conversation, marked in the tree; the card refocuses the main agent.
   await tree.getByRole("button", { name: /Why open a PR now\?/ }).click();
   const pane = page.getByRole("region", { name: "Fork" });
   await pane.getByRole("heading", { name: "Why open a PR now?" }).waitFor();
   await pane.getByText("Waiting for you").waitFor();
   assert.equal(await tree.getByRole("button", { name: /Why open a PR now\?/ }).getAttribute("aria-current"), "true");
   const [paneBox, sessionBox] = await Promise.all([pane.boundingBox(), page.locator(".crew-detail .session").boundingBox()]);
-  assert.ok(paneBox && sessionBox && Math.abs(paneBox.width - sessionBox.width) <= 1, "the whole conversation's place");
+  assert.ok(paneBox && sessionBox && paneBox.x >= sessionBox.x + sessionBox.width - 2, "opened tiled beside the conversation");
   await card.click();
+  await waitFor(() => tree.getByRole("button", { name: /Why open a PR now\?/ }).getAttribute("aria-current"), (v) => v === null, "fork unfocused when main card clicked");
+  await page.locator('.wt-tab[data-tab-id^="fork:"] .wt-tab-close').click();
   await pane.waitFor({ state: "detached" });
-  // A subagent opens its own conversation; the card goes back to the agent's.
+  // A subagent opens its own tab; the card goes back to the agent's.
   await tree.locator(".crew-tree-sub").first().click();
   await page.getByText("Subagent of").waitFor();
   assert.equal(await tree.locator(".crew-tree-sub").first().getAttribute("aria-current"), "true");
@@ -1278,16 +1289,17 @@ test("conversations cap the chat history and input width and center them in thei
   assert.ok(jumpBox && timelineBox && jumpBox.width < 200, `jump pill stays compact (got ${jumpBox?.width})`);
   assert.ok(Math.abs(jumpBox!.x + jumpBox!.width / 2 - (timelineBox!.x + timelineBox!.width / 2)) <= 2, "jump pill centered");
 
-  // Full-width fork pane caps and centers its context, history, and composer too.
+  // Full-width (maximized) fork tile caps and centers its context, history, and composer too.
   await page.locator(".crew-detail .fork-marker").first().click();
   await page.locator(".fork-pane .timeline-body").waitFor();
+  await page.locator('.wt-pane[data-active-tab^="fork:"] button[aria-label="Maximize this tile"]').click();
   await assertCenteredAndCapped(".fork-pane");
   const [forkBody, forkCtx] = await Promise.all([
     page.locator(".fork-pane .timeline-body").boundingBox(),
     page.locator(".fork-pane .fork-context > *").first().boundingBox(),
   ]);
   assert.ok(forkBody && forkCtx && Math.abs(forkCtx.width - forkBody.width) <= 2 && Math.abs(forkCtx.x - forkBody.x) <= 2, "fork context aligns with fork history");
-  await page.locator(".fork-pane .fork-back").click();
+  await page.locator('.wt-pane[data-active-tab^="fork:"] .wt-tab-close').click();
   await page.locator(".fork-pane").waitFor({ state: "detached" });
 
   // HQ tab caps and centers its history and input in the wide HQ chat frame.

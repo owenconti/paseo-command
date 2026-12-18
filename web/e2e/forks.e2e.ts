@@ -255,7 +255,7 @@ test("+ Add shows collected pieces as chips, removable, without covering the con
     create.body.quotes.map((q: { text: string }) => q.text),
     ["GitHub CI workflows"],
   );
-  assert.equal(await tray.count(), 0);
+  await tray.waitFor({ state: "detached" });
   await close();
 });
 
@@ -271,9 +271,9 @@ test("no pill on a live reply", async () => {
   await close();
 });
 
-test("the fork takes the conversation's place; Main conversation returns to the same place", async () => {
+test("the fork opens in a side tile; closing its tab leaves the conversation in the same place", async () => {
   const w = world();
-  const { page, close } = await open(w, undefined, 680);
+  const { page, close } = await open(w, undefined, 1280);
   const reply = page.locator(".msg.assistant", { hasText: "Earlier answer 12." });
   // Where the reply stands in the conversation's view.
   const place = () =>
@@ -307,71 +307,65 @@ test("the fork takes the conversation's place; Main conversation returns to the 
   await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
   const p = pane(page);
   await p.waitFor();
-  await p.getByRole("button", { name: "Main conversation" }).click();
-  await p.waitFor({ state: "hidden" });
-  // Back with the question's piece kept above the composer, which shrinks the view.
+  // Closing the draft fork tile tab keeps the collected piece above the main composer.
+  await page.getByRole("button", { name: "Close New question" }).click();
+  await p.waitFor({ state: "detached" });
   await page.locator(".fork-pieces").waitFor();
   const after = await settled();
   assert.ok(Math.abs(after - before) <= 2, `${after} vs ${before}`);
   await close();
 });
 
-test("at any width the fork takes the conversation's place, header and composer too, with no tabs", async () => {
+test("a fork opens tiled beside the conversation; its split divider resizes and double-click resets", async () => {
   const w = world();
-  const { page, close } = await open(w, 1400);
+  const { page, close } = await open(w, undefined, 1400);
   await select(page, "Each bundle lives in two places.");
   await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
   const p = pane(page);
   await p.waitFor();
-  const [paneBox, sessionBox] = await Promise.all([p.boundingBox(), page.locator(".session").first().boundingBox()]);
-  assert.ok(paneBox && sessionBox);
-  assert.ok(Math.abs(paneBox.x - sessionBox.x) <= 1 && Math.abs(paneBox.width - sessionBox.width) <= 1, "the whole conversation's width");
-  assert.equal(await p.getByRole("tab").count(), 0);
+  assert.equal(await p.getAttribute("data-layout"), "tile");
   await p.getByText("New question").waitFor();
-  await close();
-});
-
-test("the header's button opens forks beside the conversation instead, resizable and kept; and back", async () => {
-  const w = world();
-  const { page, close } = await open(w, 1400);
-  await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
-  const p = pane(page);
-  await p.waitFor();
-  assert.equal(await p.getAttribute("data-layout"), "over");
-  await p.getByRole("button", { name: /Open forks beside the conversation/ }).click();
-  await until(async () => (await p.getAttribute("data-layout")) === "side");
-  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:forks:layout")), '"beside"');
   const before = (await p.boundingBox())!;
   const timeline = (await page.locator(".session > .timeline").boundingBox())!;
-  assert.ok(before.x >= timeline.x + timeline.width - 1, "the conversation keeps to the fork's left");
-  // Its left edge drags it wider; double-click puts the default back.
-  const edge = p.getByRole("separator", { name: "Resize the fork" });
-  const e = (await edge.boundingBox())!;
-  await page.mouse.move(e.x + e.width / 2, e.y + 200);
+  assert.ok(before.x >= timeline.x + timeline.width - 2, "the conversation keeps to the fork's left");
+  // The split divider drags the fork wider; double-click resets the split to 50/50.
+  const divider = page.getByRole("separator", { name: "Resize split columns" });
+  const d = (await divider.boundingBox())!;
+  await page.mouse.move(d.x + d.width / 2, d.y + 200);
   await page.mouse.down();
-  await page.mouse.move(e.x + e.width / 2 - 300, e.y + 200, { steps: 5 });
+  await page.mouse.move(d.x + d.width / 2 - 220, d.y + 200, { steps: 6 });
   await page.mouse.up();
   const after = (await p.boundingBox())!;
-  assert.ok(Math.abs(after.width - (before.width + 300)) <= 2, `${after.width} vs ${before.width}`);
-  await edge.dblclick();
-  assert.ok(Math.abs((await p.boundingBox())!.width - before.width) <= 2);
-  // And back to the conversation's place.
-  await p.getByRole("button", { name: "Open forks in the conversation's place" }).click();
-  await until(async () => (await p.getAttribute("data-layout")) === "over");
+  assert.ok(after.width > before.width + 180, `${after.width} vs ${before.width}`);
+  await divider.dblclick();
+  const reset = (await p.boundingBox())!;
+  const resetChat = (await page.locator('.wt-pane[data-active-tab^="agent:"]').boundingBox())!;
+  assert.ok(Math.abs(reset.width - resetChat.width) <= 8, `50/50 after double-click: ${reset.width} vs ${resetChat.width}`);
   await close();
 });
 
-test("beside, a narrow conversation still has the fork in its place", async () => {
+test("dragging a fork tab onto the conversation pane stacks it in the same tile", async () => {
   const w = world();
-  const { page, close } = await open(w, undefined, 600);
-  await page.evaluate(() => localStorage.setItem("paseo-command:forks:layout", '"beside"'));
-  await page.reload();
-  await page.locator(".msg.assistant").first().waitFor();
+  const { page, close } = await open(w, undefined, 1280);
   await select(page, "Each bundle lives in two places.");
   await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
-  await pane(page).waitFor();
-  assert.equal(await pane(page).getAttribute("data-layout"), "over");
+  const p = pane(page);
+  await p.waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 2);
+  // Drag the fork's tab onto the center of the main conversation pane to stack them together.
+  const forkTab = (await page.locator('.wt-tab[data-tab-id^="fork:"]').boundingBox())!;
+  const agentBody = (await page.locator('.wt-pane[data-active-tab^="agent:"] .wt-pane-body').boundingBox())!;
+  await page.mouse.move(forkTab.x + forkTab.width / 2, forkTab.y + forkTab.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(agentBody.x + agentBody.width / 2, agentBody.y + agentBody.height / 2, { steps: 8 });
+  await page.locator('.wt-drop-preview[data-zone="center"]').waitFor();
+  await page.mouse.up();
+  assert.equal(await page.locator(".wt-pane").count(), 1, "stacked into a single full-width pane");
+  assert.equal(await page.locator(".wt-pane .wt-tab").count(), 2);
+  // Clicking the main agent's tab returns to the main conversation.
+  await page.locator('.wt-tab[data-tab-id^="agent:"] .wt-tab-btn').click();
+  await p.waitFor({ state: "detached" });
+  await page.locator(".session .msg.assistant").first().waitFor();
   await close();
 });
 
@@ -484,8 +478,9 @@ test("a fork is renamed in its heading (the pencil, or ⌘K); its marker takes t
   await palette.getByRole("option", { name: /Rename the fork/ }).click();
   await p.getByRole("textbox", { name: "Rename fork" }).waitFor();
   await page.keyboard.press("Escape");
-  await p.getByRole("button", { name: "Main conversation" }).click();
+  // The main conversation is visible beside the fork, and both its marker and the fork tab take the new name.
   await page.getByRole("button", { name: /Fork: Bundle storage/ }).waitFor();
+  await page.locator('.wt-bar .wt-chip[data-kind="fork"]', { hasText: "Bundle storage" }).waitFor();
   await close();
 });
 

@@ -10,6 +10,7 @@ import { ArrowLeft, ArrowRight, ExternalLink, Maximize2, Minimize2, Plus, Rotate
 import { daemonAgentId } from "../agentIdentity";
 import { MODAL_EVENT, modalOpen } from "../focus";
 import { overlayHoles } from "../overlays";
+import { isTilingDragging, TILE_LAYOUT_EVENT, TILING_DRAG_EVENT } from "../tiling/store";
 import { openSettings } from "../settingsStore";
 import type { Agent } from "../types";
 import { postAppLink } from "../worldBridge";
@@ -86,7 +87,7 @@ export function BoardBrowser(props: {
         y: Math.round(r.top),
         width: Math.round(r.width),
         height: Math.round(r.height),
-        covered: blocked || modalOpen(),
+        covered: blocked || modalOpen() || isTilingDragging(),
         holes,
       });
     };
@@ -100,6 +101,8 @@ export function BoardBrowser(props: {
     changed.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
     window.addEventListener("resize", soon);
     window.addEventListener(MODAL_EVENT, soon);
+    window.addEventListener(TILING_DRAG_EVENT, measure);
+    window.addEventListener(TILE_LAYOUT_EVENT, soon);
     // A move nothing announced (a panel's animation).
     const poll = window.setInterval(measure, 250);
     return () => {
@@ -108,6 +111,8 @@ export function BoardBrowser(props: {
       changed.disconnect();
       window.removeEventListener("resize", soon);
       window.removeEventListener(MODAL_EVENT, soon);
+      window.removeEventListener(TILING_DRAG_EVENT, measure);
+      window.removeEventListener(TILE_LAYOUT_EVENT, soon);
       window.clearInterval(poll);
     };
   }, [host, id, workspace, blocked, filled]);

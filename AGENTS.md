@@ -209,6 +209,16 @@ and GitHub publication; report the published version and release link.
   Paseo tool handoffs with `paseo-command.handoff=true` count as independent conversations even when the
   daemon records a parent. Dispatch reply opens an editable New agent brief with its own draft.
   Tests include `server/api/hq.test.ts` and `e2e/crew.e2e.ts`.
+- Workspace tiling (`web/src/tiling/layout.ts`, `store.ts`, `WorkspaceBar.tsx`, `TilingWorkspace.tsx`, `tiling.css`):
+  On Command, every open agent renders inside its workspace's customizable binary-split tiling canvas (`tiling:workspaces`
+  in localStorage, per workspace, LRU 200). The top `WorkspaceBar` lists every tab available for the workspace — all
+  workspace agents, their reply forks (`TiledForkPane`) and subagents, plus `Files`, `Terminal` and `Browser` — distinguishing
+  open, focused and available tabs. Clicking focuses/opens (`⌥`-click splits right; tools and forks split beside a single
+  pane); pointer-dragging any chip or pane tab splits left/right/top/bottom, stacks in a pane's center, or reorders in a
+  pane's tab bar. Panes render flat from `computeGeometry` sorted by `pane.id` so splits/collapses never unmount surviving
+  panes (preserving scroll, CodeMirror/LSP and overlays). `TILING_DRAG_EVENT` covers native `WorkspaceTerminal`/`BoardBrowser`
+  overlays while dragging; `TILE_LAYOUT_EVENT` re-measures them on split resizes. Only the focused tile owns `#composer`
+  and `⌘K` agent actions; `⇧⌘D` falls back to any visible tiled conversation. Tests: `tiling/layout.test.ts`, `e2e/tiling.e2e.ts`.
 - Subagent label (`paseo-command.subagent`, `ORCHESTRATED_LABEL` in `web/server/agentPrompt.ts`): `rootAgent`
   (`web/server/live/hostRows.ts`) never lists a child agent carrying `paseo-command.subagent=true`, even when it works
   in a worktree of its own: it nests in its nearest listed ancestor's subagents (the crew list's tree, `parent` naming

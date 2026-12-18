@@ -59,3 +59,49 @@ export function CrewDetail(props: CrewDetailProps) {
     </div>
   );
 }
+
+/** Per-agent chat decor (robot reply avatars + stage bar above composer) for a tiled agent pane. */
+export function AgentTileDecor(props: CrewFleet & {
+  agentId: string;
+  workingOn?: WorkSummaries;
+  children: ReactNode;
+}) {
+  const { snapshot, data } = useCrewData(props);
+  const selected = selectionKey({ type: "agent", id: props.agentId }, snapshot);
+  const shownAgent = data.agents.find((a) => a.key === selected);
+  const workspaceRow = (key: string) => {
+    const s = snapshot.workspaces.find((x) => x.key === key);
+    return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
+  };
+  const row = shownAgent && snapshot.agents.find((a) => a.key === shownAgent.key);
+  const sentence = (row && props.workingOn?.[row.clientId ?? row.id]?.sentence) || undefined;
+  const decor = useMemo<ChatDecor>(() => {
+    if (!shownAgent) return {};
+    const color = robotColorOf(shownAgent.model);
+    return {
+      replyAvatar: (live) => <Robot color={color} state={live && shownAgent.state === "running" ? "running" : "idle"} size={30} />,
+      working: <Robot color={color} state="running" size={24} />,
+    };
+  }, [shownAgent?.model, shownAgent?.state]);
+  const medals = (w: CrewWorkspace, size: number) => <Medals workspace={w} pr={workspaceRow(w.key)?.pr} size={size} />;
+  return (
+    <div className="detail-content crew-detail">
+      <ChatDecorContext.Provider value={decor}>
+        <ChatFooterContext.Provider
+          value={
+            shownAgent && (
+              <Stage
+                agent={shownAgent}
+                sentence={sentence}
+                workspace={shownAgent.workspace ? data.workspaces.find((w) => w.key === shownAgent.workspace) : undefined}
+                medals={medals}
+              />
+            )
+          }
+        >
+          {props.children}
+        </ChatFooterContext.Provider>
+      </ChatDecorContext.Provider>
+    </div>
+  );
+}

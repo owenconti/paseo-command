@@ -37,6 +37,10 @@ type Props = {
   open: (key: string) => void;
   /** Open one of an agent's subagents' conversations. */
   openSubagent: (key: string, subagentId: string) => void;
+  /** Open one of an agent's reply forks (routes into workspace tiling when active). */
+  openFork?: (key: string, agentClientId: string, forkId: string) => void;
+  /** Currently focused fork in workspace tiling, if any. */
+  focusedFork?: { agent: string; id: string } | null;
   /** The open agent's subagent whose conversation shows, if any. */
   shownSubagent?: string;
   medals: (w: RosterWorkspace, size: number) => ReactNode;
@@ -171,9 +175,21 @@ export function CrewSide(props: Props) {
           forks={allForks.get(forkAgentKey(ids.host, ids.daemon)) ?? []}
           subagents={item.subagents ?? []}
           model={a.model}
-          shownFork={here && shownFork?.agent === ids.client ? shownFork.id : null}
+          shownFork={
+            props.focusedFork
+              ? props.focusedFork.agent === ids.client
+                ? props.focusedFork.id
+                : null
+              : here && shownFork?.agent === ids.client
+                ? shownFork.id
+                : null
+          }
           shownSubagent={here ? (props.shownSubagent ?? null) : null}
           onFork={(id) => {
+            if (props.openFork) {
+              props.openFork(a.key, ids.client, id);
+              return;
+            }
             showFork(ids.client, id);
             // From another agent, or one of this one's subagents: its own conversation, where the fork shows.
             if (!here || props.shownSubagent) props.open(a.key);

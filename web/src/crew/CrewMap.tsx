@@ -32,6 +32,14 @@ type Props = CrewFleet & {
   workingOn?: WorkSummaries;
   /** The open conversation, New agent, workspace or project (main.tsx's detail). */
   detail: ReactNode;
+  /** Tiled workspace view (agents, forks, subagents, Files, Terminal, Browser) shown in focus mode. */
+  tiledWorkspace?: ReactNode;
+  /** Focus an agent's tab in the workspace layout when its card in CrewSide is clicked. */
+  onFocusAgent?: (agentId: string) => void;
+  /** Open a fork tab in the workspace layout when clicked in CrewSide's tree. */
+  onOpenFork?: (agentId: string, forkId: string) => void;
+  /** Currently focused fork tab in the workspace layout, if any. */
+  focusedFork?: { agent: string; id: string } | null;
   /** Nothing is open: the overview shows in the detail's place. */
   empty: boolean;
   /** Which of Crew shows: the map (the macOS app's Crew map, full width: what is open waits for the Command tab), the
@@ -265,6 +273,7 @@ export function CrewMap(props: Props) {
     props.select(s);
     // The macOS app's Crew map: what you pick opens on the Command tab, the one already open too (picking it again changes
     // nothing open, so nothing else would take you there).
+    if (s.type === "agent") props.onFocusAgent?.(s.id);
     if (place === "map" && !(s.type === "agent" && props.agents.some((a) => a.id === s.id && a.hq))) props.onShowConversation?.();
   };
   const rowOf = (key: string) => snapshot.agents.find((a) => a.key === key);
@@ -394,6 +403,17 @@ export function CrewMap(props: Props) {
             const s = targetSelection({ kind: "agent", key }, snapshot);
             if (s?.type === "agent") props.select({ ...s, subagent });
           }}
+          openFork={
+            props.onOpenFork
+              ? (key, agentClientId, forkId) => {
+                  if (props.blocked) return;
+                  const s = targetSelection({ kind: "agent", key }, snapshot);
+                  if (s?.type === "agent") props.select(s);
+                  props.onOpenFork?.(agentClientId, forkId);
+                }
+              : undefined
+          }
+          focusedFork={props.focusedFork}
           {...(props.selection?.type === "agent" && props.selection.subagent ? { shownSubagent: props.selection.subagent } : {})}
           medals={medals}
           summaryOf={summaryOf}
@@ -577,49 +597,52 @@ export function CrewMap(props: Props) {
           </div>
         </div>
       )}
-      {open && (
-        <aside ref={drawer} className="crew-drawer" id="crew-drawer" aria-label="Conversation">
-          {focus ? (
-            toolsShown && (
+      {open &&
+        (focus && props.tiledWorkspace ? (
+          props.tiledWorkspace
+        ) : (
+          <aside ref={drawer} className="crew-drawer" id="crew-drawer" aria-label="Conversation">
+            {focus ? (
+              toolsShown && (
+                <ResizeEdge
+                  label="Resize the conversation beside its tools"
+                  controls="crew-drawer"
+                  value={chatWidth ?? drawer.current?.getBoundingClientRect().width ?? 560}
+                  min={CHAT_MIN}
+                  max={chatMax()}
+                  grows="right"
+                  onResize={resizeChat}
+                  onReset={() => resizeChat(null)}
+                />
+              )
+            ) : (
               <ResizeEdge
-                label="Resize the conversation beside its tools"
+                label="Resize the conversation"
                 controls="crew-drawer"
-                value={chatWidth ?? drawer.current?.getBoundingClientRect().width ?? 560}
-                min={CHAT_MIN}
-                max={chatMax()}
-                grows="right"
-                onResize={resizeChat}
-                onReset={() => resizeChat(null)}
+                value={drawerWidth ?? drawer.current?.getBoundingClientRect().width ?? 560}
+                min={DRAWER_MIN}
+                max={drawerMax()}
+                grows="left"
+                onResize={resizeDrawer}
+                onReset={() => resizeDrawer(null)}
               />
-            )
-          ) : (
-            <ResizeEdge
-              label="Resize the conversation"
-              controls="crew-drawer"
-              value={drawerWidth ?? drawer.current?.getBoundingClientRect().width ?? 560}
-              min={DRAWER_MIN}
-              max={drawerMax()}
-              grows="left"
-              onResize={resizeDrawer}
-              onReset={() => resizeDrawer(null)}
+            )}
+            <CrewDetail
+              hosts={props.hosts}
+              projects={props.projects}
+              workspaces={props.workspaces}
+              agents={props.agents}
+              permissions={props.permissions}
+              questions={props.questions}
+              asking={props.asking}
+              unread={props.unread}
+              selection={props.selection}
+              select={props.select}
+              workingOn={props.workingOn}
+              detail={props.detail}
             />
-          )}
-          <CrewDetail
-            hosts={props.hosts}
-            projects={props.projects}
-            workspaces={props.workspaces}
-            agents={props.agents}
-            permissions={props.permissions}
-            questions={props.questions}
-            asking={props.asking}
-            unread={props.unread}
-            selection={props.selection}
-            select={props.select}
-            workingOn={props.workingOn}
-            detail={props.detail}
-          />
-        </aside>
-      )}
+          </aside>
+        ))}
     </div>
   );
 }

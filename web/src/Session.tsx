@@ -215,6 +215,10 @@ function ToolText({ text, inButton }: { text: string; inButton?: boolean }) {
 }
 
 export type SessionProps = {
+  /** Whether this session is in the focused tile and owns ⌘K commands & #composer. */
+  active?: boolean;
+  /** When tiling manages reply forks, opening or drafting a fork opens a fork tile instead of an inline overlay. */
+  onOpenFork?: (forkId: string) => void;
   hq?: HQSession;
   workingOn?: WorkSummary;
   /** What its last reply asks of you, once judged. */
@@ -272,6 +276,8 @@ export function Session(props: SessionProps) {
 /** The conversation itself, over a session its surface already follows (the board's dialogue box reads the
  * same one): header, timeline, reply forks, requests and the composer with everything above it. */
 export function SessionView({
+  active = true,
+  onOpenFork,
   hq,
   workingOn,
   asks,
@@ -376,12 +382,17 @@ export function SessionView({
   const modeNow = detail?.Mode;
   const modesKey = JSON.stringify(modes);
   useEffect(() => {
+    if (!active) return;
     if (!online || archived || !modes.length) clearAgentMode(agent.id);
     else publishAgentMode({ agentId: agent.id, ...(modeNow ? { mode: modeNow } : {}), modes });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agent.id, modeNow, modesKey, online, archived]);
-  useEffect(() => () => clearAgentMode(agent.id), [agent.id]);
+  }, [agent.id, modeNow, modesKey, online, archived, active]);
   useEffect(() => {
+    if (!active) return;
+    return () => clearAgentMode(agent.id);
+  }, [agent.id, active]);
+  useEffect(() => {
+    if (!active) return;
     const offs = [
       onOwnedAppCommand("agent-mode", (arg) => {
         const { command, archived, online, modes } = palette.current;
@@ -403,7 +414,7 @@ export function SessionView({
       }),
     ];
     return () => offs.forEach((off) => off());
-  }, [onNotice]);
+  }, [onNotice, active]);
 
   // Reply forks: their pane sits beside the conversation when there's room.
   const root = useRef<HTMLDivElement>(null);
@@ -422,7 +433,7 @@ export function SessionView({
   }, []);
   const forkSetting = useForkLayout();
   const forkLayout = forkSetting === "beside" && wide ? "side" : "over";
-  const forks = useReplyForks(agent, { root, onNotice, repaint: entries });
+  const forks = useReplyForks(agent, { root, onNotice, repaint: entries, onOpenFork });
   const { open: openFork } = forks;
   // Escape, where the surface owns it: an open fork goes back to the conversation first.
   const escape = surface?.escape;
@@ -774,7 +785,7 @@ export function SessionView({
             key={p.id || i}
             permission={p}
             busy={!!busy}
-            paletteToggle={i === 0}
+            paletteToggle={active && i === 0}
             onRespond={(decision) => void respond(p, decision)}
           />
         ))}
@@ -855,7 +866,8 @@ export function SessionView({
           dropFiles={drop}
           answerQuote={answerQuote}
           replyAsks={running || waiting ? undefined : asks}
-          inputId={surface?.inputId}
+          inputId={surface?.inputId ?? (active ? "composer" : `composer-${agent.id}`)}
+          active={active}
           draftScope={surface?.draftScope}
           label={surface?.label}
           placeholder={hq ? "Message HQ about this project…" : surface?.placeholder}

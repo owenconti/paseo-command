@@ -12,6 +12,7 @@ import { api, errorMessage, readStore, writeStore } from "../api";
 import { focusEditor, hideEditor, onEditorEvent, postEditorPlacement } from "../files/editorBridge";
 import { MODAL_EVENT, modalOpen } from "../focus";
 import { overlayHoles } from "../overlays";
+import { isTilingDragging, TILE_LAYOUT_EVENT, TILING_DRAG_EVENT } from "../tiling/store";
 import "./crew-files.css";
 
 export type EditorWorkspace = { id: string; host?: string; name: string; branch?: string };
@@ -53,7 +54,16 @@ function Slot({ terminal, host, label }: { terminal: string; host?: string; labe
     const send = (force = false) => {
       const r = el.getBoundingClientRect();
       postEditorPlacement(
-        { terminal, ...(host ? { host } : {}), x: r.left, y: r.top, width: r.width, height: r.height, covered: modalOpen(), holes: overlayHoles(r) },
+        {
+          terminal,
+          ...(host ? { host } : {}),
+          x: r.left,
+          y: r.top,
+          width: r.width,
+          height: r.height,
+          covered: modalOpen() || isTilingDragging(),
+          holes: overlayHoles(r),
+        },
         force,
       );
     };
@@ -64,11 +74,15 @@ function Slot({ terminal, host, label }: { terminal: string; host?: string; labe
     const timer = setInterval(() => send(), 250);
     const changed = () => send();
     window.addEventListener(MODAL_EVENT, changed);
+    window.addEventListener(TILING_DRAG_EVENT, changed);
+    window.addEventListener(TILE_LAYOUT_EVENT, changed);
     window.addEventListener("resize", changed);
     return () => {
       sizes.disconnect();
       clearInterval(timer);
       window.removeEventListener(MODAL_EVENT, changed);
+      window.removeEventListener(TILING_DRAG_EVENT, changed);
+      window.removeEventListener(TILE_LAYOUT_EVENT, changed);
       window.removeEventListener("resize", changed);
       hideEditor();
     };

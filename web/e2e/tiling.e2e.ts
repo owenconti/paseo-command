@@ -1,0 +1,289 @@
+/**
+ * Customizable drag-and-drop workspace tiling (src/tiling/):
+ *  - Workspace tab bar listing every agent in the workspace, their forks and
+ *    subagents, plus Files, Terminal and Browser.
+ *  - Dragging tabs from the workspace bar or any tile's tab bar to split
+ *    left/right/top/bottom, stack in the center, or reorder in a pane's tab bar.
+ *  - Multi-agent side-by-side rendering with independent stage bars and focused
+ *    composer/⌘K ownership.
+ *  - Resizing split dividers (pointer + keyboard + double-click reset),
+ *    maximizing/restoring tiles, closing tabs, resetting layout, per-workspace
+ *    persistence across reloads, and native overlay cover during drag.
+ *
+ * Every /api request is answered in the browser; no daemon is reached.
+ */
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import type { Browser, Page } from "playwright";
+import { dungeon } from "./fleets";
+import { appEvent, detailOf, launch, mockApi, newContext, startApp, waitFor } from "./harness";
+
+let app: Awaited<ReturnType<typeof startApp>>;
+let browser: Browser;
+before(async () => {
+  [app, browser] = await Promise.all([startApp(), launch()]);
+});
+after(async () => {
+  await browser?.close();
+  await app?.stop();
+  assert.deepEqual(app?.apiHits ?? [], []);
+});
+
+const FORKS = [
+  {
+    id: "fork_api_1",
+    host: null,
+    agentId: "a-api-0",
+    helperId: "helper-api-1",
+    boundary: { messageId: "r1" },
+    quotes: [{ messageId: "r1", replyKey: "assistant::Done#1", text: "API answer.", start: 0, end: 11 }],
+    question: "Why cache the token?",
+    colour: 0,
+    createdAt: "2026-11-06T10:00:00Z",
+  },
+];
+
+async function openWorkspace(opts: { mac?: boolean; agent?: string } = {}) {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  if (opts.mac) {
+    await page.addInitScript(`
+      window.sentToApp = [];
+      window.webkit = { messageHandlers: { paseoWorld: { postMessage: (m) => window.sentToApp.push(JSON.parse(JSON.stringify(m))) } } };
+    `);
+  }
+  await mockApi(page, {
+    hosts: () => dungeon.hosts,
+    projects: () => dungeon.projects,
+    workspaces: () => dungeon.workspaces,
+    agents: () => dungeon.agents,
+    permissions: () => dungeon.permissions,
+    lists: { forks: { forks: FORKS } },
+    detail: (id: string) => detailOf(id, id === "a-api-1" ? "idle" : "running"),
+    timeline: (id: string) => ({
+      items: [
+        { kind: "user", text: `Prompt for ${id}`, messageId: `u-${id}` },
+        { kind: "assistant", text: `Reply from ${id}.`, messageId: `r-${id}` },
+      ],
+    }),
+    routes: (id: string, sub: string) =>
+      sub === "forks" ? { supported: true, forks: id === "a-api-0" ? FORKS : [] } : undefined,
+  } as never);
+  await page.route("**/api/files/**", (route) => {
+    const u = new URL(route.request().url());
+    const name = u.pathname.replace("/api/files/", "");
+    if (name === "all") return route.fulfill({ json: { files: ["README.md"], capped: false } });
+    if (name === "tree") return route.fulfill({ json: { dir: "", entries: [{ name: "README.md", path: "README.md", kind: "file", size: 12 }] } });
+    if (name === "read") return route.fulfill({ json: { path: "README.md", size: 12, text: "# API\n", modifiedAt: "2026-01-01T00:00:00Z" } });
+    return route.fulfill({ json: {} });
+  });
+  await page.route("**/api/changes?**", (route) =>
+    route.fulfill({ json: { cwd: "/work/core-platform/api", branch: "api", baseRef: "main", mode: "all", tooLarge: false, files: [] } }),
+  );
+  await page.goto(`${app.url}?agent=${opts.agent ?? "a-api-0"}`);
+  await page.locator(".wt-workspace .wt-pane").first().waitFor();
+  return { page, errors, close: () => context.close() };
+}
+
+/** Drag from `from` box center to a specific point `(toX, toY)`. */
+async function pointerDrag(
+  page: Page,
+  from: { x: number; y: number; width: number; height: number },
+  toX: number,
+  toY: number,
+  opts: { cancelWithEscape?: boolean; whileDragging?: () => Promise<void> } = {},
+) {
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(toX, toY, { steps: 10 });
+  if (opts.whileDragging) await opts.whileDragging();
+  if (opts.cancelWithEscape) {
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    return;
+  }
+  await page.mouse.up();
+}
+
+test("workspace bar lists every agent, fork, subagent and tool in the workspace; drag/drop builds custom split grids", async () => {
+  const { page, errors, close } = await openWorkspace({ mac: true });
+
+  // Top workspace bar lists all 3 agents in wks_api, a-api-0's open fork, its 2 subagents, plus Files, Terminal, Browser.
+  const bar = page.getByRole("toolbar", { name: "Workspace tabs" });
+  await bar.locator('.wt-chip[data-kind="fork"]', { hasText: "Why cache the token?" }).waitFor();
+  const agentChips = await bar.locator('.wt-chip[data-kind="agent"]').allInnerTexts();
+  assert.deepEqual(agentChips, ["api agent 1", "api agent 2", "api agent 3"]);
+  assert.equal(await bar.locator('.wt-chip[data-kind="subagent"]').count(), 2);
+  assert.deepEqual(
+    (await bar.locator(".wt-bar-tools .wt-chip").allInnerTexts()).map((t) => t.replace(/\s*\d+$/, "")),
+    ["Files", "Terminal", "Browser"],
+  );
+
+  // Default layout: single pane with api agent 1 open and focused.
+  assert.equal(await page.locator(".wt-pane").count(), 1);
+  assert.equal(await bar.locator('.wt-chip[data-tab-id="agent:a-api-0"]').getAttribute("data-focused"), "true");
+  assert.equal(await bar.locator('.wt-chip[data-tab-id="agent:a-api-1"]').getAttribute("data-open"), null);
+
+  // Drag api agent 2 from the top workspace bar onto the RIGHT edge of pane 1 -> side-by-side multi-agent split!
+  const chip2 = (await bar.locator('.wt-chip[data-tab-id="agent:a-api-1"]').boundingBox())!;
+  const pane1Body = (await page.locator('.wt-pane[data-active-tab="agent:a-api-0"] .wt-pane-body').boundingBox())!;
+  await pointerDrag(page, chip2, pane1Body.x + pane1Body.width - 24, pane1Body.y + pane1Body.height / 2, {
+    whileDragging: async () => {
+      await page.locator('.wt-drop-preview[data-zone="right"]').waitFor();
+      await page.locator(".wt-drag-ghost").waitFor();
+    },
+  });
+
+  // Both agents render simultaneously side by side, each with its own timeline and robot stage bar.
+  assert.equal(await page.locator(".wt-pane").count(), 2);
+  await page.locator('.wt-pane[data-active-tab="agent:a-api-0"]').getByText("Reply from a-api-0.").waitFor();
+  await page.locator('.wt-pane[data-active-tab="agent:a-api-1"]').getByText("Reply from a-api-1.").waitFor();
+  assert.equal(await page.locator(".crew-stage").count(), 2, "each tiled agent pane shows its own stage bar");
+  // Focused pane (a-api-1) owns #composer; unfocused pane uses a distinct id.
+  assert.equal(await page.locator('.wt-pane[data-active-tab="agent:a-api-1"] #composer').count(), 1);
+  assert.equal(await page.locator('.wt-pane[data-active-tab="agent:a-api-0"] #composer').count(), 0);
+
+  // Drag the fork chip onto the BOTTOM edge of the right pane (a-api-1) -> 3-pane grid (left | top-right / bottom-right)!
+  const forkChip = (await bar.locator('.wt-chip[data-kind="fork"]').boundingBox())!;
+  const rightBody = (await page.locator('.wt-pane[data-active-tab="agent:a-api-1"] .wt-pane-body').boundingBox())!;
+  await pointerDrag(page, forkChip, rightBody.x + rightBody.width / 2, rightBody.y + rightBody.height - 24, {
+    whileDragging: async () => {
+      await page.locator('.wt-drop-preview[data-zone="bottom"]').waitFor();
+    },
+  });
+
+  assert.equal(await page.locator(".wt-pane").count(), 3);
+  const [leftBox, topRightBox, bottomRightBox] = await Promise.all([
+    page.locator('.wt-pane[data-active-tab="agent:a-api-0"]').boundingBox(),
+    page.locator('.wt-pane[data-active-tab="agent:a-api-1"]').boundingBox(),
+    page.locator('.wt-pane[data-active-tab^="fork:"]').boundingBox(),
+  ]);
+  assert.ok(leftBox && topRightBox && bottomRightBox);
+  assert.ok(topRightBox.x >= leftBox.x + leftBox.width - 2, "agent 2 sits right of agent 1");
+  assert.ok(bottomRightBox.y >= topRightBox.y + topRightBox.height - 2, "fork sits below agent 2");
+  assert.ok(Math.abs(bottomRightBox.x - topRightBox.x) <= 2, "fork aligns horizontally with agent 2");
+
+  // Dragging Files and cancelling with Escape leaves the 3-pane layout untouched.
+  const filesChip = (await bar.locator('.wt-chip[data-tab-id="tool:files"]').boundingBox())!;
+  const leftBody = (await page.locator('.wt-pane[data-active-tab="agent:a-api-0"] .wt-pane-body').boundingBox())!;
+  await pointerDrag(page, filesChip, leftBody.x + 24, leftBody.y + leftBody.height / 2, {
+    cancelWithEscape: true,
+    whileDragging: async () => {
+      await page.locator('.wt-drop-preview[data-zone="left"]').waitFor();
+    },
+  });
+  assert.equal(await page.locator(".wt-pane").count(), 3, "Escape cancelled the drag cleanly");
+  assert.equal(await page.locator(".wt-drop-preview").count(), 0);
+
+  // Drag Files onto the bottom-right pane's tab bar to stack it alongside the fork, then reorder the two tabs.
+  const forkHead = (await page.locator('.wt-pane[data-active-tab^="fork:"] .wt-pane-head').boundingBox())!;
+  await pointerDrag(page, filesChip, forkHead.x + forkHead.width - 40, forkHead.y + forkHead.height / 2, {
+    whileDragging: async () => {
+      await page.locator(".wt-tab-insert").waitFor();
+    },
+  });
+  const stackedPane = page.locator('.wt-pane[data-active-tab="tool:files"]');
+  await stackedPane.locator(".files-view").waitFor();
+  assert.deepEqual(
+    await stackedPane.locator(".wt-tab").evaluateAll((els) => els.map((e) => e.getAttribute("data-tab-id"))),
+    ["fork:a-api-0:fork_api_1", "tool:files"],
+  );
+
+  // Reorder Files before the fork inside that same pane's tab bar.
+  const filesTab = (await stackedPane.locator('.wt-tab[data-tab-id="tool:files"]').boundingBox())!;
+  const forkTab = (await stackedPane.locator('.wt-tab[data-tab-id="fork:a-api-0:fork_api_1"]').boundingBox())!;
+  await pointerDrag(page, filesTab, forkTab.x + 6, forkTab.y + forkTab.height / 2);
+  assert.deepEqual(
+    await stackedPane.locator(".wt-tab").evaluateAll((els) => els.map((e) => e.getAttribute("data-tab-id"))),
+    ["tool:files", "fork:a-api-0:fork_api_1"],
+  );
+
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("split dividers resize, maximize/restore & Escape work, and per-workspace layouts persist across switches and reloads", async () => {
+  const { page, errors, close } = await openWorkspace({ mac: true });
+  const bar = page.getByRole("toolbar", { name: "Workspace tabs" });
+
+  // Option-clicking a workspace chip splits it directly to the right.
+  await bar.locator('.wt-chip[data-tab-id="agent:a-api-1"]').click({ modifiers: ["Alt"] });
+  assert.equal(await page.locator(".wt-pane").count(), 2);
+
+  // Resize via column divider drag + double-click reset.
+  const divider = page.getByRole("separator", { name: "Resize split columns" });
+  const before = (await page.locator('.wt-pane[data-active-tab="agent:a-api-0"]').boundingBox())!;
+  const divBox = (await divider.boundingBox())!;
+  await page.mouse.move(divBox.x + divBox.width / 2, divBox.y + divBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(divBox.x + divBox.width / 2 + 160, divBox.y + divBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const wider = (await page.locator('.wt-pane[data-active-tab="agent:a-api-0"]').boundingBox())!;
+  assert.ok(wider.width > before.width + 130, `left pane grew (${before.width} -> ${wider.width})`);
+
+  // Maximize right pane -> only 1 visible pane renders; Escape restores the 2-pane split!
+  await page.locator('.wt-pane[data-active-tab="agent:a-api-1"] button[aria-label="Maximize this tile"]').click();
+  assert.equal(await page.locator(".wt-pane:not([data-hidden])").count(), 1);
+  assert.equal(await page.locator('.wt-pane:not([data-hidden])[data-active-tab="agent:a-api-1"]').count(), 1);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".wt-pane:not([data-hidden])").count(), 2, "Escape restored the split layout");
+
+  // Double-clicking divider resets to 50/50.
+  await divider.dblclick();
+  const [p1, p2] = await Promise.all([
+    page.locator('.wt-pane[data-active-tab="agent:a-api-0"]').boundingBox(),
+    page.locator('.wt-pane[data-active-tab="agent:a-api-1"]').boundingBox(),
+  ]);
+  assert.ok(p1 && p2 && Math.abs(p1.width - p2.width) <= 8, `50/50 split (${p1?.width} vs ${p2?.width})`);
+
+  // Switch to another workspace (wks_web via Crew list): gets its own clean 1-pane layout.
+  await page.locator(".crew-side-card", { hasText: "web agent 1" }).click();
+  await page.locator('.wt-pane[data-active-tab="agent:a-web-0"]').waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 1, "wks_web starts as 1 pane");
+
+  // Switch back to wks_api: its 2-pane layout returns untouched!
+  await page.locator(".crew-side-card", { hasText: "api agent 1" }).click();
+  await page.locator('.wt-pane[data-active-tab="agent:a-api-0"]').waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 2, "wks_api restored its 2-pane layout");
+
+  // Reload the page: wks_api keeps its 2-pane layout from localStorage!
+  await page.reload();
+  await page.locator('.wt-pane[data-active-tab="agent:a-api-0"]').waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 2, "layout survived reload");
+
+  // Reset layout button collapses back to 1 pane.
+  await bar.getByRole("button", { name: "Reset workspace layout" }).click();
+  assert.equal(await page.locator(".wt-pane").count(), 1);
+
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("in the macOS app, dragging a tab covers native Browser and Terminal overlays until drop", async () => {
+  const { page, errors, close } = await openWorkspace({ mac: true });
+  const bar = page.getByRole("toolbar", { name: "Workspace tabs" });
+
+  // Open Browser beside api agent 1.
+  await bar.locator('.wt-chip[data-tab-id="tool:browser"]').click();
+  await page.locator(".board-browser.crew").waitFor();
+  const sent = (type: string) =>
+    page.evaluate((t) => (window as unknown as { sentToApp: any[] }).sentToApp.filter((m) => m.type === t), type);
+
+  await waitFor(() => sent("browser"), (m) => m.some((x) => x.covered === false && x.width > 0), "browser placed uncovered");
+
+  // Drag api agent 2 over the browser pane: native browser must receive `covered: true` while dragging, then `covered: false` after drop.
+  const chip2 = (await bar.locator('.wt-chip[data-tab-id="agent:a-api-1"]').boundingBox())!;
+  const browserBody = (await page.locator('.wt-pane[data-active-tab="tool:browser"] .wt-pane-body').boundingBox())!;
+  await pointerDrag(page, chip2, browserBody.x + browserBody.width / 2, browserBody.y + browserBody.height - 24, {
+    whileDragging: async () => {
+      await waitFor(() => sent("browser"), (m) => m.at(-1)?.covered === true, "browser covered while dragging");
+    },
+  });
+  await waitFor(() => sent("browser"), (m) => m.at(-1)?.covered === false && m.at(-1)?.height > 0, "browser uncovered after drop");
+
+  assert.deepEqual(errors, []);
+  await close();
+});

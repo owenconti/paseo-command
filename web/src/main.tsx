@@ -13,7 +13,6 @@ import {
   useBrowserFollows,
   useBrowserTools,
 } from "./browser/settings";
-import { agentTool, lastAgentTool, setAgentTool, useAgentTool, type Tool } from "./crew/agentTools";
 import { browserDo, browserKey, browserStateKnown, onBrowserEvent, postBrowserHost, tabLabel, useBoardBrowsers } from "./browser/browserBridge";
 import { takeWorktreeOpen, useWorkspaceUrl } from "./browser/workspaceUrl";
 import { focusEditor } from "./files/editorBridge";
@@ -114,18 +113,54 @@ import {
 import { ProjectView, WorkspaceView } from "./PlaceView";
 import { FloatingPanel } from "./FloatingPanel";
 import { AppPanel } from "./AppPanel";
-import { CrewDetail } from "./crew/CrewDetail";
+import { CrewDetail, AgentTileDecor } from "./crew/CrewDetail";
 import { useGlanceData } from "./crew/Glance";
 import { toggleWrapSetting, useWrapSetting } from "./code/wrapSetting";
 import { SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, useCrewSide } from "./crew/sideStore";
 import { setEveryTree, useTreeCounts } from "./crew/SideTree";
-import { useShownForkAnywhere } from "./forks/store";
+import { forkAgentKey, forkState, getForkDraft, patchFork, useAllForks, useShownForkAnywhere } from "./forks/store";
+import { reopenFork } from "./forks/api";
+import { forkName, nextColour } from "./forks/types";
+import { TiledForkPane } from "./forks/ForkPane";
 import { setForkLayout, useForkLayout } from "./forks/layoutSetting";
 import { FILES_ASK_EVENT, askFilesTab, type FilesAsk } from "./code/filesAsks";
 import { useOpenAgentMode } from "./agentModeStore";
 import { CrewMap } from "./crew/CrewMap";
 import { Session } from "./Session";
-import { SubagentSession } from "./Subagents";
+import { SubagentSession, subagentOrder, subagentStatus, subagentWorking } from "./Subagents";
+import type { State as FleetState } from "./model/fleet";
+import {
+  activeTabInFocusedPane,
+  agentTabId,
+  allOpenTabs,
+  allPanes,
+  findPane,
+  findPaneWithTab,
+  forkTabId,
+  isToolTab,
+  parseTabId,
+  reconcileLayout,
+  subagentTabId,
+  toolTabId,
+  type TabId,
+  type ToolKind,
+  type WorkspaceLayout,
+} from "./tiling/layout";
+import {
+  closeWorkspaceTab,
+  getWorkspaceLayout,
+  openWorkspaceTab,
+  replaceWorkspaceTab,
+  resetWorkspaceLayout,
+  setMaximizedPane,
+  setWorkspaceLayout,
+  toggleWorkspaceTool,
+  toggleWorkspaceTools,
+  useMaximizedPane,
+  useWorkspaceLayout,
+} from "./tiling/store";
+import { TilingWorkspace } from "./tiling/TilingWorkspace";
+import type { WorkspaceTabItem } from "./tiling/WorkspaceBar";
 import {
   api,
   errorMessage,
@@ -245,17 +280,32 @@ function parsePermissions(value: unknown): PendingPermission[] {
     .filter((p) => p.agentId);
 }
 
-/** Focus the chat input on screen (an agent's, a subagent's or a new one's);
+/** Focus the chat input on screen (the focused tile's, else #composer, else any visible tiled conversation);
  * false when none is shown. */
 function focusComposer() {
+  const usable = (el: HTMLTextAreaElement | null) =>
+    !!el && !el.disabled && !el.closest("[inert]") && el.getClientRects().length > 0;
+  const focusedTile = document.querySelector<HTMLTextAreaElement>(
+    '.wt-pane[data-focused="true"]:not([data-hidden]) textarea#composer, .wt-pane[data-focused="true"]:not([data-hidden]) .composer2 textarea',
+  );
+  if (usable(focusedTile)) {
+    focusedTile!.focus();
+    return true;
+  }
   const composer = [
     ...document.querySelectorAll<HTMLTextAreaElement>("#composer"),
-  ].find(
-    (c) =>
-      !c.disabled && !c.closest("[inert]") && c.getClientRects().length > 0,
-  );
-  composer?.focus();
-  return !!composer;
+  ].find(usable);
+  if (composer) {
+    composer.focus();
+    return true;
+  }
+  const anyTiled = [
+    ...document.querySelectorAll<HTMLTextAreaElement>(
+      ".wt-pane:not([data-hidden]) .crew-detail .composer2 textarea, .wt-pane:not([data-hidden]) .fork-pane .composer2 textarea",
+    ),
+  ].find(usable);
+  anyTiled?.focus();
+  return !!anyTiled;
 }
 
 /** The workspace selected on the map or in the panel (or the open agent's): the Files tab's, and its PR's for ⌘K. */
@@ -806,83 +856,342 @@ function App() {
     selection?.type === "agent"
       ? agents.find((a) => a.id === selection.id)
       : undefined;
-  // Its workspace's pending diff comments, for ⌘K's Apply and Show.
-  // On Crew (the macOS app's: it draws the pages) the open agent's browser stands beside its conversation.
-  // Only while the agent's own conversation shows: not New agent or Add project, which open over it while it stays selected.
-  const crewBrowsing = crewShown && crewPlace !== "map" && macApp() && !!agent && !selection?.subagent && !dispatchTarget && !addingProject;
-  // Which tool shows beside the conversation (the Files tab, src/code/FilesPane.tsx; the workspace's terminal; the
-  // agent's browser, src/browser/BoardBrowser.tsx) is the open agent's own (`crew/agentTools.ts`).
-  const toolKey = agent?.id;
-  const openTool = useAgentTool(toolKey);
-  const codeShown = crewBrowsing && openTool === "files";
-  // A file link, or ⇧⌘G's branch changes, for a workspace: the Files tab shows beside the open agent's conversation (Command)
-  // and takes the ask (`code/filesAsks.ts`).
-  const filesAsks = useRef<{ agentOpen: boolean; key?: string }>({ agentOpen: false });
-  filesAsks.current.agentOpen = !!agent && !selection?.subagent;
-  filesAsks.current.key = toolKey;
+  const agentWorkspace = agent ? workspaceOf(agent) : undefined;
+  const agentHasRealWorkspace = !!(
+    agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
+  );
+  // Tiling is active on Command whenever an agent (or its subagent/fork) is open, in both the macOS app and browser.
+  const tiledCommand =
+    crewShown &&
+    crewPlace !== "map" &&
+    !!agent &&
+    !dispatchTarget &&
+    !addingProject;
+  const crewBrowsing = tiledCommand && macApp();
+  const wsKeyOfAgent = useCallback(
+    (a: Agent) => {
+      const ws = workspaceOf(a);
+      return ws ? `ws:${workspaceKey(ws)}` : `agent:${a.id}`;
+    },
+    [workspaceOf],
+  );
+  const tilingWsKey = agent ? wsKeyOfAgent(agent) : undefined;
+  const primaryTabId = agent ? agentTabId(agent.id) : undefined;
+  const allForks = useAllForks();
+  const rawLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
+  const maximizedPaneId = useMaximizedPane(tilingWsKey);
+
+  // All non-HQ agents belonging to the currently open workspace (always includes `agent`).
+  const wsAgents = useMemo(() => {
+    if (!agent) return [];
+    if (!agentWorkspace) return [agent];
+    const list = agentsAt(workspaceKey(agentWorkspace)).filter((a) => !a.hq);
+    return list.some((a) => a.id === agent.id) ? list : [agent, ...list];
+  }, [agent, agentWorkspace, agentsAt]);
+
+  const rawOpenTabs = useMemo(
+    () => (rawLayout ? allOpenTabs(rawLayout.root) : new Set<TabId>()),
+    [rawLayout],
+  );
+
+  // Build every available tab for this workspace (agents, forks, subagents, plus Files, Terminal, Browser).
+  const agentBrowser = agent
+    ? boardBrowsers.browsers[browserKey(agent.host, daemonAgentId(agent))]
+    : undefined;
+  const browserTab =
+    agentBrowser?.tabs.find((t) => t.id === agentBrowser.current) ??
+    agentBrowser?.tabs[0];
+
+  const stateOfAgent = useCallback(
+    (a: Agent): FleetState => {
+      const s = shownStatus(a);
+      if (s === "failed" || s === "error") return "failed";
+      if (questionAgents.has(a.id)) return "question";
+      if (permissionAgents.has(a.id)) return "approval";
+      if (isWorking(a)) return "running";
+      if (asking.has(a.id)) return "asking";
+      if (unread.has(a.id)) return "done";
+      return "idle";
+    },
+    [questionAgents, permissionAgents, asking, unread],
+  );
+
+  const workspaceTabs = useMemo<WorkspaceTabItem[]>(() => {
+    if (!agent) return [];
+    const items: WorkspaceTabItem[] = [];
+    for (const a of wsAgents) {
+      const name = agentName(a, agentWorkspace?.branch);
+      const aTab = agentTabId(a.id);
+      items.push({
+        id: aTab,
+        kind: "agent",
+        label: name,
+        tooltip: name,
+        state: stateOfAgent(a),
+      });
+      const forks = allForks.get(forkAgentKey(a.host, daemonAgentId(a))) ?? [];
+      const draftTab = forkTabId(a.id, "draft");
+      if (getForkDraft(a.id).quotes.length > 0 || rawOpenTabs.has(draftTab)) {
+        items.push({
+          id: draftTab,
+          kind: "fork",
+          label: "New question",
+          tooltip: `New fork on ${name}`,
+          forkColour: nextColour(forks.filter((f) => !f.closedAt).map((f) => f.colour)),
+          forkTone: "open",
+        });
+      }
+      for (const f of forks) {
+        const fTab = forkTabId(a.id, f.id);
+        if (f.closedAt && !rawOpenTabs.has(fTab)) continue;
+        const st = forkState(f);
+        items.push({
+          id: fTab,
+          kind: "fork",
+          label: forkName(f),
+          tooltip: f.title ? `${f.title} — ${f.question}` : f.question,
+          forkColour: f.colour,
+          forkTone: st.tone,
+        });
+      }
+      const subs = subagentOrder(a.subagents ?? []);
+      let finishedShown = 0;
+      for (const s of subs) {
+        const sTab = subagentTabId(a.id, s.id);
+        const working = subagentWorking(s);
+        const isOpen = rawOpenTabs.has(sTab);
+        if (!working && !isOpen) {
+          if (finishedShown >= 3) continue;
+          finishedShown++;
+        }
+        const st = subagentStatus(s);
+        items.push({
+          id: sTab,
+          kind: "subagent",
+          label: s.name,
+          tooltip: `Subagent of ${name}`,
+          state: working ? "running" : st === "failed" ? "failed" : "idle",
+        });
+      }
+    }
+    if (agentHasRealWorkspace) {
+      items.push({
+        id: toolTabId("files"),
+        kind: "tool",
+        tool: "files",
+        label: "Files",
+        tooltip: "Files and changes (F, ⇧⌘F)",
+      });
+    }
+    if (macApp() && agentHasRealWorkspace) {
+      items.push({
+        id: toolTabId("terminal"),
+        kind: "tool",
+        tool: "terminal",
+        label: "Terminal",
+        tooltip: "Workspace terminal (⇧⌘T)",
+      });
+    }
+    if (macApp()) {
+      items.push({
+        id: toolTabId("browser"),
+        kind: "tool",
+        tool: "browser",
+        label: "Browser",
+        tooltip: "Agent browser (B, ⇧⌘B)",
+        ...(agentBrowser?.tabs.length ? { badge: agentBrowser.tabs.length } : {}),
+      });
+    }
+    return items;
+  }, [agent, wsAgents, agentWorkspace?.branch, stateOfAgent, allForks, rawOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length]);
+
+  // Reconcile stored layout against live workspace tabs without dropping fork tabs whose list is still loading.
+  const activeLayout = useMemo<WorkspaceLayout | null>(() => {
+    if (!rawLayout || !primaryTabId) return null;
+    const valid = new Set(workspaceTabs.map((t) => t.id));
+    const wsAgentIds = new Set(wsAgents.map((a) => a.id));
+    for (const tab of rawOpenTabs) {
+      const parsed = parseTabId(tab);
+      if (parsed?.kind === "fork" && wsAgentIds.has(parsed.agentId)) valid.add(tab);
+    }
+    return reconcileLayout(rawLayout, valid, primaryTabId);
+  }, [rawLayout, primaryTabId, workspaceTabs, wsAgents, rawOpenTabs]);
+
+  // Persist reconciliation when stale tabs (e.g. an archived agent) were dropped.
+  useEffect(() => {
+    if (tilingWsKey && rawLayout && activeLayout && activeLayout !== rawLayout) {
+      setWorkspaceLayout(tilingWsKey, activeLayout);
+    }
+  }, [tilingWsKey, rawLayout, activeLayout]);
+
+  const activePaneCount = activeLayout ? allPanes(activeLayout.root).length : 0;
+  const focusedTabId = activeLayout ? activeTabInFocusedPane(activeLayout) : null;
+  const focusedParsed = focusedTabId ? parseTabId(focusedTabId) : null;
+  const focusedFork =
+    tiledCommand && focusedParsed?.kind === "fork"
+      ? { agent: focusedParsed.agentId, id: focusedParsed.forkId }
+      : null;
+  const effectiveShownSubagent =
+    tiledCommand && focusedParsed?.kind === "subagent"
+      ? focusedParsed.subagentId
+      : selection?.type === "agent"
+        ? selection.subagent
+        : undefined;
+
+  // Which tools are currently visible in any rendered tile (drives ⌘K entries and shortcuts).
+  const visibleTabs = useMemo(() => {
+    if (!tiledCommand || !activeLayout) return new Set<TabId>();
+    if (maximizedPaneId) {
+      const max = findPane(activeLayout.root, maximizedPaneId);
+      return max ? new Set([max.active]) : new Set<TabId>();
+    }
+    return new Set(allPanes(activeLayout.root).map((p) => p.active));
+  }, [tiledCommand, activeLayout, maximizedPaneId]);
+  const codeShown = tiledCommand && visibleTabs.has(toolTabId("files"));
+  const terminalShown = tiledCommand && visibleTabs.has(toolTabId("terminal"));
+  const browserShown = tiledCommand && visibleTabs.has(toolTabId("browser"));
+  const shownTool: ToolKind | null = codeShown
+    ? "files"
+    : terminalShown
+      ? "terminal"
+      : browserShown
+        ? "browser"
+        : null;
+
+  // When selection switches via CrewSide / CrewMap / J-K / ⌘K, focus or open that agent/subagent tab in its workspace layout.
+  const selId = selection?.type === "agent" ? selection.id : undefined;
+  const selSub = selection?.type === "agent" ? selection.subagent : undefined;
+  useEffect(() => {
+    if (!tiledCommand || !tilingWsKey || !primaryTabId || !selId) return;
+    const desired = selSub ? subagentTabId(selId, selSub) : agentTabId(selId);
+    const current = getWorkspaceLayout(tilingWsKey, primaryTabId);
+    const focused = activeTabInFocusedPane(current);
+    const focusedP = parseTabId(focused);
+    // Keep focus when the user is already viewing a fork of this agent, or a tool while this agent is visible.
+    if (!selSub && focusedP) {
+      if (focusedP.kind === "fork" && focusedP.agentId === selId) return;
+      if (focusedP.kind === "tool" && allPanes(current.root).some((p) => p.active === desired)) return;
+    }
+    if (focused !== desired) {
+      openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active");
+    }
+  }, [tiledCommand, tilingWsKey, primaryTabId, selId, selSub]);
+
+  // Open a fork tab in its agent's workspace layout (reopening it on the server if closed).
+  const openForkTab = useCallback(
+    (targetAgentId: string, forkId: string) => {
+      const target = agents.find((a) => a.id === targetAgentId);
+      if (!target) return;
+      const key = wsKeyOfAgent(target);
+      const fallback = agentTabId(target.id);
+      if (forkId !== "draft") {
+        const rows = allForks.get(forkAgentKey(target.host, daemonAgentId(target))) ?? [];
+        const existing = rows.find((f) => f.id === forkId);
+        if (existing?.closedAt) {
+          void reopenFork(forkId)
+            .then(patchFork)
+            .catch((e) => setNotice(errorMessage(e)));
+        }
+      }
+      openWorkspaceTab(key, fallback, forkTabId(target.id, forkId), "fork");
+    },
+    [agents, wsKeyOfAgent, allForks],
+  );
+
+  const focusAgentTab = useCallback(
+    (targetAgentId: string) => {
+      const target = agents.find((a) => a.id === targetAgentId);
+      if (!target) return;
+      openWorkspaceTab(wsKeyOfAgent(target), agentTabId(target.id), agentTabId(target.id), "active");
+    },
+    [agents, wsKeyOfAgent],
+  );
+
+  // Keep a ref for event listeners (FILES_ASK_EVENT, shortcuts, browser auto-open).
+  const tilingRef = useRef({
+    agentOpen: false,
+    wsKey: tilingWsKey,
+    primaryTab: primaryTabId,
+    agentId: agent?.id,
+    codeShown,
+    terminalShown,
+    browserShown,
+    shownTool,
+    hasWorkspace: agentHasRealWorkspace,
+  });
+  Object.assign(tilingRef.current, {
+    agentOpen: !!agent,
+    wsKey: tilingWsKey,
+    primaryTab: primaryTabId,
+    agentId: agent?.id,
+    codeShown,
+    terminalShown,
+    browserShown,
+    shownTool,
+    hasWorkspace: agentHasRealWorkspace,
+  });
+
+  // A file link, or ⇧⌘G's branch changes, for a workspace: opens/focuses the Files tile in the workspace layout.
   useEffect(() => {
     const ask = (event: Event) => {
       if (!macApp()) return;
-      if (!filesAsks.current.agentOpen) return setNotice("Open one of its agents to see the workspace’s files.");
+      const now = tilingRef.current;
+      if (!now.agentOpen || !now.wsKey || !now.primaryTab)
+        return setNotice("Open one of its agents to see the workspace’s files.");
       if (!(event as CustomEvent<FilesAsk>).detail) return;
-      if (routing.current.hqShown && filesAsks.current.key)
-        setSelection({ type: "agent", id: filesAsks.current.key });
-      setAgentTool(filesAsks.current.key, "files");
+      if (routing.current.hqShown && now.agentId)
+        setSelection({ type: "agent", id: now.agentId });
+      openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId("files"), "tool");
       postAppMenu("command");
     };
     window.addEventListener(FILES_ASK_EVENT, ask);
     return () => window.removeEventListener(FILES_ASK_EVENT, ask);
   }, []);
-  const terminalShown = crewBrowsing && openTool === "terminal";
-  const browserShown = crewBrowsing && openTool === "browser";
-  const agentBrowser = agent ? boardBrowsers.browsers[browserKey(agent.host, daemonAgentId(agent))] : undefined;
-  const browserTab = agentBrowser?.tabs.find((t) => t.id === agentBrowser.current) ?? agentBrowser?.tabs[0];
-  // One of the three (files, terminal, browser) shows in the place beside the conversation: opening one closes the others.
-  const showTool = (tool: Tool | null) => setAgentTool(toolKey, tool);
-  const toggleBrowser = () => showTool(browserShown ? null : "browser");
-  const toggleTerminal = () => showTool(terminalShown ? null : "terminal");
-  const toggleCode = () => showTool(codeShown ? null : "files");
-  const shownTool = codeShown ? "files" : terminalShown ? "terminal" : browserShown ? "browser" : null;
-  // ⇧⌘F, ⇧⌘T and ⇧⌘B (the macOS app's View menu, from anywhere, ahead of the terminal and browser): the open
-  // agent's Files tab, workspace terminal or browser beside its conversation, on the Command tab, with the keyboard.
-  // ⇧⌘D: back to its message box.
-  const toolKeys = useRef({ agentOpen: false, key: toolKey, codeShown, terminalShown, browserShown, shownTool });
-  Object.assign(toolKeys.current, { agentOpen: !!agent && !selection?.subagent, key: toolKey, codeShown, terminalShown, browserShown, shownTool });
+
+  const toggleBrowser = () =>
+    tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "browser");
+  const toggleTerminal = () =>
+    tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "terminal");
+  const toggleCode = () =>
+    tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "files");
+
+  // ⇧⌘F, ⇧⌘T, ⇧⌘B, ⌥⌘B, and ⇧⌘D (from anywhere, including the macOS app's View menu).
   useEffect(() => {
-    const show = (tool: "files" | "terminal" | "browser") => {
-      const now = toolKeys.current;
-      if (!macApp()) return setNotice(`The ${tool} beside a conversation ${tool === "files" ? "are" : "is"} the macOS app’s.`);
-      if (!now.agentOpen) return setNotice(`Open an agent to show its ${tool}.`);
-      if (routing.current.hqShown && now.key)
-        setSelection({ type: "agent", id: now.key });
-      postAppMenu("command");
-      setAgentTool(now.key, tool);
+    const show = (tool: ToolKind) => {
+      const now = tilingRef.current;
+      if (tool !== "files" && !macApp())
+        return setNotice(`The ${tool} beside a conversation is the macOS app’s.`);
+      if (!now.agentOpen || !now.wsKey || !now.primaryTab)
+        return setNotice(`Open an agent to show its ${tool}.`);
+      if ((tool === "files" || tool === "terminal") && !now.hasWorkspace)
+        return setNotice(`This agent has no workspace for ${tool}.`);
+      if (routing.current.hqShown && now.agentId)
+        setSelection({ type: "agent", id: now.agentId });
+      if (macApp()) postAppMenu("command");
+      openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId(tool), "tool");
       // Already shown: give it the keyboard (a new one takes it as it's placed).
       if (tool === "terminal" && now.terminalShown) focusEditor();
       if (tool === "browser" && now.browserShown) browserDo("focus");
-      if (tool === "files" && now.codeShown) (document.querySelector(".files-view .cm-content") as HTMLElement | null)?.focus();
+      if (tool === "files" && now.codeShown)
+        (document.querySelector(".files-view .cm-content") as HTMLElement | null)?.focus();
     };
     const offFiles = onAppCommand("tools-files", () => show("files"));
     const offTerminal = onAppCommand("tools-terminal", () => show("terminal"));
     const offBrowser = onAppCommand("tools-browser", () => show("browser"));
-    // ⌥⌘B: the panel of tools hidden (the conversation taking the width, the keyboard back to the page), or shown
-    // again with the tool last shown (Files the first time).
+    // ⌥⌘B: hides all open tool tiles (or brings back the last tool used for this workspace).
     const offToggle = onAppCommand("tools-toggle", () => {
-      const now = toolKeys.current;
-      if (!macApp()) return setNotice("The tools beside a conversation are the macOS app’s.");
-      if (!now.agentOpen) return setNotice("Open an agent to show its tools.");
-      if (now.shownTool) {
-        postAppMenu("command");
-        setAgentTool(now.key, null);
-        return;
-      }
-      // The agent's own last tool (else the last shown anywhere; the removed Editor tab's "editor" brings back Files).
-      show(lastAgentTool(now.key));
+      const now = tilingRef.current;
+      if (!now.agentOpen || !now.wsKey || !now.primaryTab)
+        return setNotice("Open an agent to show its tools.");
+      if (macApp()) postAppMenu("command");
+      toggleWorkspaceTools(now.wsKey, now.primaryTab);
     });
     const offComposer = onAppCommand("focus-composer", () => {
-      if (macApp() && toolKeys.current.agentOpen && !routing.current.hqShown) postAppMenu("command");
+      if (macApp() && tilingRef.current.agentOpen && !routing.current.hqShown) postAppMenu("command");
       // Once the conversation is drawn (it may have been on another tab).
-      requestAnimationFrame(() => requestAnimationFrame(() => focusComposer() || setNotice("No message box is open.")));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => focusComposer() || setNotice("No message box is open.")),
+      );
     });
     // In a browser (the app's View menu takes them first): ⇧⌘D, in a field too.
     const key = (e: KeyboardEvent) => {
@@ -900,17 +1209,19 @@ function App() {
       window.removeEventListener("keydown", key);
     };
   }, []);
-  // B and F, outside a text field: the open agent's browser, or its workspace's Files tab, shown or hidden.
-  const boardKeys = useRef({ crew: crewBrowsing, browserShown, toggleBrowser, toggleCode });
-  Object.assign(boardKeys.current, { crew: crewBrowsing, browserShown, toggleBrowser, toggleCode });
+  // B and F, outside a text field: toggle Browser or Files in the workspace layout.
+  const boardKeys = useRef({ tiled: tiledCommand, mac: macApp(), hasWorkspace: agentHasRealWorkspace, toggleBrowser, toggleCode });
+  Object.assign(boardKeys.current, { tiled: tiledCommand, mac: macApp(), hasWorkspace: agentHasRealWorkspace, toggleBrowser, toggleCode });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const now = boardKeys.current;
       const k = e.key.toLowerCase();
       if ((k !== "b" && k !== "f") || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented) return;
-      if (!now.crew || modalOpen() || isTyping(e.target as HTMLElement | null)) return;
+      if (!now.tiled || modalOpen() || isTyping(e.target as HTMLElement | null)) return;
       // The files' own keys (the tree's, T…) stay theirs while they have the keyboard.
       if ((e.target as HTMLElement | null)?.closest?.(".crew-files")) return;
+      if (k === "b" && !now.mac) return;
+      if (k === "f" && !now.hasWorkspace) return;
       e.preventDefault();
       if (k === "b") now.toggleBrowser();
       else now.toggleCode();
@@ -920,8 +1231,23 @@ function App() {
   }, []);
   // An agent opened a tab with its browser tools: the open agent's shows it (Settings → Browser); another's says so,
   // once in a while.
-  const browserWatch = useRef({ agents, open: crewBrowsing ? agent : undefined, said: new Map<string, number>() });
-  Object.assign(browserWatch.current, { agents, open: crewBrowsing ? agent : undefined });
+  const browserWatch = useRef({
+    agents,
+    open: crewBrowsing ? agent : undefined,
+    wsKey: tilingWsKey,
+    primaryTab: primaryTabId,
+    codeShown,
+    terminalShown,
+    said: new Map<string, number>(),
+  });
+  Object.assign(browserWatch.current, {
+    agents,
+    open: crewBrowsing ? agent : undefined,
+    wsKey: tilingWsKey,
+    primaryTab: primaryTabId,
+    codeShown,
+    terminalShown,
+  });
   useEffect(
     () =>
       onBrowserEvent((event) => {
@@ -929,12 +1255,11 @@ function App() {
         const now = browserWatch.current;
         const opener = now.agents.find((a) => (a.host || "local") === event.host && daemonAgentId(a) === event.agent);
         if (!opener) return;
-        if (now.open?.id === opener.id) {
-          // While its files show, the Browser button counts the tab instead of taking their place.
-          const shown = agentTool(opener.id);
-          if (!browserFollowsSetting() || shown === "terminal" || shown === "files") return;
+        if (now.open?.id === opener.id && now.wsKey && now.primaryTab) {
+          // While Files or Terminal shows, the Browser chip counts the tab instead of taking their place.
+          if (!browserFollowsSetting() || now.terminalShown || now.codeShown) return;
           browserDo("select", { tab: event.tab });
-          setAgentTool(opener.id, "browser");
+          openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId("browser"), "tool");
           return;
         }
         if (Date.now() - (now.said.get(opener.id) ?? 0) < 30000) return;
@@ -945,7 +1270,6 @@ function App() {
   );
   // A Diagonal workspace's own app (`bin/worktree status`'s URL): opened by itself in the open agent's browser while that
   // has no tab, once an agent and address (`browser/workspaceUrl.ts`).
-  const agentWorkspace = agent ? workspaceOf(agent) : undefined;
   const worktreeUrl = useWorkspaceUrl(
     agentWorkspace ? { id: agentWorkspace.workspaceId, ...(agentWorkspace.host ? { host: agentWorkspace.host } : {}), ...(agentWorkspace.repo ? { repo: agentWorkspace.repo } : {}) } : undefined,
     crewBrowsing,
@@ -1265,6 +1589,12 @@ function App() {
         !modalOpen() &&
         !layerOpen()
       ) {
+        // Restoring a maximized tile takes precedence over leaving the conversation.
+        if (tiledCommand && tilingWsKey && maximizedPaneId) {
+          e.preventDefault();
+          setMaximizedPane(tilingWsKey, null);
+          return;
+        }
         // The macOS app’s Command tab stays open. Esc only leaves a
         // subagent for its agent, and New agent or Add project unstarted, back to what was open.
         if (crewPlace === "conversation" && !selection?.subagent && !dispatchTarget && !addingProject) return;
@@ -1360,6 +1690,9 @@ function App() {
     crewShown,
     appMode,
     settingsShown,
+    tiledCommand,
+    tilingWsKey,
+    maximizedPaneId,
   ]);
   // A file dropped outside the session would otherwise make
   // the browser navigate away to open it.
@@ -1639,15 +1972,19 @@ function App() {
             },
           ]
         : []),
-      // Where forks open (forks/layoutSetting.ts; the fork header's button): kept for every fork.
-      {
-        id: "fork-layout",
-        group: "Actions",
-        page: "Command" as const,
-        label: forkLayout === "beside" ? "Open forks in the conversation’s place" : "Open forks beside the conversation",
-        keywords: "fork thread side pane beside replace full layout split",
-        run: () => setForkLayout(forkLayout === "beside" ? "replace" : "beside"),
-      },
+      // Where forks open (HQ and floating panel only; Command arranges forks as workspace tiles).
+      ...(!tiledCommand
+        ? [
+            {
+              id: "fork-layout",
+              group: "Actions",
+              page: "Command" as const,
+              label: forkLayout === "beside" ? "Open forks in the conversation’s place" : "Open forks beside the conversation",
+              keywords: "fork thread side pane beside replace full layout split",
+              run: () => setForkLayout(forkLayout === "beside" ? "replace" : "beside"),
+            },
+          ]
+        : []),
       ...(live
         ? [
             ...(!a.hq ? [{
@@ -1661,8 +1998,8 @@ function App() {
                 requestRename(target.kind, target.key);
               },
             }] : []),
-            // The fork shown in its conversation's place: its heading's name (ForkPane's InlineName).
-            ...(shownFork && shownFork.agent === a.id && shownFork.id !== "draft"
+            // The fork shown in its conversation's place or focused tile: its heading's name (ForkPane's InlineName).
+            ...((focusedFork ?? shownFork) && (focusedFork ?? shownFork)!.agent === a.id && (focusedFork ?? shownFork)!.id !== "draft"
               ? [
                   {
                     id: "rename-fork",
@@ -1670,7 +2007,7 @@ function App() {
                     page: "Command" as const,
                     label: "Rename the fork…",
                     keywords: "fork thread title name side conversation",
-                    run: () => requestRename("fork", shownFork.id),
+                    run: () => requestRename("fork", (focusedFork ?? shownFork)!.id),
                   },
                 ]
               : []),
@@ -1769,82 +2106,127 @@ function App() {
   })();
   const filesSide = (side: "uncommitted" | "branch" | "tree") => () =>
     void import("./code/store").then((m) => githubWorkspace && m.setSide(m.filesOf({ id: githubWorkspace.id, ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}), name: githubWorkspace.name }), side));
-  const browserEntries = agent && crewBrowsing
-    ? [
-        {
-          id: "tools-toggle",
-          group: "Actions",
-          page: "Command" as const,
-          label: shownTool ? "Hide the tools beside the conversation" : "Show the tools beside the conversation",
-          keys: [["⌥", "⌘", "B"]],
-          keywords: "tools panel right side files editor terminal browser toggle hide show collapse",
-          run: () => runAppCommand("tools-toggle"),
-        },
-        {
-          id: "crew-code-files",
-          group: "Actions",
-          page: "Command" as const,
-          label: codeShown ? "Hide the files beside the conversation" : `Show ${agentName(agent, workspaceOf(agent)?.branch)}’s files and changes`,
-          keys: [["⇧", "⌘", "F"]],
-          keywords: "crew files tab code source diff changes uncommitted branch tree editor vim lsp definition usages beside conversation",
-          run: toggleCode,
-        },
-        ...(codeShown
-          ? [
-              { id: "files-sidebar", group: "Navigate", page: "Command" as const, label: "Show or hide the Files sidebar", keys: [["⌘", "B"]], keywords: "files sidebar list tree changes collapse expand panel hide show", run: () => runAppCommand("files-sidebar") },
-              {
-                id: "files-wrap",
-                group: "Navigate",
-                page: "Command" as const,
-                label: filesWrap ? "Don't wrap long lines in Files" : "Wrap long lines in Files",
-                keys: [["⌥", "Z"]],
-                keywords: "files wrap line wrapping long lines soft wrap nowrap editor",
-                run: toggleWrapSetting,
-              },
-              { id: "files-diff-split", group: "Navigate", page: "Command" as const, label: "Show diffs side by side in Files", keywords: "files diff split side by side two columns layout base", run: () => void import("./code/store").then((m) => m.setDiffLayout("split")) },
-              { id: "files-diff-stacked", group: "Navigate", page: "Command" as const, label: "Show diffs stacked in Files", keywords: "files diff stacked unified inline one column layout", run: () => void import("./code/store").then((m) => m.setDiffLayout("stacked")) },
-              { id: "files-go-to-file", group: "Navigate", page: "Command" as const, label: "Go to file…", keys: [["⌘", "P"]], keywords: "files quick open find file path fuzzy jump", run: () => window.dispatchEvent(new CustomEvent("paseo:files-quick-open")) },
-              { id: "files-side-uncommitted", group: "Navigate", page: "Command" as const, label: "Show the uncommitted changes in Files", keywords: "files diff changes uncommitted working tree head sidebar", run: filesSide("uncommitted") },
-              { id: "files-side-branch", group: "Navigate", page: "Command" as const, label: "Show the branch’s changes in Files", keywords: "files diff changes branch base main committed sidebar", run: filesSide("branch") },
-              { id: "files-side-tree", group: "Navigate", page: "Command" as const, label: "Show all the workspace’s files in Files", keywords: "files tree source browse folders explorer sidebar", run: filesSide("tree") },
-            ]
-          : []),
-        {
-          id: "crew-terminal",
-          group: "Actions",
-          page: "Command" as const,
-          label: terminalShown ? "Hide the terminal beside the conversation" : `Show a terminal in ${agentName(agent, workspaceOf(agent)?.branch)}’s workspace`,
-          keys: [["⇧", "⌘", "T"]],
-          keywords: "crew terminal shell console zsh bash workspace command line beside conversation",
-          run: toggleTerminal,
-        },
-        {
-          id: "world-talk-browser",
-          group: "Actions",
-          page: "Command" as const,
-          label: browserShown ? `Hide the browser${where}` : `Show ${agentName(agent, workspaceOf(agent)?.branch)}’s browser${where}`,
-          keys: browserShown ? [["B"], ["⇧", "⌘", "W"]] : [["B"], ["⇧", "⌘", "B"]],
-          keywords: "crew browser web page tab preview site localhost attached agent close beside conversation",
-          run: toggleBrowser,
-        },
-        ...(browserShown
-          ? [
-              { id: "board-browser-new", group: "Actions", page: "Command" as const, label: `Open a new tab in ${browserOf}`, keywords: "crew browser web page tab add", run: () => runAppCommand("board-browser-new") },
-              { id: "board-browser-address", group: "Actions", page: "Command" as const, label: `Type an address in ${browserOf}`, keywords: "crew browser url location go to navigate", run: () => runAppCommand("board-browser-address") },
-              { id: "board-browser-fill", group: "Actions", page: "Command" as const, label: "Make the browser fill the view, or show the conversation again", keywords: "crew browser expand maximize bigger full size restore", run: () => runAppCommand("board-browser-fill") },
-              ...(browserTab
-                ? [
-                    { id: "board-browser-reload", group: "Actions", page: "Command" as const, label: `Reload ${tabLabel(browserTab)} in ${browserOf}`, keys: [["⌘", "R"]], keywords: "crew browser refresh page", run: () => runAppCommand("board-browser-reload") },
-                    ...(browserTab.back ? [{ id: "board-browser-back", group: "Actions", page: "Command" as const, label: `Go back in ${browserOf}`, keywords: "crew browser previous page history", run: () => runAppCommand("board-browser-back") }] : []),
-                    ...(browserTab.forward ? [{ id: "board-browser-forward", group: "Actions", page: "Command" as const, label: `Go forward in ${browserOf}`, keywords: "crew browser next page history", run: () => runAppCommand("board-browser-forward") }] : []),
-                    { id: "board-browser-close-tab", group: "Actions", page: "Command" as const, label: `Close ${tabLabel(browserTab)} in ${browserOf}`, keywords: "crew browser tab remove", run: () => runAppCommand("board-browser-close-tab") },
-                    ...(browserTab.url ? [{ id: "board-browser-conquer", group: "Navigate", page: "Command" as const, label: "Open the browser’s page in your default browser", keywords: "crew browser tab move own logins safari chrome external", run: () => runAppCommand("board-browser-conquer") }] : []),
-                  ]
-                : []),
-            ]
-          : []),
-      ]
-    : [];
+  const browserEntries =
+    agent && tiledCommand
+      ? [
+          ...(activePaneCount > 1 && tilingWsKey && primaryTabId
+            ? [
+                {
+                  id: "workspace-layout-reset",
+                  group: "Actions",
+                  page: "Command" as const,
+                  label: "Reset workspace layout to a single pane",
+                  keywords: "tile split panes grid reset layout workspace tabs",
+                  run: () => resetWorkspaceLayout(tilingWsKey, primaryTabId),
+                },
+              ]
+            : []),
+          ...((activePaneCount > 1 || !!maximizedPaneId) && tilingWsKey && activeLayout
+            ? [
+                {
+                  id: "workspace-tile-maximize",
+                  group: "Actions",
+                  page: "Command" as const,
+                  label: maximizedPaneId ? "Restore split workspace layout" : "Maximize the focused tile",
+                  keywords: "tile split pane maximize zoom expand restore workspace",
+                  run: () =>
+                    setMaximizedPane(
+                      tilingWsKey,
+                      maximizedPaneId ? null : activeLayout.focusedPane,
+                    ),
+                },
+              ]
+            : []),
+          ...(crewBrowsing || agentHasRealWorkspace
+            ? [
+                {
+                  id: "tools-toggle",
+                  group: "Actions",
+                  page: "Command" as const,
+                  label: shownTool ? "Hide the tools beside the conversation" : "Show the tools beside the conversation",
+                  keys: [["⌥", "⌘", "B"]],
+                  keywords: "tools panel right side files editor terminal browser toggle hide show collapse",
+                  run: () => runAppCommand("tools-toggle"),
+                },
+              ]
+            : []),
+          ...(agentHasRealWorkspace
+            ? [
+                {
+                  id: "crew-code-files",
+                  group: "Actions",
+                  page: "Command" as const,
+                  label: codeShown ? "Hide the files beside the conversation" : `Show ${agentName(agent, workspaceOf(agent)?.branch)}’s files and changes`,
+                  keys: [["⇧", "⌘", "F"]],
+                  keywords: "crew files tab code source diff changes uncommitted branch tree editor vim lsp definition usages beside conversation",
+                  run: toggleCode,
+                },
+              ]
+            : []),
+          ...(codeShown
+            ? [
+                { id: "files-sidebar", group: "Navigate", page: "Command" as const, label: "Show or hide the Files sidebar", keys: [["⌘", "B"]], keywords: "files sidebar list tree changes collapse expand panel hide show", run: () => runAppCommand("files-sidebar") },
+                {
+                  id: "files-wrap",
+                  group: "Navigate",
+                  page: "Command" as const,
+                  label: filesWrap ? "Don't wrap long lines in Files" : "Wrap long lines in Files",
+                  keys: [["⌥", "Z"]],
+                  keywords: "files wrap line wrapping long lines soft wrap nowrap editor",
+                  run: toggleWrapSetting,
+                },
+                { id: "files-diff-split", group: "Navigate", page: "Command" as const, label: "Show diffs side by side in Files", keywords: "files diff split side by side two columns layout base", run: () => void import("./code/store").then((m) => m.setDiffLayout("split")) },
+                { id: "files-diff-stacked", group: "Navigate", page: "Command" as const, label: "Show diffs stacked in Files", keywords: "files diff stacked unified inline one column layout", run: () => void import("./code/store").then((m) => m.setDiffLayout("stacked")) },
+                { id: "files-go-to-file", group: "Navigate", page: "Command" as const, label: "Go to file…", keys: [["⌘", "P"]], keywords: "files quick open find file path fuzzy jump", run: () => window.dispatchEvent(new CustomEvent("paseo:files-quick-open")) },
+                { id: "files-side-uncommitted", group: "Navigate", page: "Command" as const, label: "Show the uncommitted changes in Files", keywords: "files diff changes uncommitted working tree head sidebar", run: filesSide("uncommitted") },
+                { id: "files-side-branch", group: "Navigate", page: "Command" as const, label: "Show the branch’s changes in Files", keywords: "files diff changes branch base main committed sidebar", run: filesSide("branch") },
+                { id: "files-side-tree", group: "Navigate", page: "Command" as const, label: "Show all the workspace’s files in Files", keywords: "files tree source browse folders explorer sidebar", run: filesSide("tree") },
+              ]
+            : []),
+          ...(crewBrowsing && agentHasRealWorkspace
+            ? [
+                {
+                  id: "crew-terminal",
+                  group: "Actions",
+                  page: "Command" as const,
+                  label: terminalShown ? "Hide the terminal beside the conversation" : `Show a terminal in ${agentName(agent, workspaceOf(agent)?.branch)}’s workspace`,
+                  keys: [["⇧", "⌘", "T"]],
+                  keywords: "crew terminal shell console zsh bash workspace command line beside conversation",
+                  run: toggleTerminal,
+                },
+              ]
+            : []),
+          ...(crewBrowsing
+            ? [
+                {
+                  id: "world-talk-browser",
+                  group: "Actions",
+                  page: "Command" as const,
+                  label: browserShown ? `Hide the browser${where}` : `Show ${agentName(agent, workspaceOf(agent)?.branch)}’s browser${where}`,
+                  keys: browserShown ? [["B"], ["⇧", "⌘", "W"]] : [["B"], ["⇧", "⌘", "B"]],
+                  keywords: "crew browser web page tab preview site localhost attached agent close beside conversation",
+                  run: toggleBrowser,
+                },
+              ]
+            : []),
+          ...(browserShown
+            ? [
+                { id: "board-browser-new", group: "Actions", page: "Command" as const, label: `Open a new tab in ${browserOf}`, keywords: "crew browser web page tab add", run: () => runAppCommand("board-browser-new") },
+                { id: "board-browser-address", group: "Actions", page: "Command" as const, label: `Type an address in ${browserOf}`, keywords: "crew browser url location go to navigate", run: () => runAppCommand("board-browser-address") },
+                { id: "board-browser-fill", group: "Actions", page: "Command" as const, label: "Make the browser fill the view, or show the conversation again", keywords: "crew browser expand maximize bigger full size restore", run: () => runAppCommand("board-browser-fill") },
+                ...(browserTab
+                  ? [
+                      { id: "board-browser-reload", group: "Actions", page: "Command" as const, label: `Reload ${tabLabel(browserTab)} in ${browserOf}`, keys: [["⌘", "R"]], keywords: "crew browser refresh page", run: () => runAppCommand("board-browser-reload") },
+                      ...(browserTab.back ? [{ id: "board-browser-back", group: "Actions", page: "Command" as const, label: `Go back in ${browserOf}`, keywords: "crew browser previous page history", run: () => runAppCommand("board-browser-back") }] : []),
+                      ...(browserTab.forward ? [{ id: "board-browser-forward", group: "Actions", page: "Command" as const, label: `Go forward in ${browserOf}`, keywords: "crew browser next page history", run: () => runAppCommand("board-browser-forward") }] : []),
+                      { id: "board-browser-close-tab", group: "Actions", page: "Command" as const, label: `Close ${tabLabel(browserTab)} in ${browserOf}`, keywords: "crew browser tab remove", run: () => runAppCommand("board-browser-close-tab") },
+                      ...(browserTab.url ? [{ id: "board-browser-conquer", group: "Navigate", page: "Command" as const, label: "Open the browser’s page in your default browser", keywords: "crew browser tab move own logins safari chrome external", run: () => runAppCommand("board-browser-conquer") }] : []),
+                    ]
+                  : []),
+              ]
+            : []),
+        ]
+      : [];
   const paletteCommands: Command[] = [
     ...mermaidPalette(diagramCommand),
     ...(!hqShown ? [{
@@ -2066,8 +2448,8 @@ function App() {
           },
         ]
       : []),
-    // The open agent's browser beside its conversation on Crew (the macOS app's).
-    ...(crewBrowsing ? browserEntries : []),
+    // The open agent's workspace tools and tiling layout actions on Command.
+    ...(tiledCommand ? browserEntries : []),
     // The top bar's glance: each count's menu.
     ...glanceEntries,
     // Crew's host order (drag a host's head, or ⌥↑ / ⌥↓ on it): each host a step earlier or later, and back to the fleet's.
@@ -3085,6 +3467,220 @@ function App() {
     </>
   );
 
+  // The Command tab's customizable tiling workspace (all workspace agents, forks, subagents, Files, Terminal, Browser).
+  const tiledWorkspaceNode =
+    tiledCommand && tilingWsKey && primaryTabId && activeLayout && agent ? (
+      <TilingWorkspace
+        workspaceLabel={agentWorkspace ? placeText(agentWorkspace.name, "Workspace") : undefined}
+        items={workspaceTabs}
+        layout={activeLayout}
+        maximizedPaneId={maximizedPaneId}
+        onLayoutChange={(next) => {
+          setWorkspaceLayout(tilingWsKey, next);
+          const nextTab = parseTabId(activeTabInFocusedPane(next));
+          if (nextTab?.kind === "agent") {
+            if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent) {
+              setSelection({ type: "agent", id: nextTab.agentId });
+            }
+          } else if (nextTab?.kind === "subagent") {
+            if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent !== nextTab.subagentId) {
+              setSelection({ type: "agent", id: nextTab.agentId, subagent: nextTab.subagentId });
+            }
+          } else if (nextTab?.kind === "fork") {
+            if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent) {
+              setSelection({ type: "agent", id: nextTab.agentId });
+            }
+          }
+        }}
+        onClickBarTab={(id, splitSide) => {
+          const parsed = parseTabId(id);
+          const mode = splitSide
+            ? "side"
+            : parsed?.kind === "tool"
+              ? "tool"
+              : parsed?.kind === "fork"
+                ? "fork"
+                : "active";
+          openWorkspaceTab(tilingWsKey, primaryTabId, id, mode);
+          if (parsed?.kind === "agent") setSelection({ type: "agent", id: parsed.agentId });
+          else if (parsed?.kind === "subagent") setSelection({ type: "agent", id: parsed.agentId, subagent: parsed.subagentId });
+          else if (parsed?.kind === "fork") setSelection({ type: "agent", id: parsed.agentId });
+        }}
+        onToggleMaximize={(paneId) => setMaximizedPane(tilingWsKey, paneId)}
+        onResetLayout={() => resetWorkspaceLayout(tilingWsKey, primaryTabId)}
+        onNewAgent={() =>
+          openDispatch(
+            agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
+              ? { workspaceId: workspaceKey(agentWorkspace) }
+              : undefined,
+          )
+        }
+        renderTab={(tabId, { focused, visible }) => {
+          const parsed = parseTabId(tabId);
+          if (!parsed) return null;
+          if (parsed.kind === "agent") {
+            const tabAgent = wsAgents.find((a) => a.id === parsed.agentId) ?? agents.find((a) => a.id === parsed.agentId);
+            if (!tabAgent) return null;
+            const tabWs = workspaceOf(tabAgent);
+            return (
+              <AgentTileDecor
+                hosts={hosts}
+                projects={projects}
+                workspaces={workspaces}
+                agents={active}
+                permissions={permissionAgents}
+                questions={questionAgents}
+                asking={asking}
+                unread={unread}
+                agentId={tabAgent.id}
+                workingOn={workingOn}
+              >
+                <PeersContext.Provider value={peers}>
+                  <Session
+                    active={focused}
+                    onOpenFork={(forkId) => openForkTab(tabAgent.id, forkId)}
+                    workingOn={workingOn[tabAgent.id]}
+                    asks={asks[tabAgent.id]}
+                    key={tabAgent.id}
+                    agent={tabAgent}
+                    workspace={tabWs}
+                    waiting={permissionAgents.has(tabAgent.id)}
+                    online={online}
+                    onBack={onBack}
+                    onSelectWorkspace={() => {
+                      if (tabWs) choose({ type: "workspace", id: workspaceKey(tabWs) });
+                    }}
+                    onNotice={setNotice}
+                    onChanged={refresh}
+                    onFreshDraft={(a, settings) => {
+                      const ws = workspaceOf(a);
+                      const p = projectOf(a);
+                      select(null);
+                      openDispatch({
+                        ...(ws && realWorkspaceIds.has(workspaceKey(ws))
+                          ? { workspaceId: workspaceKey(ws) }
+                          : p
+                            ? { projectId: projectKey(p) }
+                            : {}),
+                        settings,
+                      });
+                    }}
+                    onNewAgent={() => openDispatch()}
+                    onOpenSubagent={(subId) => {
+                      openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active");
+                      choose({ type: "agent", id: tabAgent.id, subagent: subId });
+                    }}
+                    position={focused ? position : undefined}
+                  />
+                </PeersContext.Provider>
+              </AgentTileDecor>
+            );
+          }
+          if (parsed.kind === "fork") {
+            const tabAgent = wsAgents.find((a) => a.id === parsed.agentId) ?? agents.find((a) => a.id === parsed.agentId);
+            if (!tabAgent) return null;
+            return (
+              <TiledForkPane
+                key={`${tabAgent.id}:${parsed.forkId}`}
+                agent={tabAgent}
+                forkId={parsed.forkId}
+                active={focused}
+                onCreated={(created) =>
+                  replaceWorkspaceTab(
+                    tilingWsKey,
+                    primaryTabId,
+                    forkTabId(tabAgent.id, "draft"),
+                    forkTabId(tabAgent.id, created.id),
+                  )
+                }
+                onClosed={(closedId) =>
+                  closeWorkspaceTab(tilingWsKey, primaryTabId, forkTabId(tabAgent.id, closedId))
+                }
+                onNotice={setNotice}
+              />
+            );
+          }
+          if (parsed.kind === "subagent") {
+            const tabAgent = wsAgents.find((a) => a.id === parsed.agentId) ?? agents.find((a) => a.id === parsed.agentId);
+            const sub = tabAgent?.subagents?.find((s) => s.id === parsed.subagentId);
+            if (!tabAgent || !sub) return null;
+            return (
+              <SubagentSession
+                key={`${tabAgent.id}:${sub.id}`}
+                agent={tabAgent}
+                subagent={sub}
+                parentName={agentName(tabAgent, workspaceOf(tabAgent)?.branch)}
+                onParent={() => {
+                  openWorkspaceTab(tilingWsKey, primaryTabId, agentTabId(tabAgent.id), "active");
+                  choose({ type: "agent", id: tabAgent.id });
+                }}
+                onOpen={(subId) => {
+                  openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active");
+                  choose({ type: "agent", id: tabAgent.id, subagent: subId });
+                }}
+                onNotice={setNotice}
+              />
+            );
+          }
+          if (parsed.kind === "tool") {
+            if (parsed.tool === "files" && githubWorkspace) {
+              return (
+                <CrashBoundary label="the Files tab" className="crew-files beside">
+                  <React.Suspense fallback={null}>
+                    <FilesPane
+                      key={`${githubWorkspace.host ?? ""}|${githubWorkspace.id}`}
+                      workspace={{
+                        id: githubWorkspace.id,
+                        ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}),
+                        name: githubWorkspace.name,
+                        ...(githubWorkspace.branch ? { branch: githubWorkspace.branch } : {}),
+                      }}
+                    />
+                  </React.Suspense>
+                </CrashBoundary>
+              );
+            }
+            if (parsed.tool === "terminal" && githubWorkspace) {
+              if (!visible) return null;
+              return (
+                <CrashBoundary label="the terminal" className="crew-files beside">
+                  <React.Suspense fallback={null}>
+                    <WorkspaceTerminal
+                      key="terminal"
+                      workspace={{
+                        id: githubWorkspace.id,
+                        ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}),
+                        name: githubWorkspace.name,
+                        ...(githubWorkspace.branch ? { branch: githubWorkspace.branch } : {}),
+                      }}
+                    />
+                  </React.Suspense>
+                </CrashBoundary>
+              );
+            }
+            if (parsed.tool === "browser") {
+              if (!visible) return null;
+              return (
+                <CrashBoundary label="the browser" className="board-browser crew beside">
+                  <React.Suspense fallback={null}>
+                    <BoardBrowser
+                      agent={agent}
+                      name={agentName(agent, workspaceOf(agent)?.branch)}
+                      blocked={confirming}
+                      github={integrations.github}
+                      onClose={() => closeWorkspaceTab(tilingWsKey, primaryTabId, toolTabId("browser"))}
+                      onNotice={setNotice}
+                    />
+                  </React.Suspense>
+                </CrashBoundary>
+              );
+            }
+          }
+          return null;
+        }}
+      />
+    ) : undefined;
+
   return (
     <MotionConfig reducedMotion="user" transition={spring}>
       <main
@@ -3112,10 +3708,18 @@ function App() {
                 questions={questionAgents}
                 asking={asking}
                 unread={unread}
-                selection={selection}
+                selection={
+                  selection?.type === "agent" && effectiveShownSubagent
+                    ? { ...selection, subagent: effectiveShownSubagent }
+                    : selection
+                }
                 select={choose}
                 workingOn={workingOn}
                 detail={detailView}
+                tiledWorkspace={tiledWorkspaceNode}
+                onFocusAgent={focusAgentTab}
+                onOpenFork={openForkTab}
+                focusedFork={focusedFork}
                 empty={detailEmpty}
                 place={crewPlace}
                 onShowMap={showMap}
@@ -3125,48 +3729,7 @@ function App() {
                 blocked={confirming}
                 onArchive={(w) => openArchive(w, true)}
                 archiving={archiving}
-                {...(crewBrowsing
-                  ? {
-                      browser: { shown: browserShown, tabs: agentBrowser?.tabs.length ?? 0, toggle: toggleBrowser },
-                      code: { shown: codeShown, toggle: toggleCode },
-                      terminal: { shown: terminalShown, toggle: toggleTerminal },
-                    }
-                  : {})}
               />
-            )}
-            {codeShown && agent && githubWorkspace && (
-              <CrashBoundary label="the Files tab" className="crew-files beside">
-              <React.Suspense fallback={null}>
-                <FilesPane
-                  key={`${githubWorkspace.host ?? ""}|${githubWorkspace.id}`}
-                  workspace={{ id: githubWorkspace.id, ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}), name: githubWorkspace.name, ...(githubWorkspace.branch ? { branch: githubWorkspace.branch } : {}) }}
-                />
-              </React.Suspense>
-              </CrashBoundary>
-            )}
-            {terminalShown && agent && githubWorkspace && (
-              <CrashBoundary label="the terminal" className="crew-files beside">
-              <React.Suspense fallback={null}>
-                <WorkspaceTerminal
-                  key="terminal"
-                  workspace={{ id: githubWorkspace.id, ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}), name: githubWorkspace.name, ...(githubWorkspace.branch ? { branch: githubWorkspace.branch } : {}) }}
-                />
-              </React.Suspense>
-              </CrashBoundary>
-            )}
-            {browserShown && agent && (
-              <CrashBoundary label="the browser" className="board-browser crew beside">
-              <React.Suspense fallback={null}>
-                <BoardBrowser
-                  agent={agent}
-                  name={agentName(agent, workspaceOf(agent)?.branch)}
-                  blocked={confirming}
-                  github={integrations.github}
-                  onClose={() => setAgentTool(agent.id, null)}
-                  onNotice={setNotice}
-                />
-              </React.Suspense>
-              </CrashBoundary>
             )}
             {integrations.github && appMode === "github" && (
               <CrashBoundary label="the GitHub tab" className="github-view">

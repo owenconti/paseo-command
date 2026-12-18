@@ -99,6 +99,7 @@ export function Composer({
   draftScope = "",
   onQueued,
   pullRequest,
+  active: isActive = true,
 }: {
   /** Current-work summary, kept with the sticky input. */
   activity?: ReactNode;
@@ -143,6 +144,8 @@ export function Composer({
   onQueued?: () => void;
   /** The workspace's pull request, which a preset's `{{pr}}` names. */
   pullRequest?: { number: number; url?: string };
+  /** Whether this composer is in the active/focused tile and owns ⌘L and ⌘K presets. */
+  active?: boolean;
 }) {
   // A new agent's draft is kept as the dispatch draft always was.
   const owner = agent ? `${agent.id}${draftScope}` : draftOwner;
@@ -446,7 +449,7 @@ export function Composer({
   const presetRef = useRef({ text, presetText, sendPreset });
   presetRef.current = { text, presetText, sendPreset };
   useEffect(() => {
-    if (!agent || draftScope) return;
+    if (!agent || draftScope || !isActive) return;
     return onOwnedAppCommand("agent-preset", (arg) => {
       if (disabled) return;
       const { text: now, presetText: fill, sendPreset: send } = presetRef.current;
@@ -462,14 +465,14 @@ export function Composer({
       setText(next);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agent?.id, draftScope, disabled]);
+  }, [agent?.id, draftScope, disabled, isActive]);
 
   // ── Global shortcut: ⌘L focuses the composer ──
   // Not from behind a dialog: it would type into a field the dialog hides
   // (Dispatch gives ⌘L its own meaning).
   // A scoped composer (the dialogue box's) leaves ⌘L to the page's own.
   useEffect(() => {
-    if (draftScope) return;
+    if (draftScope || !isActive) return;
     const handler = (e: globalThis.KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
       if (e.key.toLowerCase() === "l" && !modalOpen() && !e.defaultPrevented) {
@@ -479,7 +482,7 @@ export function Composer({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [draftScope]);
+  }, [draftScope, isActive]);
 
   /** Escape and the send keys, in the message box or an answer field. */
   const sendKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
