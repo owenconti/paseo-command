@@ -13,6 +13,8 @@ import {
   dropZoneForPoint,
   findPaneWithTab,
   forkTabId,
+  hideTools,
+  hideToolTab,
   openTab,
   parseStoredLayout,
   parseTabId,
@@ -37,27 +39,33 @@ test("tab ID encoding round-trips agents, forks, subagents, and tools even with 
   assert.equal(parseTabId("garbage"), null);
 });
 
-test("opening tools and forks from a single pane splits right, and additional tools stack in the tool pane", () => {
+test("opening tools and forks pops them out of a unified single pane into a side split, and additional tools stack in the tool pane", () => {
   const a1 = agentTabId("a1");
   const files = toolTabId("files");
   const term = toolTabId("terminal");
   const fork = forkTabId("a1", "f1");
 
-  let layout = defaultLayout(a1);
+  // All available workspace tabs start together in one pane's tab bar.
+  let layout = defaultLayout(a1, [a1, fork, files, term]);
+  assert.equal(allPanes(layout.root).length, 1);
+  assert.deepEqual(allPanes(layout.root)[0].tabs, [a1, fork, files, term]);
+
+  // Opening Files via tool shortcut pops Files out of p1 into a right split.
   layout = openTab(layout, files, "tool");
   assert.equal(layout.root.type, "split");
   assert.equal(layout.root.dir, "row");
   assert.equal(allPanes(layout.root).length, 2);
   assert.equal(findPaneWithTab(layout.root, files)?.active, files);
+  assert.deepEqual(findPaneWithTab(layout.root, a1)?.tabs, [a1, fork, term]);
 
-  // Opening Terminal joins the existing Files tool pane instead of creating a third column.
+  // Opening Terminal pops Terminal into the existing Files tool pane instead of creating a third column.
   layout = openTab(layout, term, "tool");
   assert.equal(allPanes(layout.root).length, 2);
   const toolPane = findPaneWithTab(layout.root, term)!;
   assert.deepEqual(toolPane.tabs, [files, term]);
   assert.equal(toolPane.active, term);
 
-  // Opening a fork when 2 panes exist joins the non-parent pane so the parent agent remains visible.
+  // Opening the fork pops it out of p1 into the non-parent pane so a1 stays visible beside it.
   layout = openTab(layout, fork, "fork");
   assert.equal(allPanes(layout.root).length, 2);
   assert.equal(findPaneWithTab(layout.root, fork)?.id, toolPane.id);
@@ -70,21 +78,21 @@ test("drag/drop splits in all four directions, stacks tabs, reorders within a pa
   const files = toolTabId("files");
   const term = toolTabId("terminal");
 
-  let layout = defaultLayout(a1);
-  // Drop closed a2 to the right of p1 -> row split (a1 | a2)
+  let layout = defaultLayout(a1, [a1, a2, files, term]);
+  // Drag a2 from p1 onto the right edge of p1 -> row split (p1:[a1,files,term] | p2:[a2])
   layout = dropTab(layout, a2, "p1", "right");
   assert.equal(layout.root.type, "split");
   assert.equal(layout.root.dir, "row");
   const [leftPane, rightPane] = allPanes(layout.root);
-  assert.deepEqual(leftPane.tabs, [a1]);
+  assert.deepEqual(leftPane.tabs, [a1, files, term]);
   assert.deepEqual(rightPane.tabs, [a2]);
 
-  // Drop closed Files to the bottom of rightPane -> col split (a2 / files)
+  // Drag Files to the bottom of rightPane -> col split (a2 / files)
   layout = dropTab(layout, files, rightPane.id, "bottom");
   assert.equal(allPanes(layout.root).length, 3);
   const filesPane = findPaneWithTab(layout.root, files)!;
 
-  // Drop Terminal stacked in filesPane at index 0 -> [term, files]
+  // Drag Terminal stacked into filesPane at index 0 -> [term, files]
   layout = dropTab(layout, term, filesPane.id, "center", 0);
   assert.deepEqual(findPaneWithTab(layout.root, term)!.tabs, [term, files]);
   assert.equal(findPaneWithTab(layout.root, term)!.active, term);
@@ -106,7 +114,7 @@ test("drag/drop splits in all four directions, stacks tabs, reorders within a pa
   assert.equal(allPanes(layout.root).length, allPanes(before.root).length);
 });
 
-test("closeTab collapses empty panes, never closes the last tab, and closeTools removes all tools", () => {
+test("closeTab tracks closed tabs (never closing the last), while hideToolTab & hideTools dock tool splits back without closing", () => {
   const a1 = agentTabId("a1");
   const files = toolTabId("files");
   const browser = toolTabId("browser");
@@ -115,13 +123,35 @@ test("closeTab collapses empty panes, never closes the last tab, and closeTools 
   // Cannot close the sole remaining tab
   assert.equal(closeTab(layout, a1), layout);
 
+  layout = defaultLayout(a1, [a1, files, browser]);
   layout = openTab(layout, files, "tool");
   layout = openTab(layout, browser, "tool");
-  assert.equal(totalTabs(layout.root), 3);
+  assert.equal(allPanes(layout.root).length, 2);
 
+  // hideToolTab docks Browser back into p1 without closing it
+  layout = hideToolTab(layout, browser);
+  assert.equal(findPaneWithTab(layout.root, browser)?.id, "p1");
+  assert.equal(layout.closed, undefined);
+
+  // hideTools docks remaining Files back into p1 and collapses the tool split
+  layout = hideTools(layout);
+  assert.equal(allPanes(layout.root).length, 1);
+  assert.deepEqual(allPanes(layout.root)[0].tabs, [a1, browser, files]);
+  assert.equal(allPanes(layout.root)[0].active, a1);
+
+  // closeTab records the closed tab so reopen/reconcile know it was explicitly dismissed
+  layout = closeTab(layout, browser);
+  assert.deepEqual(layout.closed, [browser]);
+  assert.equal(findPaneWithTab(layout.root, browser), null);
+
+  // closeTools moves remaining tools into closed
   layout = closeTools(layout);
-  assert.equal(layout.root.type, "pane");
   assert.deepEqual(allPanes(layout.root)[0].tabs, [a1]);
+  assert.deepEqual(layout.closed, [browser, files]);
+
+  // Reopening removes it from closed
+  layout = openTab(layout, browser, "tool");
+  assert.deepEqual(layout.closed, [files]);
 });
 
 test("replaceTab swaps a draft fork for the created fork in place", () => {
@@ -129,7 +159,7 @@ test("replaceTab swaps a draft fork for the created fork in place", () => {
   const draft = forkTabId("a1", "draft");
   const created = forkTabId("a1", "f99");
 
-  let layout = defaultLayout(a1);
+  let layout = defaultLayout(a1, [a1, draft]);
   layout = openTab(layout, draft, "fork");
   const draftPane = findPaneWithTab(layout.root, draft)!;
 
@@ -139,10 +169,12 @@ test("replaceTab swaps a draft fork for the created fork in place", () => {
   assert.equal(findPaneWithTab(layout.root, created)?.active, created);
 });
 
-test("setSplitRatio clamps ratios and reconcileLayout prunes removed tabs cleanly", () => {
+test("setSplitRatio clamps ratios and reconcileLayout prunes stale tabs, surfaces new tabs, and respects closed tabs", () => {
   const a1 = agentTabId("a1");
   const a2 = agentTabId("a2");
-  let layout = dropTab(defaultLayout(a1), a2, "p1", "right");
+  const a3 = agentTabId("a3");
+  const files = toolTabId("files");
+  let layout = dropTab(defaultLayout(a1, [a1, a2, files]), a2, "p1", "right");
   assert.equal(layout.root.type, "split");
 
   layout = setSplitRatio(layout, layout.root.id, 0.99);
@@ -151,25 +183,36 @@ test("setSplitRatio clamps ratios and reconcileLayout prunes removed tabs cleanl
   assert.equal(layout.root.type === "split" && layout.root.ratio, 0.15);
 
   // Unchanged reconcile returns the exact same object reference (critical for React memo/effects)
-  assert.strictEqual(reconcileLayout(layout, new Set([a1, a2]), a1), layout);
+  assert.strictEqual(reconcileLayout(layout, [a1, a2, files], a1), layout);
 
-  // If a2 is archived, reconcile collapses back to single pane with a1
-  layout = reconcileLayout(layout, new Set([a1]), a1);
-  assert.equal(layout.root.type, "pane");
-  assert.deepEqual(allPanes(layout.root)[0].tabs, [a1]);
-  assert.strictEqual(reconcileLayout(layout, new Set([a1]), a1), layout);
+  // Newly available tab (a3) is surfaced automatically as an inactive tab before trailing tool tabs
+  const withNew = reconcileLayout(layout, [a1, a2, a3, files], a1);
+  assert.deepEqual(findPaneWithTab(withNew.root, a1)?.tabs, [a1, a3, files]);
+  assert.equal(findPaneWithTab(withNew.root, a1)?.active, a1);
 
-  // If nothing in layout is valid, falls back to fallbackTab (and stays idempotent even if validTabs is empty)
-  layout = reconcileLayout(layout, new Set([a2]), a2);
-  assert.deepEqual(allPanes(layout.root)[0].tabs, [a2]);
-  assert.strictEqual(reconcileLayout(layout, new Set(), a2), layout);
+  // Explicitly closed tab is NOT re-added by reconcileLayout
+  const closedFiles = closeTab(withNew, files);
+  assert.strictEqual(reconcileLayout(closedFiles, [a1, a2, a3, files], a1), closedFiles);
+
+  // If a2 is archived, reconcile collapses back cleanly
+  const pruned = reconcileLayout(layout, [a1, files], a1);
+  assert.equal(pruned.root.type, "pane");
+  assert.deepEqual(allPanes(pruned.root)[0].tabs, [a1, files]);
+  assert.strictEqual(reconcileLayout(pruned, [a1, files], a1), pruned);
+
+  // If nothing in layout is valid, falls back cleanly and stays idempotent even if availableTabs is empty
+  const fallback = reconcileLayout(pruned, [a2], a2);
+  assert.deepEqual(allPanes(fallback.root)[0].tabs, [a2]);
+  assert.strictEqual(reconcileLayout(fallback, [], a2), fallback);
 });
 
-test("parseStoredLayout deduplicates tabs, rejects corrupt entries, and validates focus", () => {
+test("parseStoredLayout deduplicates tabs across root and closed, rejects corrupt entries, and validates focus", () => {
   const a1 = agentTabId("a1");
   const files = toolTabId("files");
+  const term = toolTabId("terminal");
   const parsed = parseStoredLayout({
     focusedPane: "missing",
+    closed: [a1, term, "bad", term],
     root: {
       type: "split",
       id: "s1",
@@ -183,6 +226,7 @@ test("parseStoredLayout deduplicates tabs, rejects corrupt entries, and validate
   assert.equal(parsed.focusedPane, "p1");
   assert.equal(parsed.root.type, "split");
   assert.equal(parsed.root.ratio, 0.85);
+  assert.deepEqual(parsed.closed, [term]);
   const [p1, p2] = allPanes(parsed.root);
   assert.deepEqual(p1.tabs, [a1]);
   assert.equal(p1.active, a1);
@@ -200,9 +244,7 @@ test("dropZoneForPoint maps center and edges accurately with corner tie-breaking
   assert.equal(dropZoneForPoint(rect, 480, 250), "right");
   assert.equal(dropZoneForPoint(rect, 300, 70), "top");
   assert.equal(dropZoneForPoint(rect, 300, 430), "bottom");
-  // Near top-left corner, closer to top than left -> "top"
   assert.equal(dropZoneForPoint(rect, 150, 60), "top");
-  // Near top-left corner, closer to left than top -> "left"
   assert.equal(dropZoneForPoint(rect, 110, 100), "left");
 });
 
@@ -219,25 +261,20 @@ test("computeGeometry returns exact normalized boxes, dividers, and stable pane 
   const a1 = agentTabId("a1");
   const a2 = agentTabId("a2");
   const files = toolTabId("files");
-  let layout = dropTab(defaultLayout(a1), a2, "p1", "left"); // p2 on left, p1 on right
+  let layout = dropTab(defaultLayout(a1), a2, "p1", "left");
   const rightPane = findPaneWithTab(layout.root, a1)!;
-  layout = dropTab(layout, files, rightPane.id, "bottom"); // right side split vertically
+  layout = dropTab(layout, files, rightPane.id, "bottom");
 
   const { panes, splits } = computeGeometry(layout.root);
   assert.equal(panes.length, 3);
   assert.equal(splits.length, 2);
-  // Sorted stably by pane id (p1, p2, p3) regardless of left/right visual order
   assert.deepEqual(
     panes.map((p) => p.pane.id),
     ["p1", "p2", "p3"],
   );
-  // Total normalized area equals 1
   const area = panes.reduce((sum, p) => sum + p.box.w * p.box.h, 0);
   assert.ok(Math.abs(area - 1) < 1e-9, `area=${area}`);
-  const p2 = panes.find((p) => p.pane.id === "p2")!.box;
-  assert.deepEqual(p2, { x: 0, y: 0, w: 0.5, h: 1 });
-  const p1 = panes.find((p) => p.pane.id === "p1")!.box;
-  assert.deepEqual(p1, { x: 0.5, y: 0, w: 0.5, h: 0.5 });
-  const p3 = panes.find((p) => p.pane.id === "p3")!.box;
-  assert.deepEqual(p3, { x: 0.5, y: 0.5, w: 0.5, h: 0.5 });
+  assert.deepEqual(panes.find((p) => p.pane.id === "p2")!.box, { x: 0, y: 0, w: 0.5, h: 1 });
+  assert.deepEqual(panes.find((p) => p.pane.id === "p1")!.box, { x: 0.5, y: 0, w: 0.5, h: 0.5 });
+  assert.deepEqual(panes.find((p) => p.pane.id === "p3")!.box, { x: 0.5, y: 0.5, w: 0.5, h: 0.5 });
 });

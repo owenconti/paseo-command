@@ -1,14 +1,16 @@
 /**
  * Drag-and-drop binary-split tiling workspace for Paseo Command.
  *
- * Renders the top `WorkspaceBar` (all available agents, forks, subagents and
- * tools for the workspace) above a flat-positioned canvas of leaf panes and
- * resizable split dividers computed from the binary-split tree (`computeGeometry`).
+ * Every available workspace tab — all workspace agents, their reply forks and
+ * subagents, plus Files, Terminal and Browser — lives directly inside the tiles'
+ * single unified tab bars (no duplicate top workspace bar). Drag any tab onto
+ * any tile's edge to split left/right/top/bottom, onto a tile's center or tab
+ * bar to stack/reorder, or ⌥-click a tab to split it to the right. Closed tabs
+ * remain available from any tile's + menu alongside New agent and Reset layout.
  *
- * Rendering panes in a flat list sorted by stable `pane.id` guarantees that
- * splitting or collapsing a sibling pane NEVER unmounts or remounts surviving
- * panes — keeping conversation scroll positions, CodeMirror editors, LSP
- * sockets, and native overlays completely intact across every layout edit.
+ * Panes render in a flat list sorted by stable `pane.id` (`computeGeometry`) so
+ * splitting or collapsing a sibling pane NEVER unmounts surviving panes —
+ * keeping scroll positions, CodeMirror/LSP state, and native overlays intact.
  */
 import {
   useCallback,
@@ -21,10 +23,9 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Maximize2, Minimize2, X } from "lucide-react";
+import { Maximize2, Minimize2, Plus, RotateCcw, X } from "lucide-react";
 import {
   activateTab,
-  activeTabInFocusedPane,
   allOpenTabs,
   allPanes,
   closeTab,
@@ -34,6 +35,7 @@ import {
   findPane,
   findPaneWithTab,
   focusPane,
+  isToolTab,
   MAX_RATIO,
   MIN_RATIO,
   setSplitRatio,
@@ -46,7 +48,7 @@ import {
   type WorkspaceLayout,
 } from "./layout";
 import { notifyTileLayout, setTilingDragging } from "./store";
-import { TabGlyph, WorkspaceBar, type WorkspaceTabItem } from "./WorkspaceBar";
+import { TabGlyph, type WorkspaceTabItem } from "./WorkspaceBar";
 import "./tiling.css";
 
 const DRAG_THRESHOLD = 5;
@@ -80,23 +82,19 @@ type PendingDrag = {
 };
 
 export function TilingWorkspace({
-  workspaceLabel,
   items,
   layout,
   maximizedPaneId,
   onLayoutChange,
-  onClickBarTab,
   onToggleMaximize,
   onResetLayout,
   onNewAgent,
   renderTab,
 }: {
-  workspaceLabel?: string;
   items: WorkspaceTabItem[];
   layout: WorkspaceLayout;
   maximizedPaneId: string | null;
   onLayoutChange: (next: WorkspaceLayout) => void;
-  onClickBarTab: (id: TabId, splitSide: boolean) => void;
   onToggleMaximize: (paneId: string | null) => void;
   onResetLayout: () => void;
   onNewAgent?: () => void;
@@ -104,21 +102,48 @@ export function TilingWorkspace({
 }) {
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const openTabs = useMemo(() => allOpenTabs(layout.root), [layout.root]);
+  const closedItems = useMemo(
+    () => items.filter((item) => !openTabs.has(item.id)),
+    [items, openTabs],
+  );
   const panes = useMemo(() => allPanes(layout.root), [layout.root]);
   const geometry = useMemo(() => computeGeometry(layout.root), [layout.root]);
   const tabCount = useMemo(() => totalTabs(layout.root), [layout.root]);
-  const focusedTab = activeTabInFocusedPane(layout);
   const maximizedPane = maximizedPaneId ? findPane(layout.root, maximizedPaneId) : null;
+  const canReset = panes.length > 1 || closedItems.length > 0;
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef<PendingDrag | null>(null);
   const suppressClickRef = useRef(false);
   const [drag, setDrag] = useState<ActiveDrag | null>(null);
+  const [menuState, setMenuState] = useState<{ paneId: string; left: number; top: number } | null>(null);
   const dragRef = useRef<ActiveDrag | null>(null);
   dragRef.current = drag;
 
   const latestRef = useRef({ layout, onLayoutChange, maximizedPaneId, onToggleMaximize });
   latestRef.current = { layout, onLayoutChange, maximizedPaneId, onToggleMaximize };
+
+  // Close the pane + menu on outside pointerdown or Escape.
+  useEffect(() => {
+    if (!menuState) return;
+    const onDown = (e: PointerEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.(".wt-add-wrap, .wt-add-menu")) return;
+      setMenuState(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setMenuState(null);
+      }
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [menuState]);
 
   /** Hit-tests all visible tile headers and bodies under viewport point `(x, y)`. */
   const hitTest = useCallback((x: number, y: number, tabId: TabId, sourcePaneId: string | null): DragTarget | null => {
@@ -193,6 +218,7 @@ export function TilingWorkspace({
         const dy = e.clientY - pending.startY;
         if (dx * dx + dy * dy < DRAG_THRESHOLD * DRAG_THRESHOLD) return;
         pendingRef.current = null;
+        setMenuState(null);
         setTilingDragging(true);
         const target = hitTest(e.clientX, e.clientY, pending.tabId, pending.sourcePaneId);
         setDrag({
@@ -254,20 +280,13 @@ export function TilingWorkspace({
     };
   }, []);
 
-  const handleBarClick = useCallback(
-    (id: TabId, splitSide: boolean) => {
-      if (suppressClickRef.current) return;
-      onClickBarTab(id, splitSide);
-    },
-    [onClickBarTab],
-  );
-
   const renderPane = (pane: TilePane, box: TileBox) => {
     const isFocused = layout.focusedPane === pane.id;
     const isMax = maximizedPane?.id === pane.id;
     const isHidden = !!maximizedPane && !isMax;
     const canClose = tabCount > 1;
     const canMaximize = panes.length > 1 || isMax;
+    const menuOpen = menuState?.paneId === pane.id;
     const bodyTarget = !isHidden && drag?.target?.kind === "body" && drag.target.paneId === pane.id ? drag.target : null;
     const tabbarTarget = !isHidden && drag?.target?.kind === "tabbar" && drag.target.paneId === pane.id ? drag.target : null;
 
@@ -298,60 +317,97 @@ export function TilingWorkspace({
         }}
       >
         <div className="wt-pane-head">
-          <div className="wt-pane-tabs" role="tablist" aria-label="Pane tabs">
-            {pane.tabs.map((tabId) => {
+          <div className="wt-pane-tabs" role="tablist" aria-label="Workspace tabs">
+            {pane.tabs.map((tabId, idx) => {
               const meta: WorkspaceTabItem = itemMap.get(tabId) ?? { id: tabId, kind: "agent", label: tabId };
               const selected = pane.active === tabId;
               const draggingThis = drag?.tabId === tabId;
+              const prevTab = idx > 0 ? pane.tabs[idx - 1] : null;
+              const showToolSep = prevTab !== null && !isToolTab(prevTab) && isToolTab(tabId);
               return (
                 <div
                   key={tabId}
-                  className="wt-tab"
-                  data-tab-id={tabId}
-                  data-kind={meta.kind}
-                  data-selected={selected || undefined}
-                  data-dragging={draggingThis || undefined}
-                  onPointerDown={(e) => {
-                    if (e.button === 1 && canClose) {
-                      e.preventDefault();
-                      onLayoutChange(closeTab(layout, tabId));
-                      return;
-                    }
-                    startDrag(e, tabId, pane.id);
-                  }}
+                  className="wt-tab-slot"
                 >
-                  <button
-                    type="button"
-                    role="tab"
-                    className="wt-tab-btn"
-                    aria-selected={selected}
-                    title={`${meta.tooltip ?? meta.label} (drag to move or split)`}
-                    onClick={() => {
-                      if (suppressClickRef.current) return;
-                      onLayoutChange(activateTab(layout, pane.id, tabId));
+                  {showToolSep && <span className="wt-tab-sep" aria-hidden="true" />}
+                  <div
+                    className="wt-tab"
+                    data-tab-id={tabId}
+                    data-kind={meta.kind}
+                    data-state={meta.state}
+                    data-tone={meta.forkTone}
+                    data-selected={selected || undefined}
+                    data-dragging={draggingThis || undefined}
+                    onPointerDown={(e) => {
+                      if (e.button === 1 && canClose) {
+                        e.preventDefault();
+                        onLayoutChange(closeTab(layout, tabId));
+                        return;
+                      }
+                      startDrag(e, tabId, pane.id);
                     }}
                   >
-                    <TabGlyph item={meta} />
-                    <span className="wt-tab-label">{meta.label}</span>
-                    {meta.badge ? <span className="wt-tab-badge">{meta.badge}</span> : null}
-                  </button>
-                  {canClose && (
                     <button
                       type="button"
-                      className="wt-tab-close"
-                      aria-label={`Close ${meta.label}`}
-                      data-tip={`Close ${meta.label}`}
+                      role="tab"
+                      className="wt-tab-btn"
+                      aria-selected={selected}
+                      title={`${meta.tooltip ?? meta.label} — drag to tile, ⌥-click to split right`}
                       onClick={(e) => {
-                        e.stopPropagation();
-                        onLayoutChange(closeTab(layout, tabId));
+                        if (suppressClickRef.current) return;
+                        if (e.altKey && pane.tabs.length > 1) {
+                          onLayoutChange(dropTab(layout, tabId, pane.id, "right"));
+                          return;
+                        }
+                        onLayoutChange(activateTab(layout, pane.id, tabId));
                       }}
                     >
-                      <X size={12} aria-hidden="true" />
+                      <TabGlyph item={meta} />
+                      <span className="wt-tab-label">{meta.label}</span>
+                      {meta.badge ? <span className="wt-tab-badge">{meta.badge}</span> : null}
                     </button>
-                  )}
+                    {canClose && (
+                      <button
+                        type="button"
+                        className="wt-tab-close"
+                        aria-label={`Close ${meta.label}`}
+                        data-tip={`Close ${meta.label}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onLayoutChange(closeTab(layout, tabId));
+                        }}
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
+            <div className="wt-add-wrap">
+              <button
+                type="button"
+                className="wt-pane-action wt-pane-add"
+                aria-label="Open tab or workspace action"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                data-has-closed={closedItems.length > 0 || undefined}
+                data-tip={closedItems.length > 0 ? `Reopen closed tabs (${closedItems.length}) or start a new agent` : "New agent or workspace layout"}
+                onClick={(e) => {
+                  if (menuOpen) {
+                    setMenuState(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
+                  const left = Math.max(8, Math.min(rect.left, vw - 240));
+                  setMenuState({ paneId: pane.id, left, top: rect.bottom + 4 });
+                }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {closedItems.length > 0 && <span className="wt-add-count">{closedItems.length}</span>}
+              </button>
+            </div>
           </div>
           {tabbarTarget && (
             <div className="wt-tab-insert" style={{ left: `${Math.max(2, tabbarTarget.indicatorX)}px` }} aria-hidden="true" />
@@ -391,17 +447,6 @@ export function TilingWorkspace({
 
   return (
     <div className="wt-workspace" data-dragging={drag ? "true" : undefined}>
-      <WorkspaceBar
-        workspaceLabel={workspaceLabel}
-        items={items}
-        openTabs={openTabs}
-        focusedTab={focusedTab}
-        canReset={panes.length > 1}
-        onClickTab={handleBarClick}
-        onStartDrag={startDrag}
-        onNewAgent={onNewAgent}
-        onResetLayout={onResetLayout}
-      />
       <div className="wt-canvas" ref={canvasRef}>
         {geometry.panes.map(({ pane, box }) => renderPane(pane, box))}
         {!maximizedPane &&
@@ -417,6 +462,68 @@ export function TilingWorkspace({
             />
           ))}
       </div>
+      {menuState && (
+        <div
+          className="wt-add-menu popover-menu"
+          role="menu"
+          aria-label="Workspace tabs and actions"
+          style={{ left: `${Math.round(menuState.left)}px`, top: `${Math.round(menuState.top)}px` }}
+        >
+          {closedItems.length > 0 && (
+            <>
+              <div className="wt-add-heading">Closed tabs</div>
+              {closedItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  className="wt-add-item"
+                  data-tab-id={item.id}
+                  onPointerDown={(e) => startDrag(e, item.id, null)}
+                  onClick={(e) => {
+                    if (suppressClickRef.current) return;
+                    const paneId = menuState.paneId;
+                    setMenuState(null);
+                    onLayoutChange(dropTab(layout, item.id, paneId, e.altKey ? "right" : "center"));
+                  }}
+                >
+                  <TabGlyph item={item} />
+                  <span className="wt-add-label">{item.label}</span>
+                </button>
+              ))}
+              <div className="wt-add-sep" role="separator" />
+            </>
+          )}
+          {onNewAgent && (
+            <button
+              type="button"
+              role="menuitem"
+              className="wt-add-item"
+              onClick={() => {
+                setMenuState(null);
+                onNewAgent();
+              }}
+            >
+              <Plus size={13} aria-hidden="true" className="wt-glyph-icon" />
+              <span className="wt-add-label">New agent in workspace</span>
+            </button>
+          )}
+          {canReset && (
+            <button
+              type="button"
+              role="menuitem"
+              className="wt-add-item"
+              onClick={() => {
+                setMenuState(null);
+                onResetLayout();
+              }}
+            >
+              <RotateCcw size={13} aria-hidden="true" className="wt-glyph-icon" />
+              <span className="wt-add-label">Reset workspace layout</span>
+            </button>
+          )}
+        </div>
+      )}
       {drag && ghostItem && (
         <div
           className="wt-drag-ghost"

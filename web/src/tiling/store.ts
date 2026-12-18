@@ -6,13 +6,13 @@
 import { useSyncExternalStore } from "react";
 import { readStore, writeStore } from "../api";
 import {
-  allOpenTabs,
   allPanes,
   closeTab,
-  closeTools,
   defaultLayout,
   findPane,
   findPaneWithTab,
+  hideTools,
+  hideToolTab,
   isToolTab,
   openTab,
   parseStoredLayout,
@@ -97,19 +97,21 @@ export function notifyTileLayout() {
   }
 }
 
-const defaultCache = new Map<TabId, WorkspaceLayout>();
-function cachedDefaultLayout(tab: TabId): WorkspaceLayout {
-  let layout = defaultCache.get(tab);
+const defaultCache = new Map<string, WorkspaceLayout>();
+function cachedDefaultLayout(primaryTab: TabId, initialTabs?: TabId[]): WorkspaceLayout {
+  const key = initialTabs?.length ? `${primaryTab}\0${initialTabs.join("\0")}` : primaryTab;
+  let layout = defaultCache.get(key);
   if (!layout) {
-    layout = defaultLayout(tab);
-    defaultCache.set(tab, layout);
+    layout = defaultLayout(primaryTab, initialTabs);
+    if (defaultCache.size > 100) defaultCache.clear();
+    defaultCache.set(key, layout);
   }
   return layout;
 }
 
-/** Current layout for `wsKey` (falls back to a single pane with `fallbackTab` if none saved yet). */
-export function getWorkspaceLayout(wsKey: string, fallbackTab: TabId): WorkspaceLayout {
-  return entries[wsKey]?.layout ?? cachedDefaultLayout(fallbackTab);
+/** Current layout for `wsKey` (falls back to a single pane with `initialTabs` / `fallbackTab` if none saved yet). */
+export function getWorkspaceLayout(wsKey: string, fallbackTab: TabId, initialTabs?: TabId[]): WorkspaceLayout {
+  return entries[wsKey]?.layout ?? cachedDefaultLayout(fallbackTab, initialTabs);
 }
 
 export function hasStoredWorkspaceLayout(wsKey: string): boolean {
@@ -150,66 +152,69 @@ export function updateWorkspaceLayout(
   wsKey: string,
   fallbackTab: TabId,
   fn: (layout: WorkspaceLayout) => WorkspaceLayout,
-  opts?: { lastTool?: ToolKind },
+  opts?: { lastTool?: ToolKind; initialTabs?: TabId[] },
 ) {
-  const current = getWorkspaceLayout(wsKey, fallbackTab);
+  const current = getWorkspaceLayout(wsKey, fallbackTab, opts?.initialTabs);
   const next = fn(current);
   setWorkspaceLayout(wsKey, next, opts);
 }
 
-export function openWorkspaceTab(wsKey: string, fallbackTab: TabId, tab: TabId, mode: OpenMode = "active") {
+export function openWorkspaceTab(
+  wsKey: string,
+  fallbackTab: TabId,
+  tab: TabId,
+  mode: OpenMode = "active",
+  initialTabs?: TabId[],
+) {
   const tool = tab === "tool:files" ? "files" : tab === "tool:terminal" ? "terminal" : tab === "tool:browser" ? "browser" : undefined;
-  updateWorkspaceLayout(wsKey, fallbackTab, (l) => openTab(l, tab, mode), tool ? { lastTool: tool } : undefined);
+  updateWorkspaceLayout(wsKey, fallbackTab, (l) => openTab(l, tab, mode), { ...(tool ? { lastTool: tool } : {}), initialTabs });
   // Opening/focusing a tab in a non-maximized pane restores splits so the user sees it immediately.
   const maxId = maximized[wsKey];
   if (maxId) {
-    const pane = findPaneWithTab(getWorkspaceLayout(wsKey, fallbackTab).root, tab);
+    const pane = findPaneWithTab(getWorkspaceLayout(wsKey, fallbackTab, initialTabs).root, tab);
     if (pane && pane.id !== maxId) setMaximizedPane(wsKey, null);
   }
 }
 
-export function closeWorkspaceTab(wsKey: string, fallbackTab: TabId, tab: TabId) {
-  updateWorkspaceLayout(wsKey, fallbackTab, (l) => closeTab(l, tab));
+export function closeWorkspaceTab(wsKey: string, fallbackTab: TabId, tab: TabId, initialTabs?: TabId[]) {
+  updateWorkspaceLayout(wsKey, fallbackTab, (l) => closeTab(l, tab), { initialTabs });
 }
 
-export function replaceWorkspaceTab(wsKey: string, fallbackTab: TabId, oldTab: TabId, newTab: TabId) {
-  updateWorkspaceLayout(wsKey, fallbackTab, (l) => replaceTab(l, oldTab, newTab));
+export function replaceWorkspaceTab(wsKey: string, fallbackTab: TabId, oldTab: TabId, newTab: TabId, initialTabs?: TabId[]) {
+  updateWorkspaceLayout(wsKey, fallbackTab, (l) => replaceTab(l, oldTab, newTab), { initialTabs });
 }
 
-export function toggleWorkspaceTool(wsKey: string, fallbackTab: TabId, tool: ToolKind) {
+export function toggleWorkspaceTool(wsKey: string, fallbackTab: TabId, tool: ToolKind, initialTabs?: TabId[]) {
   const tab = toolTabId(tool);
-  const current = getWorkspaceLayout(wsKey, fallbackTab);
+  const current = getWorkspaceLayout(wsKey, fallbackTab, initialTabs);
   const pane = findPaneWithTab(current.root, tab);
   if (pane && pane.active === tab) {
-    closeWorkspaceTab(wsKey, fallbackTab, tab);
+    updateWorkspaceLayout(wsKey, fallbackTab, (l) => hideToolTab(l, tab), { lastTool: tool, initialTabs });
   } else {
-    openWorkspaceTab(wsKey, fallbackTab, tab, "tool");
+    openWorkspaceTab(wsKey, fallbackTab, tab, "tool", initialTabs);
   }
 }
 
-/** ⌥⌘B: hides every open tool tab if any are open, else reopens the last-used tool. */
-export function toggleWorkspaceTools(wsKey: string, fallbackTab: TabId): ToolKind | null {
-  const current = getWorkspaceLayout(wsKey, fallbackTab);
-  const openTools = [...allOpenTabs(current.root)].filter(isToolTab);
-  if (openTools.length > 0) {
-    // Remember the active tool (or first open tool) before closing.
+/** ⌥⌘B: hides every visible tool pane (docking tool tabs back into the conversation pane), else reopens the last-used tool. */
+export function toggleWorkspaceTools(wsKey: string, fallbackTab: TabId, initialTabs?: TabId[]): ToolKind | null {
+  const current = getWorkspaceLayout(wsKey, fallbackTab, initialTabs);
+  const visibleToolPanes = allPanes(current.root).filter((p) => isToolTab(p.active));
+  if (visibleToolPanes.length > 0) {
     const focused = findPane(current.root, current.focusedPane);
     const activeTool =
-      focused && isToolTab(focused.active)
-        ? focused.active
-        : allPanes(current.root).find((p) => isToolTab(p.active))?.active ?? openTools[0];
-    const kind = (activeTool?.slice("tool:".length) || "files") as ToolKind;
-    updateWorkspaceLayout(wsKey, fallbackTab, (l) => closeTools(l), { lastTool: kind });
+      focused && isToolTab(focused.active) ? focused.active : visibleToolPanes[0].active;
+    const kind = (activeTool.slice("tool:".length) || "files") as ToolKind;
+    updateWorkspaceLayout(wsKey, fallbackTab, (l) => hideTools(l), { lastTool: kind, initialTabs });
     return null;
   }
   const kind = lastWorkspaceTool(wsKey);
-  openWorkspaceTab(wsKey, fallbackTab, toolTabId(kind), "tool");
+  openWorkspaceTab(wsKey, fallbackTab, toolTabId(kind), "tool", initialTabs);
   return kind;
 }
 
-export function resetWorkspaceLayout(wsKey: string, primaryTab: TabId) {
+export function resetWorkspaceLayout(wsKey: string, primaryTab: TabId, initialTabs?: TabId[]) {
   maximized = { ...maximized, [wsKey]: null };
-  setWorkspaceLayout(wsKey, defaultLayout(primaryTab));
+  setWorkspaceLayout(wsKey, defaultLayout(primaryTab, initialTabs));
 }
 
 export function setMaximizedPane(wsKey: string, paneId: string | null) {
@@ -219,10 +224,14 @@ export function setMaximizedPane(wsKey: string, paneId: string | null) {
   notifyTileLayout();
 }
 
-export function useWorkspaceLayout(wsKey: string | undefined, fallbackTab: TabId | undefined): WorkspaceLayout | null {
+export function useWorkspaceLayout(
+  wsKey: string | undefined,
+  fallbackTab: TabId | undefined,
+  initialTabs?: TabId[],
+): WorkspaceLayout | null {
   const entry = useSyncExternalStore(subscribe, () => (wsKey ? entries[wsKey] : undefined));
   if (!wsKey || !fallbackTab) return null;
-  return entry?.layout ?? cachedDefaultLayout(fallbackTab);
+  return entry?.layout ?? cachedDefaultLayout(fallbackTab, initialTabs);
 }
 
 export function useMaximizedPane(wsKey: string | undefined): string | null {

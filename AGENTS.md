@@ -211,11 +211,12 @@ and GitHub publication; report the published version and release link.
   Tests include `server/api/hq.test.ts` and `e2e/crew.e2e.ts`.
 - Workspace tiling (`web/src/tiling/layout.ts`, `store.ts`, `WorkspaceBar.tsx`, `TilingWorkspace.tsx`, `tiling.css`):
   On Command, every open agent renders inside its workspace's customizable binary-split tiling canvas (`tiling:workspaces`
-  in localStorage, per workspace, LRU 200). The top `WorkspaceBar` lists every tab available for the workspace — all
-  workspace agents, their reply forks (`TiledForkPane`) and subagents, plus `Files`, `Terminal` and `Browser` — distinguishing
-  open, focused and available tabs. Clicking focuses/opens (`⌥`-click splits right; tools and forks split beside a single
-  pane); pointer-dragging any chip or pane tab splits left/right/top/bottom, stacks in a pane's center, or reorders in a
-  pane's tab bar. Panes render flat from `computeGeometry` sorted by `pane.id` so splits/collapses never unmount surviving
+  in localStorage, per workspace, LRU 200). All available workspace tabs — every workspace agent, their reply forks
+  (`TiledForkPane`) and subagents, plus `Files`, `Terminal` and `Browser` — live directly in each tile's single unified
+  tab bar (no duplicate top bar). Clicking switches tabs in a pane (`⌥`-click splits right; tool shortcuts and fork markers
+  split beside a single pane); pointer-dragging any tab splits left/right/top/bottom, stacks in a pane's center, or reorders
+  in a pane's tab bar. Closed tabs (`layout.closed`) remain re-openable/draggable from any pane's `+` menu alongside New agent
+  and Reset layout. Panes render flat from `computeGeometry` sorted by `pane.id` so splits/collapses never unmount surviving
   panes (preserving scroll, CodeMirror/LSP and overlays). `TILING_DRAG_EVENT` covers native `WorkspaceTerminal`/`BoardBrowser`
   overlays while dragging; `TILE_LAYOUT_EVENT` re-measures them on split resizes. Only the focused tile owns `#composer`
   and `⌘K` agent actions; `⇧⌘D` falls back to any visible tiled conversation. Tests: `tiling/layout.test.ts`, `e2e/tiling.e2e.ts`.

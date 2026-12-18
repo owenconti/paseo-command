@@ -109,7 +109,7 @@ const CREW: Group = {
     { keys: [["Enter"]], label: "Open the robot, workspace or project" },
     { keys: [["Esc"]], label: "In a browser: back to the crew from the conversation, once out of its message box (the macOS app's Command tab stays: ⌘1 opens HQ, where you can open the Crew map)" },
     { keys: [["←"], ["→"]], label: "On a workspace tile divider: resize split columns (↑/↓ for rows, ⇧ for bigger steps, double-click for 50/50)" },
-    { keys: [["Drag"]], label: "Drag any tab from the workspace bar or a tile header onto a tile's edge to split or its center/tab bar to stack (⌥-click a workspace tab to split right)" },
+    { keys: [["Drag"]], label: "Drag any tab onto a tile's edge to split or its center/tab bar to stack (⌥-click a tab to split right; + reopens closed tabs)" },
     { keys: [["B"]], label: "Show or hide the open robot's browser beside its conversation (the macOS app's)" },
     { keys: [["F"]], label: "Show or hide its workspace's Files tab beside the conversation" },
     { keys: [["⇧", "⌘", "W"]], label: "Hide the browser, from its page or a field too" },

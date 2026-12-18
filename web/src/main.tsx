@@ -149,6 +149,7 @@ import {
 import {
   closeWorkspaceTab,
   getWorkspaceLayout,
+  hasStoredWorkspaceLayout,
   openWorkspaceTab,
   replaceWorkspaceTab,
   resetWorkspaceLayout,
@@ -878,7 +879,7 @@ function App() {
   const tilingWsKey = agent ? wsKeyOfAgent(agent) : undefined;
   const primaryTabId = agent ? agentTabId(agent.id) : undefined;
   const allForks = useAllForks();
-  const rawLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
+  const storedLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
   const maximizedPaneId = useMaximizedPane(tilingWsKey);
 
   // All non-HQ agents belonging to the currently open workspace (always includes `agent`).
@@ -889,9 +890,9 @@ function App() {
     return list.some((a) => a.id === agent.id) ? list : [agent, ...list];
   }, [agent, agentWorkspace, agentsAt]);
 
-  const rawOpenTabs = useMemo(
-    () => (rawLayout ? allOpenTabs(rawLayout.root) : new Set<TabId>()),
-    [rawLayout],
+  const storedOpenTabs = useMemo(
+    () => (storedLayout ? allOpenTabs(storedLayout.root) : new Set<TabId>()),
+    [storedLayout],
   );
 
   // Build every available tab for this workspace (agents, forks, subagents, plus Files, Terminal, Browser).
@@ -928,10 +929,11 @@ function App() {
         label: name,
         tooltip: name,
         state: stateOfAgent(a),
+        provider: a.provider,
       });
       const forks = allForks.get(forkAgentKey(a.host, daemonAgentId(a))) ?? [];
       const draftTab = forkTabId(a.id, "draft");
-      if (getForkDraft(a.id).quotes.length > 0 || rawOpenTabs.has(draftTab)) {
+      if (getForkDraft(a.id).quotes.length > 0 || storedOpenTabs.has(draftTab)) {
         items.push({
           id: draftTab,
           kind: "fork",
@@ -943,7 +945,7 @@ function App() {
       }
       for (const f of forks) {
         const fTab = forkTabId(a.id, f.id);
-        if (f.closedAt && !rawOpenTabs.has(fTab)) continue;
+        if (f.closedAt && !storedOpenTabs.has(fTab)) continue;
         const st = forkState(f);
         items.push({
           id: fTab,
@@ -959,7 +961,7 @@ function App() {
       for (const s of subs) {
         const sTab = subagentTabId(a.id, s.id);
         const working = subagentWorking(s);
-        const isOpen = rawOpenTabs.has(sTab);
+        const isOpen = storedOpenTabs.has(sTab);
         if (!working && !isOpen) {
           if (finishedShown >= 3) continue;
           finishedShown++;
@@ -1003,21 +1005,25 @@ function App() {
       });
     }
     return items;
-  }, [agent, wsAgents, agentWorkspace?.branch, stateOfAgent, allForks, rawOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length]);
+  }, [agent, wsAgents, agentWorkspace?.branch, stateOfAgent, allForks, storedOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length]);
 
-  // Reconcile stored layout against live workspace tabs without dropping fork tabs whose list is still loading.
+  const workspaceTabIds = useMemo(() => workspaceTabs.map((t) => t.id), [workspaceTabs]);
+  const rawLayout = useWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds);
+
+  // Reconcile layout against live workspace tabs: drop stale tabs, surface newly available ones without stealing focus,
+  // and keep open fork tabs whose list is still loading.
   const activeLayout = useMemo<WorkspaceLayout | null>(() => {
     if (!rawLayout || !primaryTabId) return null;
-    const valid = new Set(workspaceTabs.map((t) => t.id));
+    const keepOpen = new Set<TabId>();
     const wsAgentIds = new Set(wsAgents.map((a) => a.id));
-    for (const tab of rawOpenTabs) {
+    for (const tab of allOpenTabs(rawLayout.root)) {
       const parsed = parseTabId(tab);
-      if (parsed?.kind === "fork" && wsAgentIds.has(parsed.agentId)) valid.add(tab);
+      if (parsed?.kind === "fork" && wsAgentIds.has(parsed.agentId)) keepOpen.add(tab);
     }
-    return reconcileLayout(rawLayout, valid, primaryTabId);
-  }, [rawLayout, primaryTabId, workspaceTabs, wsAgents, rawOpenTabs]);
+    return reconcileLayout(rawLayout, workspaceTabIds, primaryTabId, keepOpen);
+  }, [rawLayout, primaryTabId, workspaceTabIds, wsAgents]);
 
-  // Persist reconciliation when stale tabs (e.g. an archived agent) were dropped.
+  // Persist reconciliation when a stored layout was pruned or had newly-arrived workspace tabs surfaced.
   useEffect(() => {
     if (tilingWsKey && rawLayout && activeLayout && activeLayout !== rawLayout) {
       setWorkspaceLayout(tilingWsKey, activeLayout);
@@ -1064,7 +1070,7 @@ function App() {
   useEffect(() => {
     if (!tiledCommand || !tilingWsKey || !primaryTabId || !selId) return;
     const desired = selSub ? subagentTabId(selId, selSub) : agentTabId(selId);
-    const current = getWorkspaceLayout(tilingWsKey, primaryTabId);
+    const current = getWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds);
     const focused = activeTabInFocusedPane(current);
     const focusedP = parseTabId(focused);
     // Keep focus when the user is already viewing a fork of this agent, or a tool while this agent is visible.
@@ -1073,9 +1079,9 @@ function App() {
       if (focusedP.kind === "tool" && allPanes(current.root).some((p) => p.active === desired)) return;
     }
     if (focused !== desired) {
-      openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active");
+      openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", workspaceTabIds);
     }
-  }, [tiledCommand, tilingWsKey, primaryTabId, selId, selSub]);
+  }, [tiledCommand, tilingWsKey, primaryTabId, selId, selSub, workspaceTabIds]);
 
   // Open a fork tab in its agent's workspace layout (reopening it on the server if closed).
   const openForkTab = useCallback(
@@ -1093,18 +1099,32 @@ function App() {
             .catch((e) => setNotice(errorMessage(e)));
         }
       }
-      openWorkspaceTab(key, fallback, forkTabId(target.id, forkId), "fork");
+      openWorkspaceTab(
+        key,
+        fallback,
+        forkTabId(target.id, forkId),
+        "fork",
+        key === tilingWsKey ? workspaceTabIds : undefined,
+      );
     },
-    [agents, wsKeyOfAgent, allForks],
+    [agents, wsKeyOfAgent, allForks, tilingWsKey, workspaceTabIds],
   );
 
   const focusAgentTab = useCallback(
     (targetAgentId: string) => {
       const target = agents.find((a) => a.id === targetAgentId);
       if (!target) return;
-      openWorkspaceTab(wsKeyOfAgent(target), agentTabId(target.id), agentTabId(target.id), "active");
+      const key = wsKeyOfAgent(target);
+      if (!hasStoredWorkspaceLayout(key) && key !== tilingWsKey) return;
+      openWorkspaceTab(
+        key,
+        agentTabId(target.id),
+        agentTabId(target.id),
+        "active",
+        key === tilingWsKey ? workspaceTabIds : undefined,
+      );
     },
-    [agents, wsKeyOfAgent],
+    [agents, wsKeyOfAgent, tilingWsKey, workspaceTabIds],
   );
 
   // Keep a ref for event listeners (FILES_ASK_EVENT, shortcuts, browser auto-open).
@@ -1112,6 +1132,7 @@ function App() {
     agentOpen: false,
     wsKey: tilingWsKey,
     primaryTab: primaryTabId,
+    initialTabs: workspaceTabIds,
     agentId: agent?.id,
     codeShown,
     terminalShown,
@@ -1123,6 +1144,7 @@ function App() {
     agentOpen: !!agent,
     wsKey: tilingWsKey,
     primaryTab: primaryTabId,
+    initialTabs: workspaceTabIds,
     agentId: agent?.id,
     codeShown,
     terminalShown,
@@ -1141,7 +1163,7 @@ function App() {
       if (!(event as CustomEvent<FilesAsk>).detail) return;
       if (routing.current.hqShown && now.agentId)
         setSelection({ type: "agent", id: now.agentId });
-      openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId("files"), "tool");
+      openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId("files"), "tool", now.initialTabs);
       postAppMenu("command");
     };
     window.addEventListener(FILES_ASK_EVENT, ask);
@@ -1149,11 +1171,11 @@ function App() {
   }, []);
 
   const toggleBrowser = () =>
-    tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "browser");
+    tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "browser", workspaceTabIds);
   const toggleTerminal = () =>
-    tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "terminal");
+    tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "terminal", workspaceTabIds);
   const toggleCode = () =>
-    tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "files");
+    tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "files", workspaceTabIds);
 
   // ⇧⌘F, ⇧⌘T, ⇧⌘B, ⌥⌘B, and ⇧⌘D (from anywhere, including the macOS app's View menu).
   useEffect(() => {
@@ -1168,7 +1190,7 @@ function App() {
       if (routing.current.hqShown && now.agentId)
         setSelection({ type: "agent", id: now.agentId });
       if (macApp()) postAppMenu("command");
-      openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId(tool), "tool");
+      openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId(tool), "tool", now.initialTabs);
       // Already shown: give it the keyboard (a new one takes it as it's placed).
       if (tool === "terminal" && now.terminalShown) focusEditor();
       if (tool === "browser" && now.browserShown) browserDo("focus");
@@ -1178,13 +1200,13 @@ function App() {
     const offFiles = onAppCommand("tools-files", () => show("files"));
     const offTerminal = onAppCommand("tools-terminal", () => show("terminal"));
     const offBrowser = onAppCommand("tools-browser", () => show("browser"));
-    // ⌥⌘B: hides all open tool tiles (or brings back the last tool used for this workspace).
+    // ⌥⌘B: hides all visible tool splits (or brings back the last tool used for this workspace).
     const offToggle = onAppCommand("tools-toggle", () => {
       const now = tilingRef.current;
       if (!now.agentOpen || !now.wsKey || !now.primaryTab)
         return setNotice("Open an agent to show its tools.");
       if (macApp()) postAppMenu("command");
-      toggleWorkspaceTools(now.wsKey, now.primaryTab);
+      toggleWorkspaceTools(now.wsKey, now.primaryTab, now.initialTabs);
     });
     const offComposer = onAppCommand("focus-composer", () => {
       if (macApp() && tilingRef.current.agentOpen && !routing.current.hqShown) postAppMenu("command");
@@ -1236,6 +1258,7 @@ function App() {
     open: crewBrowsing ? agent : undefined,
     wsKey: tilingWsKey,
     primaryTab: primaryTabId,
+    initialTabs: workspaceTabIds,
     codeShown,
     terminalShown,
     said: new Map<string, number>(),
@@ -1245,6 +1268,7 @@ function App() {
     open: crewBrowsing ? agent : undefined,
     wsKey: tilingWsKey,
     primaryTab: primaryTabId,
+    initialTabs: workspaceTabIds,
     codeShown,
     terminalShown,
   });
@@ -1259,7 +1283,7 @@ function App() {
           // While Files or Terminal shows, the Browser chip counts the tab instead of taking their place.
           if (!browserFollowsSetting() || now.terminalShown || now.codeShown) return;
           browserDo("select", { tab: event.tab });
-          openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId("browser"), "tool");
+          openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId("browser"), "tool", now.initialTabs);
           return;
         }
         if (Date.now() - (now.said.get(opener.id) ?? 0) < 30000) return;
@@ -2109,7 +2133,7 @@ function App() {
   const browserEntries =
     agent && tiledCommand
       ? [
-          ...(activePaneCount > 1 && tilingWsKey && primaryTabId
+          ...((activePaneCount > 1 || (activeLayout?.closed?.length ?? 0) > 0) && tilingWsKey && primaryTabId
             ? [
                 {
                   id: "workspace-layout-reset",
@@ -2117,7 +2141,7 @@ function App() {
                   page: "Command" as const,
                   label: "Reset workspace layout to a single pane",
                   keywords: "tile split panes grid reset layout workspace tabs",
-                  run: () => resetWorkspaceLayout(tilingWsKey, primaryTabId),
+                  run: () => resetWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds),
                 },
               ]
             : []),
@@ -3471,7 +3495,6 @@ function App() {
   const tiledWorkspaceNode =
     tiledCommand && tilingWsKey && primaryTabId && activeLayout && agent ? (
       <TilingWorkspace
-        workspaceLabel={agentWorkspace ? placeText(agentWorkspace.name, "Workspace") : undefined}
         items={workspaceTabs}
         layout={activeLayout}
         maximizedPaneId={maximizedPaneId}
@@ -3492,22 +3515,8 @@ function App() {
             }
           }
         }}
-        onClickBarTab={(id, splitSide) => {
-          const parsed = parseTabId(id);
-          const mode = splitSide
-            ? "side"
-            : parsed?.kind === "tool"
-              ? "tool"
-              : parsed?.kind === "fork"
-                ? "fork"
-                : "active";
-          openWorkspaceTab(tilingWsKey, primaryTabId, id, mode);
-          if (parsed?.kind === "agent") setSelection({ type: "agent", id: parsed.agentId });
-          else if (parsed?.kind === "subagent") setSelection({ type: "agent", id: parsed.agentId, subagent: parsed.subagentId });
-          else if (parsed?.kind === "fork") setSelection({ type: "agent", id: parsed.agentId });
-        }}
         onToggleMaximize={(paneId) => setMaximizedPane(tilingWsKey, paneId)}
-        onResetLayout={() => resetWorkspaceLayout(tilingWsKey, primaryTabId)}
+        onResetLayout={() => resetWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds)}
         onNewAgent={() =>
           openDispatch(
             agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
@@ -3567,7 +3576,7 @@ function App() {
                     }}
                     onNewAgent={() => openDispatch()}
                     onOpenSubagent={(subId) => {
-                      openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active");
+                      openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active", workspaceTabIds);
                       choose({ type: "agent", id: tabAgent.id, subagent: subId });
                     }}
                     position={focused ? position : undefined}
@@ -3591,10 +3600,11 @@ function App() {
                     primaryTabId,
                     forkTabId(tabAgent.id, "draft"),
                     forkTabId(tabAgent.id, created.id),
+                    workspaceTabIds,
                   )
                 }
                 onClosed={(closedId) =>
-                  closeWorkspaceTab(tilingWsKey, primaryTabId, forkTabId(tabAgent.id, closedId))
+                  closeWorkspaceTab(tilingWsKey, primaryTabId, forkTabId(tabAgent.id, closedId), workspaceTabIds)
                 }
                 onNotice={setNotice}
               />
@@ -3611,11 +3621,11 @@ function App() {
                 subagent={sub}
                 parentName={agentName(tabAgent, workspaceOf(tabAgent)?.branch)}
                 onParent={() => {
-                  openWorkspaceTab(tilingWsKey, primaryTabId, agentTabId(tabAgent.id), "active");
+                  openWorkspaceTab(tilingWsKey, primaryTabId, agentTabId(tabAgent.id), "active", workspaceTabIds);
                   choose({ type: "agent", id: tabAgent.id });
                 }}
                 onOpen={(subId) => {
-                  openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active");
+                  openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active", workspaceTabIds);
                   choose({ type: "agent", id: tabAgent.id, subagent: subId });
                 }}
                 onNotice={setNotice}
@@ -3668,7 +3678,7 @@ function App() {
                       name={agentName(agent, workspaceOf(agent)?.branch)}
                       blocked={confirming}
                       github={integrations.github}
-                      onClose={() => closeWorkspaceTab(tilingWsKey, primaryTabId, toolTabId("browser"))}
+                      onClose={() => closeWorkspaceTab(tilingWsKey, primaryTabId, toolTabId("browser"), workspaceTabIds)}
                       onNotice={setNotice}
                     />
                   </React.Suspense>

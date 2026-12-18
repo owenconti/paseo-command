@@ -178,9 +178,8 @@ test("the Files tab: first of the three tools, the branch's changes with a file'
   await page.setViewportSize({ width: 1600, height: 950 });
   try {
     await openFilesTab(page);
-    const toolChips = page.locator(".wt-bar-tools .wt-chip");
-    assert.deepEqual(await toolChips.allInnerTexts(), ["Files", "Terminal", "Browser"]);
-    assert.equal(await toolChips.first().getAttribute("data-open"), "true");
+    const toolTabs = page.locator('.wt-tab[data-kind="tool"] .wt-tab-label');
+    assert.deepEqual((await toolTabs.allInnerTexts()).sort(), ["Browser", "Files", "Terminal"]);
     assert.equal(await page.locator('.wt-pane[data-active-tab="tool:files"] [role=tab][aria-selected=true]').textContent(), "Files");
     // Branch (the default): the changed file, its counts and the base.
     await page.getByText("1 file · +1 −1 · against main").waitFor();
@@ -386,9 +385,9 @@ test("a Files tab whose module is gone (the app rebuilt under the page) says so 
     await crash.waitFor();
     assert.match(await crash.innerText(), /Couldn’t load the Files tab\.[\s\S]*updated since this page loaded/);
     assert.equal(await crash.getByRole("button", { name: "Reload" }).count(), 1);
-    // The rest of the page stands: the conversation and the workspace bar's tool tabs.
+    // The rest of the page stands: the conversation and the tiling pane headers.
     assert.equal(await page.locator(".crew-detail .session").count(), 1);
-    assert.equal(await page.locator(".wt-bar-tools").count(), 1);
+    assert.equal(await page.locator('.wt-tab[data-kind="tool"]').count(), 3);
     // The crash went to the app's log.
     const logged = await waitFor(
       () => page.evaluate(() => (window as unknown as { sentToApp: { type: string; text?: string }[] }).sentToApp.filter((m) => m.type === "log")),
@@ -424,7 +423,7 @@ test("⇧⌘G shows the branch's changes in the Files tab, and F shows or hides 
     await page.locator(".files-view").waitFor();
     assert.equal(await page.getByRole("radio", { name: "Branch" }).getAttribute("aria-checked"), "true");
     // F (outside a field and the tab) hides it, and again shows it; the workspace tools have no Editor tab.
-    assert.deepEqual((await page.locator(".wt-bar-tools .wt-chip").allInnerTexts()).map((t) => t.replace(/\s*\d+$/, "")), ["Files", "Terminal", "Browser"]);
+    assert.deepEqual((await page.locator('.wt-tab[data-kind="tool"] .wt-tab-label').allInnerTexts()).sort(), ["Browser", "Files", "Terminal"]);
     await page.locator(".crew-detail .session").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("f");
     await page.locator(".files-view").waitFor({ state: "detached" });

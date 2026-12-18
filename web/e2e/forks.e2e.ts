@@ -480,7 +480,7 @@ test("a fork is renamed in its heading (the pencil, or ⌘K); its marker takes t
   await page.keyboard.press("Escape");
   // The main conversation is visible beside the fork, and both its marker and the fork tab take the new name.
   await page.getByRole("button", { name: /Fork: Bundle storage/ }).waitFor();
-  await page.locator('.wt-bar .wt-chip[data-kind="fork"]', { hasText: "Bundle storage" }).waitFor();
+  await page.locator('.wt-tab[data-kind="fork"]', { hasText: "Bundle storage" }).waitFor();
   await close();
 });
 

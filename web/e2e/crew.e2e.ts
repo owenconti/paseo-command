@@ -696,13 +696,12 @@ test("in the macOS app: the open agent's browser stands beside its conversation 
   const [chat2, browser2] = await Promise.all(['.wt-pane[data-active-tab^="agent:"]', ".board-browser.crew"].map((sel) => page.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON())));
   assert.ok(chat2.right > chat.right + 100, "wider");
   assert.ok(Math.abs(browser2.left - chat2.right) <= 4, `conversation to ${chat2.right}, browser from ${browser2.left}`);
-  // The tools in the top workspace bar: Files, Terminal, Browser.
-  assert.deepEqual((await page.locator(".wt-bar-tools .wt-chip").allInnerTexts()).map((t) => t.replace(/\s*\d+$/, "")), ["Files", "Terminal", "Browser"]);
-  // The Terminal tab: a shell in the workspace, stacking into the tool pane; ⌥⌘B hides the tools, conversation taking full width.
-  await page.locator(".wt-bar-tools").getByRole("button", { name: "Terminal" }).click();
+  // The workspace tools live right in the unified tile tab bars (Files, Terminal, Browser).
+  assert.deepEqual((await page.locator('.wt-tab[data-kind="tool"] .wt-tab-label').allInnerTexts()).sort(), ["Browser", "Files", "Terminal"]);
+  // ⇧⌘T opens Terminal into the tool pane alongside Browser; ⇧⌘B switches back; ⇧⌘D focuses the message box.
+  await appEvent(page, "paseo:command", "tools-terminal");
   await page.locator('.crew-editor[data-tool="terminal"]').waitFor();
   assert.equal(await page.locator(".board-browser").count(), 0);
-  // ⇧⌘B, ⇧⌘T (the app's View menu asks the page): each tool in turn; ⇧⌘D the message box.
   await appEvent(page, "paseo:command", "tools-browser");
   await page.locator(".board-browser.crew").waitFor();
   await appEvent(page, "paseo:command", "tools-terminal");
@@ -765,7 +764,7 @@ test("in the macOS app: the open agent's browser stands beside its conversation 
   await page.keyboard.press("Meta+n");
   await page.locator(".crew-detail .new-agent-form").waitFor();
   await page.locator(".board-browser").waitFor({ state: "detached" });
-  assert.equal(await page.locator(".wt-bar-tools").count(), 0, "no Editor, Terminal or Browser tabs for a new agent");
+  assert.equal(await page.locator('.wt-tab[data-kind="tool"]').count(), 0, "no Editor, Terminal or Browser tabs for a new agent");
   await page.context().close();
 });
 
