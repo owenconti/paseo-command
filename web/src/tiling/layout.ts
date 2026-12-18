@@ -23,7 +23,8 @@ export type ParsedTab =
   | { kind: "agent"; agentId: string }
   | { kind: "fork"; agentId: string; forkId: string }
   | { kind: "subagent"; agentId: string; subagentId: string }
-  | { kind: "tool"; tool: ToolKind };
+  | { kind: "tool"; tool: ToolKind }
+  | { kind: "draft"; draftId: string };
 
 export type TilePane = {
   type: "pane";
@@ -62,6 +63,7 @@ export const forkTabId = (agentId: string, forkId: string): TabId =>
 export const subagentTabId = (agentId: string, subagentId: string): TabId =>
   `subagent:${encodeURIComponent(agentId)}:${encodeURIComponent(subagentId)}`;
 export const toolTabId = (tool: ToolKind): TabId => `tool:${tool}`;
+export const draftTabId = (draftId: string): TabId => `draft:${encodeURIComponent(draftId)}`;
 
 const decode = (s: string) => {
   try {
@@ -95,10 +97,15 @@ export function parseTabId(id: TabId): ParsedTab | null {
     const subagentId = decode(rest.slice(sep + 1));
     return agentId && subagentId ? { kind: "subagent", agentId, subagentId } : null;
   }
+  if (id.startsWith("draft:")) {
+    const draftId = decode(id.slice("draft:".length));
+    return draftId ? { kind: "draft", draftId } : null;
+  }
   return null;
 }
 
 export const isToolTab = (id: TabId): boolean => id.startsWith("tool:");
+export const isDraftTab = (id: TabId): boolean => id.startsWith("draft:");
 
 export function clampRatio(ratio: number): number {
   if (!Number.isFinite(ratio)) return 0.5;
@@ -408,12 +415,16 @@ export function dropTab(
   return withClosed(root, newPaneId, closed);
 }
 
-/** Closes `tab` from the tiling canvas and records it in `closed` so it stays reachable from the + menu. */
+/** Closes `tab` from the tiling canvas and records it in `closed` so it stays reachable from the + menu (draft tabs discard cleanly). */
 export function closeTab(layout: WorkspaceLayout, tab: TabId): WorkspaceLayout {
   if (totalTabs(layout.root) <= 1) return layout;
   const pruned = removeTabFromNode(layout.root, tab);
   if (!pruned) return layout;
-  const closed = layout.closed?.includes(tab) ? layout.closed : [...(layout.closed ?? []), tab];
+  const closed = isDraftTab(tab)
+    ? layout.closed
+    : layout.closed?.includes(tab)
+      ? layout.closed
+      : [...(layout.closed ?? []), tab];
   return withClosed(pruned, layout.focusedPane, closed);
 }
 
@@ -649,7 +660,7 @@ export function parseStoredLayout(raw: unknown): WorkspaceLayout | null {
   const closed: TabId[] = [];
   if (Array.isArray(obj.closed)) {
     for (const t of obj.closed) {
-      if (typeof t === "string" && parseTabId(t) && !seenTabs.has(t)) {
+      if (typeof t === "string" && parseTabId(t) && !isDraftTab(t) && !seenTabs.has(t)) {
         seenTabs.add(t);
         closed.push(t);
       }

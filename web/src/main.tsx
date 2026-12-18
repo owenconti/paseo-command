@@ -134,9 +134,11 @@ import {
   agentTabId,
   allOpenTabs,
   allPanes,
+  draftTabId,
   findPane,
   findPaneWithTab,
   forkTabId,
+  isDraftTab,
   parseTabId,
   reconcileLayout,
   subagentTabId,
@@ -150,6 +152,7 @@ import {
   getWorkspaceLayout,
   hasStoredWorkspaceLayout,
   openWorkspaceTab,
+  openWorkspaceTabInPane,
   replaceWorkspaceTab,
   resetWorkspaceLayout,
   setMaximizedPane,
@@ -1013,24 +1016,43 @@ function App() {
         ...(agentBrowser?.tabs.length ? { badge: agentBrowser.tabs.length } : {}),
       });
     }
+    for (const tab of storedOpenTabs) {
+      if (isDraftTab(tab)) {
+        items.push({
+          id: tab,
+          kind: "draft",
+          label: "New agent",
+          tooltip: "New agent in this workspace",
+        });
+      }
+    }
     return items;
   }, [agent, wsAgents, agentWorkspace?.branch, stateOfAgent, allForks, storedOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length]);
 
   const workspaceTabIds = useMemo(() => workspaceTabs.map((t) => t.id), [workspaceTabs]);
   const rawLayout = useWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds);
+  const [pendingDispatched, setPendingDispatched] = useState<TabId[]>([]);
+  useEffect(() => {
+    if (!pendingDispatched.length) return;
+    const live = new Set(wsAgents.map((a) => agentTabId(a.id)));
+    if (pendingDispatched.some((t) => live.has(t))) {
+      setPendingDispatched((prev) => prev.filter((t) => !live.has(t)));
+    }
+  }, [wsAgents, pendingDispatched]);
 
   // Reconcile layout against live workspace tabs: drop stale tabs, surface newly available ones without stealing focus,
-  // and keep open fork tabs whose list is still loading.
+  // and keep open draft/fork/just-dispatched tabs intact.
   const activeLayout = useMemo<WorkspaceLayout | null>(() => {
     if (!rawLayout || !primaryTabId) return null;
-    const keepOpen = new Set<TabId>();
+    const keepOpen = new Set<TabId>(pendingDispatched);
     const wsAgentIds = new Set(wsAgents.map((a) => a.id));
     for (const tab of allOpenTabs(rawLayout.root)) {
       const parsed = parseTabId(tab);
-      if (parsed?.kind === "fork" && wsAgentIds.has(parsed.agentId)) keepOpen.add(tab);
+      if (parsed?.kind === "draft") keepOpen.add(tab);
+      else if (parsed?.kind === "fork" && wsAgentIds.has(parsed.agentId)) keepOpen.add(tab);
     }
     return reconcileLayout(rawLayout, workspaceTabIds, primaryTabId, keepOpen);
-  }, [rawLayout, primaryTabId, workspaceTabIds, wsAgents]);
+  }, [rawLayout, primaryTabId, workspaceTabIds, wsAgents, pendingDispatched]);
 
   // Persist reconciliation when a stored layout was pruned or had newly-arrived workspace tabs surfaced.
   useEffect(() => {
@@ -1093,11 +1115,11 @@ function App() {
     const focused = activeTabInFocusedPane(current);
     const focusedP = parseTabId(focused);
     // Keep the user's active tab on initial mount of a saved layout (reload), when already viewing a fork
-    // of this agent, or when viewing a tool split beside this visible agent.
+    // of this agent, or when viewing a tool/draft split beside this visible agent.
     if (!selSub && focusedP) {
-      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && focusedP.kind === "tool") return;
+      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && (focusedP.kind === "tool" || focusedP.kind === "draft")) return;
       if (focusedP.kind === "fork" && focusedP.agentId === selId) return;
-      if (focusedP.kind === "tool" && allPanes(current.root).some((p) => p.active === desired)) return;
+      if ((focusedP.kind === "tool" || focusedP.kind === "draft") && allPanes(current.root).some((p) => p.active === desired)) return;
     }
     if (focused !== desired) {
       openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", tabs);
@@ -1453,6 +1475,23 @@ function App() {
       setDispatchTarget(target ?? contextTarget());
     },
     [contextTarget],
+  );
+  // Open a New agent tab directly inside a workspace pane without replacing the tiling canvas.
+  const draftSeqRef = useRef(0);
+  const openWorkspaceDraft = useCallback(
+    (paneId?: string, splitRight?: boolean) => {
+      if (!tilingWsKey || !primaryTabId) {
+        openDispatch();
+        return;
+      }
+      const tab = draftTabId(`${Date.now().toString(36)}-${++draftSeqRef.current}`);
+      if (paneId) {
+        openWorkspaceTabInPane(tilingWsKey, primaryTabId, paneId, tab, splitRight ? "right" : "center", workspaceTabIdsRef.current);
+      } else {
+        openWorkspaceTab(tilingWsKey, primaryTabId, tab, splitRight ? "side" : "active", workspaceTabIdsRef.current);
+      }
+    },
+    [tilingWsKey, primaryTabId, openDispatch],
   );
   // The Activity tab's filter and selected item, for ⌘K's entries for them.
   const [activityView, setActivityView] = useState<ActivityViewState | undefined>();
@@ -3530,16 +3569,59 @@ function App() {
         }}
         onToggleMaximize={(paneId) => setMaximizedPane(tilingWsKey, paneId)}
         onResetLayout={() => resetWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds)}
-        onNewAgent={() =>
-          openDispatch(
-            agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
-              ? { workspaceId: workspaceKey(agentWorkspace) }
-              : undefined,
-          )
-        }
-        renderTab={(tabId, { focused, visible }) => {
+        onNewAgent={(paneId, splitRight) => openWorkspaceDraft(paneId, splitRight)}
+        renderTab={(tabId, { paneId, focused, visible }) => {
           const parsed = parseTabId(tabId);
           if (!parsed) return null;
+          if (parsed.kind === "draft") {
+            const draftProject = agent ? projectOf(agent) : undefined;
+            const initialTarget: DispatchTarget =
+              agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
+                ? { workspaceId: workspaceKey(agentWorkspace) }
+                : draftProject
+                  ? { projectId: projectKey(draftProject) }
+                  : agent.host
+                    ? { host: agent.host }
+                    : {};
+            return (
+              <NewAgent
+                key={parsed.draftId}
+                draftId={parsed.draftId}
+                embedded
+                active={focused}
+                projects={projects}
+                workspaces={workspaces}
+                providers={providers}
+                hosts={hosts}
+                initial={initialTarget}
+                fallback={busiestProject}
+                online={online}
+                onClose={() => closeWorkspaceTab(tilingWsKey, primaryTabId, tabId, workspaceTabIdsRef.current)}
+                onNotice={setNotice}
+                onDispatched={async (rawId, host, dispatchedWsKey) => {
+                  const id = rawId ? agentClientId(rawId, host) : undefined;
+                  soundEvent("dispatched");
+                  if (id && dispatchedWsKey === tilingWsKey) {
+                    const nextTab = agentTabId(id);
+                    setPendingDispatched((prev) => (prev.includes(nextTab) ? prev : [...prev, nextTab]));
+                    replaceWorkspaceTab(
+                      tilingWsKey,
+                      primaryTabId,
+                      tabId,
+                      nextTab,
+                      [...workspaceTabIdsRef.current, nextTab],
+                    );
+                    await refresh();
+                    setSelection({ type: "agent", id });
+                  } else {
+                    closeWorkspaceTab(tilingWsKey, primaryTabId, tabId, workspaceTabIdsRef.current);
+                    await refresh();
+                    if (id) setSelection({ type: "agent", id });
+                  }
+                }}
+              />
+            );
+          }
           if (parsed.kind === "agent") {
             const tabAgent = wsAgents.find((a) => a.id === parsed.agentId) ?? agents.find((a) => a.id === parsed.agentId);
             if (!tabAgent) return null;
@@ -3588,7 +3670,7 @@ function App() {
                         settings,
                       });
                     }}
-                    onNewAgent={() => openDispatch()}
+                    onNewAgent={() => openWorkspaceDraft(paneId)}
                     onOpenSubagent={(subId) => {
                       openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active", workspaceTabIds);
                       choose({ type: "agent", id: tabAgent.id, subagent: subId });

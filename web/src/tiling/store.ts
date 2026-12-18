@@ -9,6 +9,7 @@ import {
   allPanes,
   closeTab,
   defaultLayout,
+  dropTab,
   findPane,
   findPaneWithTab,
   hideTools,
@@ -18,6 +19,7 @@ import {
   parseStoredLayout,
   replaceTab,
   toolTabId,
+  type DropZone,
   type OpenMode,
   type TabId,
   type ToolKind,
@@ -169,6 +171,22 @@ export function openWorkspaceTab(
   const tool = tab === "tool:files" ? "files" : tab === "tool:terminal" ? "terminal" : tab === "tool:browser" ? "browser" : undefined;
   updateWorkspaceLayout(wsKey, fallbackTab, (l) => openTab(l, tab, mode), { ...(tool ? { lastTool: tool } : {}), initialTabs });
   // Opening/focusing a tab in a non-maximized pane restores splits so the user sees it immediately.
+  const maxId = maximized[wsKey];
+  if (maxId) {
+    const pane = findPaneWithTab(getWorkspaceLayout(wsKey, fallbackTab, initialTabs).root, tab);
+    if (pane && pane.id !== maxId) setMaximizedPane(wsKey, null);
+  }
+}
+
+export function openWorkspaceTabInPane(
+  wsKey: string,
+  fallbackTab: TabId,
+  paneId: string,
+  tab: TabId,
+  zone: DropZone = "center",
+  initialTabs?: TabId[],
+) {
+  updateWorkspaceLayout(wsKey, fallbackTab, (l) => dropTab(l, tab, paneId, zone), { initialTabs });
   const maxId = maximized[wsKey];
   if (maxId) {
     const pane = findPaneWithTab(getWorkspaceLayout(wsKey, fallbackTab, initialTabs).root, tab);

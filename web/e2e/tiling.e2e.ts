@@ -363,3 +363,39 @@ test("Files, Terminal, and Browser act as normal tabs in a single pane without s
   assert.deepEqual(errors, []);
   await close();
 });
+
+test("+ New agent in workspace opens a New agent tab inside that tile instead of replacing the workspace area", async () => {
+  const { page, errors, close } = await openWorkspace({ mac: true });
+
+  // Split Files to the right so we verify opening New agent preserves existing splits.
+  await page.locator('.wt-tab[data-tab-id="tool:files"] .wt-tab-btn').click({ modifiers: ["Alt"] });
+  assert.equal(await page.locator(".wt-pane").count(), 2);
+
+  // Open + menu in the right (Files) pane and pick "New agent in workspace".
+  const rightPane = page.locator('.wt-pane[data-active-tab="tool:files"]');
+  await rightPane.locator(".wt-pane-add").click();
+  await page.locator(".wt-add-menu").getByRole("menuitem", { name: "New agent in workspace" }).click();
+
+  // Both panes stay alive: left pane still shows api agent 1, right pane now has an active New agent tab!
+  assert.equal(await page.locator(".wt-pane").count(), 2, "tiling split preserved");
+  await page.locator('.wt-pane[data-active-tab="agent:a-api-0"] .session').waitFor();
+  const draftPane = page.locator('.wt-pane[data-active-tab^="draft:"]');
+  await draftPane.locator('.new-agent[data-embedded="true"] .new-agent-stage').waitFor();
+  assert.equal(await draftPane.locator(".new-agent-topbar").count(), 0, "embedded tab omits redundant topbar");
+  await draftPane.locator('.wt-tab[data-kind="draft"]', { hasText: "New agent" }).waitFor();
+
+  // Switching to Files and back keeps the New agent tab right there in the pane.
+  await draftPane.locator('.wt-tab[data-tab-id="tool:files"] .wt-tab-btn').click();
+  await page.locator('.wt-pane[data-active-tab="tool:files"] .files-view').waitFor();
+  await page.locator('.wt-tab[data-kind="draft"] .wt-tab-btn').click();
+  await draftPane.locator('.new-agent[data-embedded="true"]').waitFor();
+
+  // Closing the New agent tab via × discards it cleanly without cluttering Closed tabs in the + menu.
+  await draftPane.locator('.wt-tab[data-kind="draft"] .wt-tab-close').click();
+  assert.equal(await page.locator('.wt-tab[data-kind="draft"]').count(), 0);
+  await page.locator('.wt-pane[data-active-tab="tool:files"] .wt-pane-add').click();
+  assert.equal(await page.locator(".wt-add-menu .wt-add-heading", { hasText: "Closed tabs" }).count(), 0);
+
+  assert.deepEqual(errors, []);
+  await close();
+});

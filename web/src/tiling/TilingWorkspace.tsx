@@ -96,7 +96,7 @@ export function TilingWorkspace({
   onLayoutChange: (next: WorkspaceLayout) => void;
   onToggleMaximize: (paneId: string | null) => void;
   onResetLayout: () => void;
-  onNewAgent?: () => void;
+  onNewAgent?: (paneId: string, splitRight?: boolean) => void;
   renderTab: (id: TabId, ctx: { paneId: string; focused: boolean; visible: boolean }) => ReactNode;
 }) {
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -496,9 +496,10 @@ export function TilingWorkspace({
               type="button"
               role="menuitem"
               className="wt-add-item"
-              onClick={() => {
+              onClick={(e) => {
+                const paneId = menuState.paneId;
                 setMenuState(null);
-                onNewAgent();
+                onNewAgent(paneId, e.altKey);
               }}
             >
               <Plus size={13} aria-hidden="true" className="wt-glyph-icon" />

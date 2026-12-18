@@ -259,6 +259,9 @@ function DotMatrixBackdrop() {
  * composer's pickers; /skills and @files come from the chosen folder.
  */
 export function NewAgent({
+  draftId,
+  embedded = false,
+  active = true,
   projects,
   workspaces,
   providers,
@@ -270,6 +273,12 @@ export function NewAgent({
   onDispatched,
   onNotice,
 }: {
+  /** Unique ID for an in-workspace draft tab; isolates its composer draft and skips global DISPATCH_FORM persistence. */
+  draftId?: string;
+  /** When embedded inside a workspace tile tab, the tile's own tab bar provides the title and close button. */
+  embedded?: boolean;
+  /** Whether this draft is in the focused tile and owns `#composer`. */
+  active?: boolean;
   projects: Project[];
   workspaces: Workspace[];
   providers: Provider[];
@@ -279,7 +288,11 @@ export function NewAgent({
   fallback?: string;
   online: boolean;
   onClose: () => void;
-  onDispatched: (agentId: string | undefined, host: string | undefined) => void;
+  onDispatched: (
+    agentId: string | undefined,
+    host: string | undefined,
+    workspaceKey?: string,
+  ) => void;
   onNotice: (message: string) => void;
 }) {
   const prefs = useMemo(() => readStore<Prefs>("dispatch", {}), []);
@@ -533,7 +546,7 @@ export function NewAgent({
   // again before it closes).
   const finished = useRef(false);
   useEffect(() => {
-    if (finished.current || initial.brief) return;
+    if (finished.current || initial.brief || draftId) return;
     const form: FormDraft = {
       host: hostKey,
       target,
@@ -627,11 +640,12 @@ export function NewAgent({
         },
       });
       finished.current = true;
-      if (!initial.brief) removeStore(DISPATCH_FORM);
+      if (!initial.brief && !draftId) removeStore(DISPATCH_FORM);
       onNotice("Agent dispatched");
       onDispatched(
         result?.id || result?.Id || result?.agentId || result?.agent?.id,
         host,
+        workspace ? workspaceKey(workspace) : undefined,
       );
       return true;
     } catch (e) {
@@ -770,6 +784,7 @@ export function NewAgent({
   return (
     <div
       className="session new-agent"
+      data-embedded={embedded ? "true" : undefined}
       onDragOver={(e) => {
         // Always claim file drags, or the browser navigates to the file.
         if (hasFiles(e)) e.preventDefault();
@@ -783,21 +798,23 @@ export function NewAgent({
         if (e.key === "Escape" && e.target === e.currentTarget) onClose();
       }}
     >
-      <header className="new-agent-topbar">
-        <div className="new-agent-topbar-title">
-          {provider && <ProviderIcon provider={provider} />}
-          <h2>{initial.brief ? "Dispatch from HQ" : "New agent"}</h2>
-        </div>
-        <button
-          className="icon-btn new-agent-close"
-          onClick={onClose}
-          aria-label="Fleet"
-          data-tip="Close (Esc)"
-          aria-description="Back to fleet without starting an agent (Esc)"
-        >
-          <X size={15} aria-hidden="true" />
-        </button>
-      </header>
+      {!embedded && (
+        <header className="new-agent-topbar">
+          <div className="new-agent-topbar-title">
+            {provider && <ProviderIcon provider={provider} />}
+            <h2>{initial.brief ? "Dispatch from HQ" : "New agent"}</h2>
+          </div>
+          <button
+            className="icon-btn new-agent-close"
+            onClick={onClose}
+            aria-label="Fleet"
+            data-tip="Close (Esc)"
+            aria-description="Back to fleet without starting an agent (Esc)"
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </header>
+      )}
       <div className="new-agent-stage">
         <DotMatrixBackdrop />
         <div className="new-agent-center">
@@ -814,8 +831,15 @@ export function NewAgent({
           )}
           <div className="new-agent-composer">
             <Composer
+              inputId={active ? "composer" : `composer-draft-${draftId ?? "bg"}`}
               draft={{ source, host, controls }}
-              draftOwner={initial.brief ? `hq-brief:${initial.brief.key}` : undefined}
+              draftOwner={
+                draftId
+                  ? `tile-draft:${draftId}`
+                  : initial.brief
+                    ? `hq-brief:${initial.brief.key}`
+                    : undefined
+              }
               initialText={initial.brief?.text}
               running={false}
               disabled={!!blocked}
