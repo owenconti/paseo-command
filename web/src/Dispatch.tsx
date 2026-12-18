@@ -1,6 +1,16 @@
 import { soundEvent } from "./soundCues";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, GitBranch, MessageSquare, Pencil, Play } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronsRight,
+  ChevronsUpDown,
+  Cloud,
+  Folder,
+  GitBranch,
+  Pencil,
+  Play,
+  X,
+} from "lucide-react";
 import { api, errorMessage, readStore, removeStore, writeStore } from "./api";
 import { Composer } from "./Composer";
 import type { Outgoing } from "./composer/types";
@@ -18,7 +28,7 @@ import { projectKey, workspaceKey } from "./workspaces";
 import { repoOf } from "./github/paseo";
 import { sameHost } from "./types";
 import { hostText, placeText } from "./names";
-import { plainText } from "./ui";
+import { ProviderIcon, plainText } from "./ui";
 import { rovingKeyDown } from "./focus";
 import { randomBranchName } from "./branchName";
 import { PrPicker } from "./PrPicker";
@@ -163,6 +173,7 @@ function Pick({
   value,
   onChange,
   disabled,
+  icon,
   children,
 }: {
   label: string;
@@ -170,6 +181,7 @@ function Pick({
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  icon?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -177,6 +189,7 @@ function Pick({
       className={`control ${disabled ? "disabled" : ""}`}
       aria-description={label}
     >
+      {icon}
       <span>{shown}</span>
       <ChevronDown size={11} />
       <select
@@ -188,6 +201,54 @@ function Pick({
         {children}
       </select>
     </label>
+  );
+}
+
+/** Subtle dot-matrix halftone backdrop behind the centered New agent canvas. */
+function DotMatrixBackdrop() {
+  return (
+    <svg
+      className="new-agent-dots"
+      aria-hidden="true"
+      viewBox="0 0 1200 720"
+      preserveAspectRatio="xMidYMid slice"
+    >
+      <defs>
+        <pattern id="dispatch-dot-grid" width="7" height="7" patternUnits="userSpaceOnUse">
+          <rect x="2.5" y="2.5" width="2" height="2" rx="0.35" fill="currentColor" />
+        </pattern>
+        <filter id="dispatch-dot-blur" x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="16" />
+        </filter>
+        <mask id="dispatch-dot-clusters">
+          <rect width="1200" height="720" fill="black" />
+          <g fill="white" filter="url(#dispatch-dot-blur)">
+            <ellipse cx="140" cy="210" rx="155" ry="95" />
+            <ellipse cx="265" cy="265" rx="95" ry="70" />
+            <ellipse cx="220" cy="495" rx="85" ry="125" />
+            <ellipse cx="520" cy="180" rx="145" ry="95" />
+            <ellipse cx="645" cy="410" rx="120" ry="80" />
+            <ellipse cx="890" cy="220" rx="195" ry="110" />
+            <ellipse cx="990" cy="470" rx="135" ry="85" />
+            <ellipse cx="760" cy="605" rx="115" ry="55" />
+          </g>
+        </mask>
+      </defs>
+      <rect width="1200" height="720" fill="url(#dispatch-dot-grid)" opacity="0.04" />
+      <rect
+        width="1200"
+        height="720"
+        fill="url(#dispatch-dot-grid)"
+        mask="url(#dispatch-dot-clusters)"
+        opacity="0.82"
+      />
+      <g fill="currentColor" opacity="0.58">
+        <path d="M240 538h2v6h-2zm-2 2h6v2h-6z" />
+        <path d="M620 554h2v6h-2zm-2 2h6v2h-6z" />
+        <path d="M1060 534h2v6h-2zm-2 2h6v2h-6z" />
+        <path d="M980 120h2v6h-2zm-2 2h6v2h-6z" />
+      </g>
+    </svg>
   );
 }
 
@@ -598,10 +659,39 @@ export function NewAgent({
   const hereWorkspaces = workspaces.filter(onHost(hostKey));
   const providerLabel =
     available.find((p) => p.provider === provider)?.label || provider || "Provider";
+  const selectedHost = hostChoices.find((h) => h.key === hostKey);
+  const hostPillLabel = selectedHost
+    ? selectedHost.key === LOCAL
+      ? "Local"
+      : selectedHost.name
+    : "Local";
+  const wherePillLabel = workspace
+    ? `${placeText(workspace.project, "Project")} › ${placeText(workspace.name, "Workspace")}`
+    : project
+      ? placeText(project.name, "Project")
+      : "No project";
   const controls = (
     <div className="agent-controls">
+      {modes.length > 0 && (
+        <Pick
+          label="Mode"
+          icon={<ChevronsRight size={13} aria-hidden="true" />}
+          shown={modes.find((m) => m.id === mode)?.label || "Default mode"}
+          value={mode}
+          onChange={setMode}
+        >
+          <option value="">Default mode</option>
+          {modes.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </Pick>
+      )}
+      <span className="agent-controls-spacer" aria-hidden="true" />
       <Pick
         label={hostProfiles.length ? "Provider or profile" : "Provider"}
+        icon={provider ? <ProviderIcon provider={provider} /> : undefined}
         shown={applied?.name || providerLabel}
         value={applied ? `profile:${applied.id}` : provider}
         onChange={(v) => {
@@ -668,21 +758,6 @@ export function NewAgent({
           ))}
         </Pick>
       )}
-      {modes.length > 0 && (
-        <Pick
-          label="Mode"
-          shown={modes.find((m) => m.id === mode)?.label || "Default mode"}
-          value={mode}
-          onChange={setMode}
-        >
-          <option value="">Default mode</option>
-          {modes.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </Pick>
-      )}
     </div>
   );
   // The daemon lists a draft's skills only for a model: "Default" asks for
@@ -708,151 +783,196 @@ export function NewAgent({
         if (e.key === "Escape" && e.target === e.currentTarget) onClose();
       }}
     >
-      <header className="session-header">
-        <div className="session-nav">
-          <button
-            className="ghost-btn"
-            onClick={onClose}
-            aria-description="Back to fleet without starting an agent (Esc)"
-          >
-            <ArrowLeft size={15} />
-            Fleet
-          </button>
+      <header className="new-agent-topbar">
+        <div className="new-agent-topbar-title">
+          {provider && <ProviderIcon provider={provider} />}
+          <h2>{initial.brief ? "Dispatch from HQ" : "New agent"}</h2>
         </div>
-        <div className="session-title">
-          <div>
-            <h2>{initial.brief ? "Dispatch from HQ" : "New agent"}</h2>
-          </div>
-        </div>
-        <div className="new-agent-form">
-          <label>
-            <span>Host</span>
-            <select
-              name="host"
-              aria-description="The machine whose Paseo daemon runs the agent"
-              value={hostKey}
-              onChange={(e) => chooseHost(e.target.value)}
-            >
-              {hostChoices.map((h) => (
-                <option key={h.key} value={h.key} disabled={h.unavailable}>
-                  {h.text}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Where</span>
-            <select
-              name="target"
-              aria-description="The project checkout, or an existing workspace, the agent works in"
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-            >
-              {!target && <option value="">Nothing on this host</option>}
-              {hereProjects.length > 0 && (
-                <optgroup label="Projects">
-                  {hereProjects.map((p) => (
-                    <option key={projectKey(p)} value={`p:${projectKey(p)}`}>
-                      {placeText(p.name, "Project")}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {hereWorkspaces.length > 0 && (
-                <optgroup label="Existing workspaces">
-                  {hereWorkspaces.map((w) => (
-                    <option key={workspaceKey(w)} value={`w:${workspaceKey(w)}`}>
-                      {placeText(w.project, "Project")} ›{" "}
-                      {placeText(w.name, "Workspace")}
-                      {w.branch && w.branch !== w.name
-                        ? ` (${placeText(w.branch)})`
-                        : ""}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-          {project && (
-            <div
-              className="filter-chips new-agent-isolation"
-              role="radiogroup"
-              aria-label="Where in the project it runs"
-              onKeyDown={(e) =>
-                rovingKeyDown(e, (i) => setIsolation(ISOLATIONS[i][0]))
-              }
-            >
-              {ISOLATIONS.map(([m, label, hint]) => (
-                <button
-                  key={m}
-                  role="radio"
-                  aria-checked={isolation === m}
-                  tabIndex={isolation === m ? 0 : -1}
-                  aria-description={hint}
-                  onClick={() => setIsolation(m)}
-                >
-                  {label}
-                </button>
-              ))}
+        <button
+          className="icon-btn new-agent-close"
+          onClick={onClose}
+          aria-label="Fleet"
+          data-tip="Close (Esc)"
+          aria-description="Back to fleet without starting an agent (Esc)"
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      </header>
+      <div className="new-agent-stage">
+        <DotMatrixBackdrop />
+        <div className="new-agent-center">
+          {initial.brief && (
+            <div className="new-agent-brief-head">
+              <h3>Review the brief</h3>
+              <p>Edit the reply below and send it to start a separate session.</p>
             </div>
           )}
-          {project && isolation === "worktree" && (
-            <PrPicker
-              cwd={project.path}
-              host={host}
-              value={pr}
-              onChange={setPr}
-              text={prText}
-              onTextChange={setPrText}
+          {error && (
+            <p className="archive-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="new-agent-composer">
+            <Composer
+              draft={{ source, host, controls }}
+              draftOwner={initial.brief ? `hq-brief:${initial.brief.key}` : undefined}
+              initialText={initial.brief?.text}
+              running={false}
+              disabled={!!blocked}
+              disabledReason={blocked}
+              started={false}
+              modes={[]}
+              onSetMode={() => {}}
+              onSend={send}
+              onCancel={async () => {}}
+              onNotice={onNotice}
+              onArchive={() => {}}
+              onFreshDraft={() => {}}
+              promptHistory={[]}
+              dropFiles={drop}
             />
+          </div>
+          <div className="new-agent-pills">
+            <label
+              className="dispatch-pill dispatch-pill-select"
+              data-active={hostKey !== LOCAL ? "true" : undefined}
+              aria-description="The machine whose Paseo daemon runs the agent"
+            >
+              <Cloud size={13} aria-hidden="true" />
+              <span className="dispatch-pill-value">{hostPillLabel}</span>
+              <ChevronsUpDown size={11} className="dispatch-pill-chevron" aria-hidden="true" />
+              <select
+                name="host"
+                aria-label="Host"
+                value={hostKey}
+                onChange={(e) => chooseHost(e.target.value)}
+              >
+                {hostChoices.map((h) => (
+                  <option key={h.key} value={h.key} disabled={h.unavailable}>
+                    {h.text}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label
+              className="dispatch-pill dispatch-pill-select"
+              aria-description="The project checkout, or an existing workspace, the agent works in"
+            >
+              <Folder size={13} aria-hidden="true" />
+              <span className="dispatch-pill-value">{wherePillLabel}</span>
+              <ChevronsUpDown size={11} className="dispatch-pill-chevron" aria-hidden="true" />
+              <select
+                name="target"
+                aria-label="Where"
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+              >
+                {!target && <option value="">Nothing on this host</option>}
+                {hereProjects.length > 0 && (
+                  <optgroup label="Projects">
+                    {hereProjects.map((p) => (
+                      <option key={projectKey(p)} value={`p:${projectKey(p)}`}>
+                        {placeText(p.name, "Project")}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {hereWorkspaces.length > 0 && (
+                  <optgroup label="Existing workspaces">
+                    {hereWorkspaces.map((w) => (
+                      <option key={workspaceKey(w)} value={`w:${workspaceKey(w)}`}>
+                        {placeText(w.project, "Project")} ›{" "}
+                        {placeText(w.name, "Workspace")}
+                        {w.branch && w.branch !== w.name
+                          ? ` (${placeText(w.branch)})`
+                          : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+            {project && (
+              <div
+                className="dispatch-isolation"
+                role="radiogroup"
+                aria-label="Where in the project it runs"
+                onKeyDown={(e) =>
+                  rovingKeyDown(e, (i) => setIsolation(ISOLATIONS[i][0]))
+                }
+              >
+                {ISOLATIONS.map(([m, label, hint]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className="dispatch-iso-btn"
+                    role="radio"
+                    aria-checked={isolation === m}
+                    tabIndex={isolation === m ? 0 : -1}
+                    aria-description={hint}
+                    onClick={() => setIsolation(m)}
+                  >
+                    {m === "worktree" && <GitBranch size={12} aria-hidden="true" />}
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {project && isolation === "worktree" && (
+            <div className="new-agent-worktree-row">
+              <PrPicker
+                cwd={project.path}
+                host={host}
+                value={pr}
+                onChange={setPr}
+                text={prText}
+                onTextChange={setPrText}
+              />
+              {!prChosen && (
+                <>
+                  <label className="dispatch-field">
+                    <span>
+                      Branch <em>optional</em>
+                    </span>
+                    <input
+                      {...plainText}
+                      aria-description="The new branch and worktree name; left empty, it takes the suggested random name"
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                      placeholder={suggested}
+                      maxLength={150}
+                    />
+                  </label>
+                  <label className="dispatch-field">
+                    <span>
+                      Base <em>optional</em>
+                    </span>
+                    <input
+                      {...plainText}
+                      aria-description="Optional: the ref the new branch starts from (default: the project's base)"
+                      value={base}
+                      onChange={(e) => setBase(e.target.value)}
+                      placeholder="origin/main"
+                      maxLength={150}
+                    />
+                  </label>
+                </>
+              )}
+            </div>
           )}
-          {project && !prChosen && isolation === "worktree" && (
-            <>
-              <label>
-                <span>
-                  Branch <em>optional</em>
-                </span>
-                <input
-                  {...plainText}
-                  aria-description="The new branch and worktree name; left empty, it takes the suggested random name"
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                  placeholder={suggested}
-                  maxLength={150}
-                />
-              </label>
-              <label>
-                <span>
-                  Base <em>optional</em>
-                </span>
-                <input
-                  {...plainText}
-                  aria-description="Optional: the ref the new branch starts from (default: the project's base)"
-                  value={base}
-                  onChange={(e) => setBase(e.target.value)}
-                  placeholder="origin/main"
-                  maxLength={150}
-                />
-              </label>
-            </>
-          )}
-          <p className="form-hint">
-            <GitBranch size={13} />
-            {workspace
-              ? `Runs inside “${placeText(workspace.name, "this workspace")}” alongside its existing agents.`
-              : prChosen
-                ? `Creates a worktree on pull request #${prChosen.number}’s branch${prChosen.head ? ` “${prChosen.head}”` : ""}.`
-                : isolation === "worktree"
-                ? `Creates a new worktree on branch “${branch.trim() || suggested}”.`
-                : "Runs directly in the project checkout, on its current branch."}
+          <p className="new-agent-hint">
+            <GitBranch size={12} aria-hidden="true" />
+            <span>
+              {workspace
+                ? `Runs inside “${placeText(workspace.name, "this workspace")}” alongside its existing agents.`
+                : prChosen
+                  ? `Creates a worktree on pull request #${prChosen.number}’s branch${prChosen.head ? ` “${prChosen.head}”` : ""}.`
+                  : isolation === "worktree"
+                    ? `Creates a new worktree on branch “${branch.trim() || suggested}”.`
+                    : "Runs directly in the project checkout, on its current branch."}
+            </span>
           </p>
-        </div>
-      </header>
-      <div className="timeline new-agent-empty">
-        <div className="chat-empty">
-          <MessageSquare size={28} strokeWidth={1.5} aria-hidden="true" />
-          <h2>{initial.brief ? "Review the brief" : "No messages yet"}</h2>
-          <p>{initial.brief ? "Edit the reply below and send it to start a separate session." : "Write the first message below to start the agent. Use /skills and @files as in any conversation."}</p>
           {!initial.brief && presetsLoaded && (
             <div className="new-agent-presets" role="group" aria-label="Preset prompts">
               {presets.map((p) => {
@@ -869,7 +989,7 @@ export function NewAgent({
                     }
                     onClick={() => launch(p)}
                   >
-                    <Play size={12} aria-hidden="true" />
+                    <Play size={11} aria-hidden="true" />
                     {p.name}
                   </button>
                 );
@@ -879,38 +999,13 @@ export function NewAgent({
                 aria-description="Add, change or reorder the preset prompts"
                 onClick={openPresetEditor}
               >
-                <Pencil size={12} aria-hidden="true" />
+                <Pencil size={11} aria-hidden="true" />
                 {presets.length ? "Edit presets" : "Add a preset prompt"}
               </button>
             </div>
           )}
         </div>
       </div>
-      <footer className="session-footer">
-        {error && (
-          <p className="archive-error" role="alert">
-            {error}
-          </p>
-        )}
-        <Composer
-          draft={{ source, host, controls }}
-          draftOwner={initial.brief ? `hq-brief:${initial.brief.key}` : undefined}
-          initialText={initial.brief?.text}
-          running={false}
-          disabled={!!blocked}
-          disabledReason={blocked}
-          started={false}
-          modes={[]}
-          onSetMode={() => {}}
-          onSend={send}
-          onCancel={async () => {}}
-          onNotice={onNotice}
-          onArchive={() => {}}
-          onFreshDraft={() => {}}
-          promptHistory={[]}
-          dropFiles={drop}
-        />
-      </footer>
     </div>
   );
 }

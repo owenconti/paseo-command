@@ -702,17 +702,17 @@
   flex: 1;
   min-height: 0;
 }
-/* Above the message box (the conversation's ChatFooterContext): the robot, its state and progress. */
+/* Above the message box (the conversation's ChatFooterContext): sleek obsidian strip for the robot, its state and progress. */
 .crew-stage {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
-  margin-bottom: 6px;
-  padding: 6px 12px 6px 8px;
-  border: 1px solid var(--line);
+  gap: 6px 10px;
+  margin-bottom: 8px;
+  padding: 5px 10px 5px 7px;
+  border: 1px solid var(--line-soft);
   border-radius: var(--radius-lg);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--crew-state) 10%, var(--surface)), var(--surface) 60%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--crew-state) 6%, var(--surface)), var(--surface) 48%);
 }
 /* The state keeps room to read on one line; the medallions beside it wrap beneath it first. */
 .crew-stage-text {
@@ -1278,35 +1278,86 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border-right: 1px solid var(--line-strong);
+  border-right: 1px solid var(--line-soft);
   background: var(--panel-2, var(--panel));
 }
 .crew-side-head {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 6px 0 12px;
+  gap: 4px;
+  height: 44px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--line-soft);
 }
-.crew-side-head h2 {
+.crew-side-search {
+  display: flex;
   flex: 1;
-  margin: 0;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 7px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--input-bg);
+  color: var(--text-3);
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.crew-side-search:focus-within {
+  border-color: var(--line-hover);
   color: var(--text-2);
+}
+.crew-side-search svg {
+  flex: none;
+}
+.crew-side-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.crew-side-search input::placeholder {
+  color: var(--text-4);
+}
+.crew-side-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+.crew-side-search-clear {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.crew-side-search-clear:hover {
+  background: var(--fill-strong);
+  color: var(--text-strong);
 }
 .crew-side-hide {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  flex: none;
+  width: 26px;
+  height: 26px;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 .crew-side-hide:hover {
   background: var(--row-hover);
@@ -1366,27 +1417,29 @@
   width: 13px;
 }
 .crew-side-group + .crew-side-group {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 .crew-side-group-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   width: 100%;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 4px 7px;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
   font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   text-align: left;
   cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 .crew-side-group-head:hover {
   background: var(--row-hover);
+  color: var(--text-2);
 }
 .crew-side-group-head svg {
   flex: none;
@@ -1407,48 +1460,61 @@
   color: var(--text-4);
   font-weight: normal;
   font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 .crew-side-group-needs {
   padding: 0 6px;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--crew-approval) 22%, transparent);
+  background: color-mix(in srgb, var(--crew-approval) 18%, transparent);
   color: var(--crew-approval);
   font-size: var(--fs-xs);
 }
 .crew-side-cards {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 2px;
+  margin-top: 3px;
 }
-/* An agent's card: the strip above the message box, smaller, on its state's wash as the map's tiles are. */
+/* An agent's sidebar row: borderless obsidian surface at rest, crisp pill when hovered or open,
+   keeping the robot portrait, live state, progress, medals and metadata intact. */
 .crew-side-card {
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
   min-width: 0;
-  padding: 8px 10px 9px 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--crew-state) 12%, var(--surface)), var(--surface) 70%);
+  padding: 7px 8px 7px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+}
+.crew-side-card[data-state="running"] {
+  background: color-mix(in srgb, var(--crew-state) 6%, transparent);
 }
 .crew-side-card:hover {
-  border-color: color-mix(in srgb, var(--crew-state) 45%, var(--line));
-  background: linear-gradient(90deg, color-mix(in srgb, var(--crew-state) 18%, var(--surface)), var(--row-hover) 70%);
+  background: var(--row-hover);
 }
 .crew-side-card:is([data-state="failed"], [data-state="approval"], [data-state="question"], [data-state="asking"]) {
-  border-color: color-mix(in srgb, var(--crew-state) 55%, transparent);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--crew-state) 24%, var(--surface)), color-mix(in srgb, var(--crew-state) 6%, var(--surface)));
+  border-color: color-mix(in srgb, var(--crew-state) 34%, transparent);
+  background: color-mix(in srgb, var(--crew-state) 10%, transparent);
+}
+.crew-side-card:is([data-state="failed"], [data-state="approval"], [data-state="question"], [data-state="asking"]):hover {
+  border-color: color-mix(in srgb, var(--crew-state) 48%, transparent);
+  background: color-mix(in srgb, var(--crew-state) 14%, transparent);
 }
 .crew-side-card[aria-current="true"] {
-  border-color: var(--accent-line, var(--accent));
-  box-shadow: 0 0 0 1px var(--accent-line, var(--accent)), 0 6px 18px -10px rgb(0 0 0 / 60%);
+  border-color: var(--line-mid);
+  background: var(--row-selected);
+  box-shadow: none;
+}
+.crew-side-card[aria-current="true"]:hover {
+  background: var(--row-selected);
 }
 .crew-side-card:focus-visible {
   outline: 2px solid var(--focus);
@@ -1566,6 +1632,9 @@
   margin: 16px 8px;
   color: var(--text-4);
   font-size: var(--fs-sm);
+}
+.crew-side-empty p {
+  margin: 0 0 6px;
 }
 .crew-side > .resize-edge {
   right: -4px;

@@ -16,10 +16,10 @@ export const THEME_ORDER: ThemeSetting[] = [
   "galaxy",
 ];
 export const THEME_BACKGROUND: Record<ResolvedTheme, string> = {
-  light: "#e4ebf2",
-  dark: "#111925",
+  light: "#f3f3f5",
+  dark: "#0b0b0c",
   "lake-country": "#e6e1cf",
-  galaxy: "#070c11",
+  galaxy: "#0b0b0c",
 };
 
 export function validTheme(value: unknown): ThemeSetting {

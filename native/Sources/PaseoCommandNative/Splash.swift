@@ -12,9 +12,9 @@ final class SplashView: NSView {
     private(set) var showing = true
 
     /// The Galaxy theme's tokens (web/src/themes.css).
-    private static let bg = Textures.color(0x070c11)
-    private static let textStrong = Textures.color(0xf0efea)
-    private static let text3 = Textures.color(0x92a3b0)
+    private static let bg = Textures.color(0x0b0b0c)
+    private static let textStrong = Textures.color(0xf4f4f6)
+    private static let text3 = Textures.color(0x92929f)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -24,15 +24,14 @@ final class SplashView: NSView {
 
         icon.image = NSApp.applicationIconImage
         icon.imageScaling = .scaleProportionallyUpOrDown
-        // The header's title: Barlow semibold, upper case, 0.08em apart.
         let title = NSTextField(labelWithString: "")
-        let size: CGFloat = 26
-        title.attributedStringValue = NSAttributedString(string: "PASEO COMMAND", attributes: [
-            .font: NSFont(name: "BarlowSemiCondensed-SemiBold", size: size) ?? .systemFont(ofSize: size, weight: .semibold),
+        let size: CGFloat = 20
+        title.attributedStringValue = NSAttributedString(string: "Paseo Command", attributes: [
+            .font: NSFont.systemFont(ofSize: size, weight: .semibold),
             .foregroundColor: Self.textStrong,
-            .kern: size * 0.08,
+            .kern: -0.2,
         ])
-        status.font = NSFont(name: "SourceSans3-Roman_Regular", size: 14) ?? NSFont(name: "SourceSans3-Roman", size: 14) ?? .systemFont(ofSize: 13)
+        status.font = .systemFont(ofSize: 13)
         status.textColor = Self.text3
         for view in [icon, title, status] {
             view.translatesAutoresizingMaskIntoConstraints = false

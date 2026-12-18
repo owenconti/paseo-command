@@ -20,7 +20,8 @@
 .session-header {
   flex-shrink: 0;
   padding: 10px var(--space-4) var(--space-3);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
 }
 .session-nav {
   display: flex;
@@ -955,9 +956,8 @@ button.agent-report-name:hover {
 }
 .session-footer {
   flex-shrink: 0;
-  padding: 10px var(--space-3) var(--space-3);
-  border-top: 1px solid var(--line);
-  background: var(--panel);
+  padding: 4px var(--space-4) var(--space-4);
+  background: var(--panel-2);
 }
 /* Conversations cap the reading and composer columns and centre them in their
    frame, while the scroll container, header and footer dividers span edge to edge. */
@@ -1316,12 +1316,289 @@ button.agent-report-name:hover {
 .new-agent-presets {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
-  max-width: 52ch;
+  align-items: center;
+  gap: 6px;
 }
 .new-agent-presets .ghost-btn {
-  border: 1px solid var(--line-mid);
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.new-agent-presets .ghost-btn:hover:not(:disabled) {
+  border-color: var(--line-mid);
+  background: var(--fill);
+  color: var(--text-strong);
+}
+
+/* New agent centered dot-matrix canvas (Dispatch.tsx) */
+.new-agent {
+  background: var(--panel-2);
+}
+.new-agent-topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
+}
+.new-agent-topbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.new-agent-topbar-title .provider-icon {
+  width: 18px;
+  height: 18px;
+  font-size: 14px;
+  border-radius: 0;
+  background: transparent;
+}
+.new-agent-topbar-title h2 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-strong);
+  letter-spacing: -0.01em;
+}
+.new-agent-close {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  color: var(--text-3);
+}
+.new-agent-close:hover {
+  background: var(--row-hover);
+  color: var(--text-strong);
+}
+.new-agent-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 24px 56px;
+  background: var(--panel-2);
+}
+.new-agent-dots {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: var(--text-3);
+  opacity: 0.34;
+  mask-image: radial-gradient(ellipse 86% 78% at 50% 48%, #000 32%, transparent 94%);
+}
+:root[data-theme="light"] .new-agent-dots,
+:root[data-theme="lake-country"] .new-agent-dots {
+  opacity: 0.2;
+}
+.new-agent-center {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.new-agent-brief-head {
+  padding: 0 2px;
+}
+.new-agent-brief-head h3 {
+  margin: 0 0 2px;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  color: var(--text-strong);
+}
+.new-agent-brief-head p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.new-agent-composer .composer2 {
+  border-color: var(--line-mid);
+  box-shadow: var(--shadow);
+}
+.new-agent-composer .composer2 textarea {
+  min-height: 60px;
+  padding: 15px 16px 8px;
+}
+/* Inline selector pills directly below the centered composer */
+.new-agent-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dispatch-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 240px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.dispatch-pill:hover {
+  border-color: var(--line-mid);
+  background: var(--panel-raised);
+  color: var(--text-strong);
+}
+.dispatch-pill:has(select:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.dispatch-pill[data-active="true"] {
+  border-color: var(--line-mid);
+  background: var(--panel-raised);
+  color: var(--text-strong);
+}
+.dispatch-pill svg {
+  flex: none;
+  color: var(--text-3);
+}
+.dispatch-pill[data-active="true"] > svg:first-child {
+  color: var(--claude);
+}
+.dispatch-pill-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dispatch-pill-chevron {
+  margin-left: 1px;
+  color: var(--text-4);
+}
+.dispatch-pill select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.dispatch-isolation {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.dispatch-iso-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.dispatch-iso-btn:hover {
+  color: var(--text-strong);
+}
+.dispatch-iso-btn[aria-checked="true"] {
+  background: var(--panel-raised);
+  color: var(--text-strong);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+}
+.dispatch-iso-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.new-agent-worktree-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.new-agent-worktree-row .pr-picker {
+  position: relative;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--text-3);
+}
+.new-agent-worktree-row .dispatch-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--text-3);
+}
+.new-agent-worktree-row :is(.dispatch-field, .pr-picker) em {
+  font-style: normal;
+  font-weight: var(--fw-regular);
+  color: var(--text-4);
+}
+.new-agent-worktree-row input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.new-agent-worktree-row input:focus {
+  border-color: var(--line-hover);
+  outline: none;
+}
+.new-agent-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-4);
+}
+.new-agent-hint svg {
+  flex: none;
 }
 
 /* Add project (AddProject.tsx): how, then a browser of the host's folders;

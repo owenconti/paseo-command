@@ -6,8 +6,8 @@
  *  own name), host (when not this Mac) and how long ago it was active, on a wash of its state's colour, its workspace's
  *  medallions in its corner. What is open is marked and kept in view; a click opens it, as the map's does. ⌘S (and ⌘K)
  *  hides or shows the list; its right edge resizes it. */
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, PanelLeftClose, SlidersHorizontal } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Check, ChevronDown, PanelLeftClose, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
@@ -49,6 +49,8 @@ type Props = {
   width: number;
   resize: (w: number | null) => void;
   hide: () => void;
+  /** Open the New agent canvas from the sidebar's compose button. */
+  onNewAgent?: () => void;
   /** Its cards' keys in the order shown (folded groups left out), or null as it goes. */
   onOrder?: (keys: string[] | null) => void;
 };
@@ -58,6 +60,8 @@ const words = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 export function CrewSide(props: Props) {
   const { group, sort } = useCrewSide();
   const [collapsed, setCollapsed] = useState<string[]>(() => readStore<string[]>(COLLAPSED, []));
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const toggle = (key: string) =>
     setCollapsed((now) => {
       const next = now.includes(key) ? now.filter((k) => k !== key) : [...now, key];
@@ -89,6 +93,7 @@ export function CrewSide(props: Props) {
   }, [props.selected, group]);
   /** ↑/↓ (Home/End) move through its cards and group heads. */
   const keys = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.target instanceof HTMLInputElement) return;
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.metaKey || e.altKey || menu) return;
     const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>(".crew-side-card, .crew-side-group-head, .crew-tree-row") ?? [])];
     if (!rows.length) return;
@@ -97,7 +102,27 @@ export function CrewSide(props: Props) {
     const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, at < 0 ? 0 : at + (e.key === "ArrowDown" ? 1 : -1)));
     rows[next]?.focus();
   };
-  const groups = groupItems(props.items, group, sort);
+  const q = query.trim().toLowerCase();
+  const visibleItems = useMemo(() => {
+    if (!q) return props.items;
+    return props.items.filter((item) => {
+      const a = item.agent;
+      const hay = [
+        a.name,
+        item.project?.name,
+        item.workspace?.name,
+        item.host.name,
+        a.model ? modelName(a.model) : "",
+        STATE_NAMES[a.state],
+        props.summaryOf(a),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [props.items, props.summaryOf, q]);
+  const groups = groupItems(visibleItems, group, sort);
   // Its order as shown (folded groups left out), for J/K and ↑/↓ in main (`sideOrder.ts`).
   const shownKeys = groups.flatMap((g) => (g.label && collapsed.includes(g.key) ? [] : g.items.map((i) => i.key))).join("\n");
   const onOrder = props.onOrder;
@@ -136,12 +161,12 @@ export function CrewSide(props: Props) {
           props.open(a.key);
         }}
       >
-        <Portrait agent={a} size={40} />
+        <Portrait agent={a} size={36} />
         <span className="crew-side-card-text">
           <span className="crew-side-card-name">
             {a.state === "done" && <span className="crew-unread" aria-label="Unread reply" role="img" />}
             <span className="crew-side-card-title">{a.name}</span>
-            {ws && <span className="crew-side-card-medals">{props.medals(ws, 18)}</span>}
+            {ws && <span className="crew-side-card-medals">{props.medals(ws, 16)}</span>}
           </span>
           <span className="crew-side-card-state">
             <i aria-hidden="true" />
@@ -207,7 +232,57 @@ export function CrewSide(props: Props) {
   return (
     <nav className="crew-side" id="crew-side" aria-label="Crew list" style={{ width: props.width }} onKeyDown={keys}>
       <div className="crew-side-head">
-        <h2>Crew</h2>
+        <div className="crew-side-search">
+          <Search size={13} aria-hidden="true" />
+          <input
+            ref={searchRef}
+            type="search"
+            value={query}
+            placeholder="Search"
+            aria-label="Search agents"
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query) {
+                e.preventDefault();
+                e.stopPropagation();
+                setQuery("");
+              } else if (e.key === "ArrowDown") {
+                const first = list.current?.querySelector<HTMLButtonElement>(".crew-side-card, .crew-side-group-head");
+                if (first) {
+                  e.preventDefault();
+                  first.focus();
+                }
+              }
+            }}
+          />
+          {query && (
+            <button
+              type="button"
+              className="crew-side-search-clear"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery("");
+                searchRef.current?.focus();
+              }}
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {props.onNewAgent && (
+          <button
+            type="button"
+            className="crew-side-hide crew-side-compose"
+            aria-label="New agent"
+            data-tip="New agent (D)"
+            onClick={props.onNewAgent}
+          >
+            <SquarePen size={14} aria-hidden="true" />
+          </button>
+        )}
         <div className="crew-side-menu-wrap" ref={menuRef}>
           <button
             className="crew-side-hide"
@@ -244,13 +319,13 @@ export function CrewSide(props: Props) {
       </div>
       <div className="crew-side-list" ref={list}>
         {groups.map((g) => {
-          const shut = !!g.label && collapsed.includes(g.key);
+          const shut = !q && !!g.label && collapsed.includes(g.key);
           const needs = g.items.filter((i) => ["failed", "approval", "question", "asking"].includes(i.state)).length;
           return (
             <section key={g.key} className="crew-side-group" aria-label={g.label || "Agents"}>
               {g.label && (
                 <button className="crew-side-group-head" aria-expanded={!shut} onClick={() => toggle(g.key)}>
-                  <ChevronDown size={13} aria-hidden="true" />
+                  <ChevronDown size={12} aria-hidden="true" />
                   <span className="crew-side-group-name">{g.label}</span>
                   {needs > 0 && group !== "status" && (
                     <span className="crew-side-group-needs" data-tip={`${needs} need${needs === 1 ? "s" : ""} you`}>
@@ -265,6 +340,14 @@ export function CrewSide(props: Props) {
           );
         })}
         {!props.items.length && <p className="crew-side-empty">No agents yet.</p>}
+        {props.items.length > 0 && !visibleItems.length && (
+          <div className="crew-side-empty">
+            <p>No matching agents.</p>
+            <button type="button" className="link-btn" onClick={() => setQuery("")}>
+              Clear search
+            </button>
+          </div>
+        )}
       </div>
       <ResizeEdge
         label="Resize the crew list"

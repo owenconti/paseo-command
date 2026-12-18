@@ -58,6 +58,8 @@ type Props = CrewFleet & {
   code?: { shown: boolean; toggle: () => void };
   /** A terminal in its workspace beside the conversation (the workspace's shell, kept): shown or hidden, ⇧⌘T's toggle. */
   terminal?: { shown: boolean; toggle: () => void };
+  /** Open the New agent canvas from the sidebar compose action. */
+  onNewAgent?: () => void;
   /** Archive a workspace (its confirmation), and those being archived (by `workspaceKey`). */
   onArchive?: (w: Workspace) => void;
   archiving?: Set<string>;
@@ -420,6 +422,7 @@ export function CrewMap(props: Props) {
           width={sideWidth}
           resize={(w) => setSideWidth(writeCrewSideWidth(w))}
           hide={() => setCrewSideHidden(true)}
+          onNewAgent={props.onNewAgent}
           onOrder={onSideOrder}
         />
       )}

@@ -9,18 +9,20 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xl);
+  border: 1px solid var(--line-mid);
+  border-radius: 16px;
   background: var(--panel-raised);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-md);
   transition:
     border-color var(--dur-1) var(--ease-out),
     box-shadow var(--dur-2) var(--ease-out);
 }
 .composer2.focused,
 .composer2:has(.answer-item textarea:focus) {
-  border-color: var(--focus);
-  box-shadow: var(--focus-ring);
+  border-color: var(--line-hover);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--text-strong) 10%, transparent),
+    var(--shadow-md);
 }
 .composer2.disabled {
   background: var(--fill);
@@ -35,12 +37,12 @@
   font: inherit;
   font-size: var(--fs-md);
   line-height: 1.5;
-  padding: 11px 12px 6px;
-  color: var(--text);
-  min-height: 44px;
+  padding: 13px 15px 6px;
+  color: var(--text-strong);
+  min-height: 46px;
 }
 .composer2 textarea::placeholder {
-  color: var(--text-3);
+  color: var(--text-4);
 }
 .composer2 textarea:focus-visible {
   outline: 0;
@@ -53,7 +55,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 4px 6px 6px;
+  padding: 4px 9px 8px;
 }
 .composer-left,
 .composer-right {
@@ -69,67 +71,89 @@
   flex-shrink: 0;
 }
 .composer2 .tool {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-3);
   flex-shrink: 0;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 .composer2 .tool:hover:not(:disabled) {
   background: var(--fill-strong);
-  color: var(--text);
+  color: var(--text-strong);
 }
 .send-group {
   display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 .composer2 .send {
   height: 30px;
-  min-width: 34px;
-  padding: 0 9px;
+  min-width: 30px;
+  padding: 0 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  border-radius: var(--radius-md) 0 0 var(--radius-md);
-  background: var(--accent);
-  color: var(--on-accent);
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--on-ink);
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
+  transition:
+    background var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
 }
 .composer2 .send:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: color-mix(in srgb, var(--ink) 88%, var(--text-strong));
+}
+.composer2 .send:active:not(:disabled) {
+  transform: scale(0.95);
 }
 .composer2 .send.caret {
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  height: 28px;
   min-width: 22px;
   padding: 0 4px;
-  border-left: 1px solid color-mix(in srgb, var(--on-accent) 25%, transparent);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-3);
+}
+.composer2 .send.caret:hover:not(:disabled) {
+  background: var(--fill-strong);
+  color: var(--text-strong);
 }
 .composer2 .send.stop {
-  border-radius: var(--radius-md);
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 10px;
   background: var(--ink);
   color: var(--on-ink);
 }
 .composer2 .send.stop:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 88%, var(--accent));
+  background: color-mix(in srgb, var(--ink) 86%, var(--red));
 }
 .composer2 .send:disabled {
+  background: var(--fill-strong);
+  color: var(--text-4);
+  opacity: 0.7;
+}
+.composer2 .send.caret:disabled {
+  background: transparent;
   opacity: 0.4;
 }
-/* The split button's halves touch: an outside ring would vanish against the
-   other (blue) half, so ring inside in the button's own text colour. */
 .composer2 .send:focus-visible {
   position: relative;
   z-index: 1;
-  outline: 2px solid var(--on-accent);
-  outline-offset: -4px;
-  box-shadow: 0 0 0 2px var(--focus);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .composer2 .send.stop:focus-visible {
-  outline-color: var(--on-ink);
+  outline-color: var(--focus);
 }
 
 /* Agent controls: wrap onto further lines rather than hide in a strip. */
@@ -138,20 +162,38 @@
   flex: 1 1 0;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 2px 4px;
   min-width: 0;
+}
+.agent-controls-spacer {
+  flex: 1 1 6px;
+}
+.agent-controls-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.agent-controls .provider-icon {
+  width: 16px;
+  height: 16px;
+  font-size: 13px;
+  border-radius: 0;
+  background: transparent;
 }
 .agent-controls .control {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   max-width: 100%;
-  padding: 5px 7px;
+  padding: 5px 8px;
   border-radius: var(--radius-md);
   font-size: var(--fs-sm);
   color: var(--text-2);
   white-space: nowrap;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 .agent-controls .control > span {
   min-width: 0;
@@ -160,13 +202,14 @@
 }
 .agent-controls .control svg {
   flex-shrink: 0;
-}
-.agent-controls .control svg {
   color: var(--text-3);
+}
+.agent-controls .control .provider-icon svg {
+  color: inherit;
 }
 .agent-controls .control:hover:not(.disabled) {
   background: var(--fill-strong);
-  color: var(--text);
+  color: var(--text-strong);
 }
 /* Inset: neighbouring controls sit too close for an outside ring. */
 .agent-controls .control:has(select:focus-visible) {
@@ -2025,58 +2068,52 @@
   color: var(--red-text);
 }
 
-/* A conversation's preset prompts (composer/PresetTray.tsx): a bar of buttons joined to the top of the
-   message box, always shown. The dock's negative margin takes back the shell's gap. */
+/* A conversation's preset prompts (composer/PresetTray.tsx): sleek floating pills above the composer,
+   each sending its prompt at once. */
 .preset-dock {
   position: relative;
   z-index: 1;
   display: flex;
-  margin-bottom: -8px;
 }
 .preset-tray {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   flex: 1;
-  padding: 8px 10px;
-  border: 1px solid var(--line-strong);
-  border-bottom: 0;
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  background: color-mix(in srgb, var(--fill) 60%, var(--panel-raised));
-}
-.preset-dock + .composer2 {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
+  padding: 0 2px;
 }
 .preset-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--panel-raised);
-  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-2);
   font: inherit;
   font-size: var(--fs-xs);
   white-space: nowrap;
   cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 .preset-btn svg {
-  color: var(--accent-text);
+  color: var(--text-3);
 }
 .preset-btn:hover:not(:disabled) {
-  background: var(--fill-strong);
+  border-color: var(--line-mid);
+  background: var(--fill);
+  color: var(--text-strong);
 }
 .preset-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 .preset-btn.edit {
   border-style: dashed;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-4);
 }
 .preset-btn.edit svg {
   color: inherit;

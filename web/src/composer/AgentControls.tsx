@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, Zap } from "lucide-react";
+import { ChevronDown, ChevronsRight, Zap } from "lucide-react";
 import { api, errorMessage } from "../api";
 import type { Agent, Mode, Model } from "../types";
 import { hostQuery, providerName } from "../types";
+import { ProviderIcon } from "../ui";
 import type { Config, Feature } from "./types";
 
 const thinkingLabel = (t: string) =>
@@ -84,7 +85,8 @@ export function AgentControls({
   const thinkingOptions =
     model?.thinkingOptionIds || (config?.thinking ? [config.thinking] : []);
   const modeControl = modes.length > 0 && (
-    <label className={`control ${disabled ? "disabled" : ""}`} aria-description="Change the permission mode">
+    <label className={`control mode-control ${disabled ? "disabled" : ""}`} aria-description="Change the permission mode">
+      <ChevronsRight size={13} aria-hidden="true" />
       <span>{modes.find((m) => m.id === mode)?.label || mode || "Mode"}</span>
       <ChevronDown size={11} />
       <select value={mode || ""} disabled={disabled} aria-label="Permission mode" onChange={(e) => onSetMode(e.target.value)}>
@@ -108,70 +110,19 @@ export function AgentControls({
     const features = settingParts({ model: null, thinking: null, mode: null, features: config?.features ?? [] });
     return (
       <div className="agent-controls">
-        <SettingsSummary parts={fixed} />
         {/* Without the modes (an older daemon), the mode is said like the rest. */}
         {modeControl || <SettingsSummary parts={settingParts({ model: null, thinking: null, mode: mode || null, features: [] })} />}
         <SettingsSummary parts={features} />
+        <span className="agent-controls-spacer" aria-hidden="true" />
+        <span className="agent-controls-model">
+          {provider && <ProviderIcon provider={provider} />}
+          <SettingsSummary parts={fixed} />
+        </span>
       </div>
     );
   }
   return (
     <div className="agent-controls">
-      {models.length > 0 && config && (
-        <label
-          className={`control ${disabled ? "disabled" : ""}`}
-          aria-description="Change model"
-        >
-          <span>{model?.model || config.model}</span>
-          <ChevronDown size={11} />
-          <select
-            value={config.model || ""}
-            disabled={disabled}
-            onChange={(e) =>
-              void post(
-                "model",
-                { model: e.target.value },
-                `Model set to ${models.find((m) => m.id === e.target.value)?.model || e.target.value}`,
-              )
-            }
-          >
-            {!model && config.model && (
-              <option value={config.model}>{config.model}</option>
-            )}
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.model}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {thinkingOptions.length > 0 && config && (
-        <label
-          className={`control ${disabled ? "disabled" : ""}`}
-          aria-description="Thinking mode"
-        >
-          <span>{thinkingLabel(config.thinking || "")}</span>
-          <ChevronDown size={11} />
-          <select
-            value={config.thinking || ""}
-            disabled={disabled}
-            onChange={(e) =>
-              void post(
-                "thinking",
-                { thinking: e.target.value },
-                `Thinking set to ${e.target.value}`,
-              )
-            }
-          >
-            {thinkingOptions.map((t) => (
-              <option key={t} value={t}>
-                {thinkingLabel(t)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {modeControl}
       {config?.features
         .filter((f) => f.type === "toggle")
@@ -230,6 +181,63 @@ export function AgentControls({
             </select>
           </label>
         ))}
+      <span className="agent-controls-spacer" aria-hidden="true" />
+      {models.length > 0 && config && (
+        <label
+          className={`control ${disabled ? "disabled" : ""}`}
+          aria-description="Change model"
+        >
+          {provider && <ProviderIcon provider={provider} />}
+          <span>{model?.model || config.model}</span>
+          <ChevronDown size={11} />
+          <select
+            value={config.model || ""}
+            disabled={disabled}
+            onChange={(e) =>
+              void post(
+                "model",
+                { model: e.target.value },
+                `Model set to ${models.find((m) => m.id === e.target.value)?.model || e.target.value}`,
+              )
+            }
+          >
+            {!model && config.model && (
+              <option value={config.model}>{config.model}</option>
+            )}
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.model}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {thinkingOptions.length > 0 && config && (
+        <label
+          className={`control ${disabled ? "disabled" : ""}`}
+          aria-description="Thinking mode"
+        >
+          <span>{thinkingLabel(config.thinking || "")}</span>
+          <ChevronDown size={11} />
+          <select
+            value={config.thinking || ""}
+            disabled={disabled}
+            onChange={(e) =>
+              void post(
+                "thinking",
+                { thinking: e.target.value },
+                `Thinking set to ${e.target.value}`,
+              )
+            }
+          >
+            {thinkingOptions.map((t) => (
+              <option key={t} value={t}>
+                {thinkingLabel(t)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </div>
   );
 }

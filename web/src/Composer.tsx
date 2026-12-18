@@ -745,6 +745,7 @@ export function Composer({
               cancelling={cancelling}
               hasContent={hasContent}
               ready={ready}
+              hideOptions={!agent}
               defaultBehavior={defaultBehavior}
               menuOpen={menu === "send"}
               onToggleMenu={() => setMenu(menu === "send" ? null : "send")}

@@ -3737,6 +3737,7 @@ function App() {
                 onShowConversation={() => postAppMenu("command")}
                 loaded={!loading}
                 blocked={confirming}
+                onNewAgent={() => openDispatch()}
                 onArchive={(w) => openArchive(w, true)}
                 archiving={archiving}
               />

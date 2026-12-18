@@ -1,8 +1,8 @@
 import {
+  ArrowUp,
   ChevronDown,
   ListPlus,
   LoaderCircle,
-  SendHorizontal,
   Square,
   Zap,
 } from "lucide-react";
@@ -24,6 +24,7 @@ export function SendControls({
   cancelling,
   hasContent,
   ready,
+  hideOptions,
   defaultBehavior,
   menuOpen,
   onToggleMenu,
@@ -39,6 +40,8 @@ export function SendControls({
   hasContent: boolean;
   /** Every upload has finished. */
   ready: boolean;
+  /** Hide running-behavior options before an agent exists (e.g. New agent draft). */
+  hideOptions?: boolean;
   defaultBehavior: Behavior;
   menuOpen: boolean;
   onToggleMenu: () => void;
@@ -85,22 +88,24 @@ export function SendControls({
         ) : running && defaultBehavior === "queue" ? (
           <ListPlus size={15} />
         ) : (
-          <SendHorizontal size={15} />
+          <ArrowUp size={16} strokeWidth={2.25} />
         )}
         {running && <span>{behaviorLabel(defaultBehavior)}</span>}
       </button>
-      <button
-        className="send caret"
-        aria-label="Send options"
-        data-tip="Send options"
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        disabled={disabled}
-        onClick={onToggleMenu}
-      >
-        <ChevronDown size={13} />
-      </button>
-      {menuOpen && (
+      {!hideOptions && (
+        <button
+          className="send caret"
+          aria-label="Send options"
+          data-tip="Send options"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          disabled={disabled}
+          onClick={onToggleMenu}
+        >
+          <ChevronDown size={13} />
+        </button>
+      )}
+      {!hideOptions && menuOpen && (
         <Menu onClose={onCloseMenu} align="right" label="Send options">
           <p className="menu-label">While the agent is running</p>
           {(["queue", "steer", "interrupt"] as const).map((b) => (
@@ -135,7 +140,7 @@ export function SendControls({
                 role="menuitem"
                 onClick={() => (onCloseMenu(), onSubmit("steer"))}
               >
-                <SendHorizontal size={13} /> Send and steer now <kbd>⌥↵</kbd>
+                <ArrowUp size={13} /> Send and steer now <kbd>⌥↵</kbd>
               </button>
               <button
                 aria-description={`Stop the current turn and send this now (${MOD}↵)`}

@@ -762,7 +762,7 @@ test("in the macOS app: the open agent's browser stands beside its conversation 
   // New agent (⌘N) opens over the agent: no tools beside it, the web page's box told gone.
   await page.locator(".crew-stage-state").click();
   await page.keyboard.press("Meta+n");
-  await page.locator(".crew-detail .new-agent-form").waitFor();
+  await page.locator(".crew-detail .new-agent-pills").waitFor();
   await page.locator(".board-browser").waitFor({ state: "detached" });
   assert.equal(await page.locator('.wt-tab[data-kind="tool"]').count(), 0, "no Editor, Terminal or Browser tabs for a new agent");
   await page.context().close();
@@ -893,6 +893,15 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
   await palette(page).getByRole("combobox").fill("crew list");
   await palette(page).getByRole("option", { name: /Show the crew list/ }).click();
   await side.waitFor();
+  // Sidebar search narrows visible cards and Escape clears it; the compose button opens New agent.
+  const totalCards = await side.locator(".crew-side-card").count();
+  const search = side.getByRole("searchbox", { name: "Search agents" });
+  await search.fill("api agent 1");
+  await waitFor(() => side.locator(".crew-side-card").count(), (n) => n === 1, "sidebar search filters agents");
+  await search.press("Escape");
+  await waitFor(() => side.locator(".crew-side-card").count(), (n) => n === totalCards, "Escape clears sidebar search");
+  await side.getByRole("button", { name: "New agent" }).click();
+  await page.locator(".new-agent .new-agent-pills").waitFor();
   await page.context().close();
 });
 
@@ -1306,19 +1315,20 @@ test("conversations cap the chat history and input width and center them in thei
   await page.locator(".hq-chat .timeline-body").waitFor();
   await assertCenteredAndCapped(".hq-chat");
 
-  // New agent draft caps and centers its empty conversation and composer in the wide frame.
+  // New agent draft caps and centers its composer and inline pills inside the canvas.
   await appEvent(page, "paseo:mode", { mode: "command" });
   await page.keyboard.press("Meta+n");
   await page.locator(".new-agent .composer2").waitFor();
-  const [draftTimeline, draftEmpty, draftComposer] = await Promise.all([
-    page.locator(".new-agent .timeline").boundingBox(),
-    page.locator(".new-agent .chat-empty").boundingBox(),
+  const [draftStage, draftComposer, draftPills] = await Promise.all([
+    page.locator(".new-agent .new-agent-stage").boundingBox(),
     page.locator(".new-agent .composer2").boundingBox(),
+    page.locator(".new-agent .new-agent-pills").boundingBox(),
   ]);
-  assert.ok(draftTimeline && draftEmpty && draftComposer);
-  const draftCenter = draftTimeline.x + draftTimeline.width / 2;
-  assert.ok(Math.abs(draftEmpty.width - 840) <= 2 && Math.abs(draftEmpty.x + draftEmpty.width / 2 - draftCenter) <= 2, "new agent empty view capped and centered");
-  assert.ok(Math.abs(draftComposer.width - 840) <= 2 && Math.abs(draftComposer.x + draftComposer.width / 2 - draftCenter) <= 2, "new agent composer capped and centered");
+  assert.ok(draftStage && draftComposer && draftPills);
+  const draftCenter = draftStage.x + draftStage.width / 2;
+  assert.ok(draftComposer.width <= 840 && draftComposer.width >= 600, `new agent composer capped (${draftComposer.width})`);
+  assert.ok(Math.abs(draftComposer.x + draftComposer.width / 2 - draftCenter) <= 2, "new agent composer centered");
+  assert.ok(draftPills.y >= draftComposer.y + draftComposer.height, "selector pills sit below composer");
   await page.keyboard.press("Escape");
 
   // Narrow frame: fills the available width cleanly without overflowing.
