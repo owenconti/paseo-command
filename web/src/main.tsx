@@ -143,12 +143,14 @@ import {
   reconcileLayout,
   subagentTabId,
   toolTabId,
+  totalTabs,
   type TabId,
   type ToolKind,
   type WorkspaceLayout,
 } from "./tiling/layout";
 import {
   closeWorkspaceTab,
+  cycleWorkspaceTab,
   getWorkspaceLayout,
   hasStoredWorkspaceLayout,
   openWorkspaceTab,
@@ -1172,6 +1174,7 @@ function App() {
 
   // Keep a ref for event listeners (FILES_ASK_EVENT, shortcuts, browser auto-open).
   const tilingRef = useRef({
+    tiled: tiledCommand,
     agentOpen: false,
     wsKey: tilingWsKey,
     primaryTab: primaryTabId,
@@ -1184,6 +1187,7 @@ function App() {
     hasWorkspace: agentHasRealWorkspace,
   });
   Object.assign(tilingRef.current, {
+    tiled: tiledCommand,
     agentOpen: !!agent,
     wsKey: tilingWsKey,
     primaryTab: primaryTabId,
@@ -1251,6 +1255,35 @@ function App() {
       if (macApp()) postAppMenu("command");
       toggleWorkspaceTools(now.wsKey, now.primaryTab, now.initialTabs);
     });
+    const syncSelectionForTab = (tabId: TabId) => {
+      const nextTab = parseTabId(tabId);
+      const cur = selected.current;
+      if (nextTab?.kind === "agent") {
+        if (cur?.type !== "agent" || cur.id !== nextTab.agentId || cur.subagent) {
+          setSelection({ type: "agent", id: nextTab.agentId });
+        }
+      } else if (nextTab?.kind === "subagent") {
+        if (cur?.type !== "agent" || cur.id !== nextTab.agentId || cur.subagent !== nextTab.subagentId) {
+          setSelection({ type: "agent", id: nextTab.agentId, subagent: nextTab.subagentId });
+        }
+      } else if (nextTab?.kind === "fork") {
+        if (cur?.type !== "agent" || cur.id !== nextTab.agentId || cur.subagent) {
+          setSelection({ type: "agent", id: nextTab.agentId });
+        }
+      }
+    };
+    const cycleTab = (delta: 1 | -1) => {
+      const now = tilingRef.current;
+      if (!now.tiled || !now.wsKey || !now.primaryTab || modalOpen()) return;
+      const next = cycleWorkspaceTab(now.wsKey, now.primaryTab, delta, now.initialTabs);
+      const active = activeTabInFocusedPane(next);
+      syncSelectionForTab(active);
+      // If rotation focused an already-mounted split Terminal/Browser pane, give it the keyboard.
+      if (active === toolTabId("terminal") && now.terminalShown) focusEditor();
+      if (active === toolTabId("browser") && now.browserShown) browserDo("focus");
+    };
+    const offNextTab = onAppCommand("workspace-next-tab", () => cycleTab(1));
+    const offPrevTab = onAppCommand("workspace-prev-tab", () => cycleTab(-1));
     const offComposer = onAppCommand("focus-composer", () => {
       const now = tilingRef.current;
       if (macApp() && now.agentOpen && !routing.current.hqShown) postAppMenu("command");
@@ -1262,11 +1295,17 @@ function App() {
         requestAnimationFrame(() => focusComposer() || setNotice("No message box is open.")),
       );
     });
-    // In a browser (the app's View menu takes them first): ⇧⌘D, in a field too.
+    // In a browser (the app's View menu takes them first): ⇧⌘D and ⌘E/⇧⌘E, in a field too.
     const key = (e: KeyboardEvent) => {
-      if (macApp() || e.defaultPrevented || !e.metaKey || !e.shiftKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== "d") return;
-      e.preventDefault();
-      runAppCommand("focus-composer");
+      if (macApp() || e.defaultPrevented || !e.metaKey || e.altKey || e.ctrlKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "d" && e.shiftKey) {
+        e.preventDefault();
+        runAppCommand("focus-composer");
+      } else if (k === "e" && !modalOpen() && tilingRef.current.tiled) {
+        e.preventDefault();
+        runAppCommand(e.shiftKey ? "workspace-prev-tab" : "workspace-next-tab");
+      }
     };
     window.addEventListener("keydown", key);
     return () => {
@@ -1274,6 +1313,8 @@ function App() {
       offTerminal();
       offBrowser();
       offToggle();
+      offNextTab();
+      offPrevTab();
       offComposer();
       window.removeEventListener("keydown", key);
     };
@@ -2197,6 +2238,28 @@ function App() {
   const browserEntries =
     agent && tiledCommand
       ? [
+          ...(activeLayout && totalTabs(activeLayout.root) > 1
+            ? [
+                {
+                  id: "workspace-next-tab",
+                  group: "Navigate",
+                  page: "Command" as const,
+                  label: "Next workspace tab",
+                  keys: [["⌘", "E"]],
+                  keywords: "workspace tab next cycle rotate switch tile pane agent files terminal browser",
+                  run: () => runAppCommand("workspace-next-tab"),
+                },
+                {
+                  id: "workspace-prev-tab",
+                  group: "Navigate",
+                  page: "Command" as const,
+                  label: "Previous workspace tab",
+                  keys: [["⇧", "⌘", "E"]],
+                  keywords: "workspace tab previous back cycle rotate switch tile pane agent files terminal browser",
+                  run: () => runAppCommand("workspace-prev-tab"),
+                },
+              ]
+            : []),
           ...((activePaneCount > 1 || (activeLayout?.closed?.length ?? 0) > 0) && tilingWsKey && primaryTabId
             ? [
                 {

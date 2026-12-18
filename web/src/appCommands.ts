@@ -10,6 +10,8 @@ export type AppCommand =
   | "tools-terminal"
   | "tools-browser"
   | "tools-toggle"
+  | "workspace-next-tab"
+  | "workspace-prev-tab"
   | "focus-composer"
   | "mermaid-diagram"
   | "board-browser-address"

@@ -79,6 +79,7 @@ const NATIVE: Group = {
     { keys: [["⇧", "⌘", "F"]], label: "From anywhere: the open agent's Files tab beside its conversation, with the keyboard" },
     { keys: [["⌥", "⌘", "B"]], label: "From anywhere: hide the tools beside the conversation, or show them again with the last one shown" },
     { keys: [["⇧", "⌘", "B"]], label: "From anywhere: the open agent's browser beside its conversation, with the keyboard" },
+    { keys: [["⌘", "E"], ["⇧", "⌘", "E"]], label: "On Command, from anywhere: rotate forward or backward through the workspace's tabs (the terminal and browser too)" },
     { keys: [["⌘", ","]], label: "Settings (the bar's gear), or back from it; Esc goes back too" },
     // The screen capture hotkey works from any app; its keys are the app's (`captureHotkey`).
     {
@@ -108,6 +109,7 @@ const CREW: Group = {
     { keys: [["⌥", "↑"], ["⌥", "↓"]], label: "On a host's head: move the host earlier or later (or drag its head)" },
     { keys: [["Enter"]], label: "Open the robot, workspace or project" },
     { keys: [["Esc"]], label: "In a browser: back to the crew from the conversation, once out of its message box (the macOS app's Command tab stays: ⌘1 opens HQ, where you can open the Crew map)" },
+    { keys: [["⌘", "E"], ["⇧", "⌘", "E"]], label: "Rotate forward or backward through the workspace pane's tabs" },
     { keys: [["←"], ["→"]], label: "On a workspace tile divider: resize split columns (↑/↓ for rows, ⇧ for bigger steps, double-click for 50/50)" },
     { keys: [["Drag"]], label: "Drag any tab onto a tile's edge to split or its center/tab bar to stack (⌥-click a tab to split right; + reopens closed tabs)" },
     { keys: [["B"]], label: "Show or hide the open robot's browser beside its conversation (the macOS app's)" },
@@ -190,8 +192,8 @@ const TERMINAL: Group = {
   note: "Beside an agent's conversation (⇧⌘T), in the macOS app",
   rows: [
     {
-      keys: [["⌘", "K"], ["⌘", "1…3"], ["⌘", "`"]],
-      label: "In the terminal: the palette, the mode bar's tabs, ⇧⌘F and ⇧⌘G too. Every other key, Esc and ⌃ keys included, is the terminal's",
+      keys: [["⌘", "K"], ["⌘", "E"], ["⌘", "1…3"], ["⌘", "`"]],
+      label: "In the terminal: the palette, workspace tab rotation (⌘E / ⇧⌘E), the mode bar's tabs, ⇧⌘F and ⇧⌘G too. Every other key, Esc and ⌃ keys included, is the terminal's",
     },
     {
       keys: [["⌘", "+"], ["⌘", "−"], ["⌘", "0"]],

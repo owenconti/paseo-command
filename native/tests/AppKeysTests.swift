@@ -66,8 +66,24 @@ for (letter, command) in [("F", "tools-files"), ("T", "tools-terminal"), ("B", "
     assert(!AppKeys.offeredToMenu(key(letter.lowercased(), .command)), "⌘\(letter) alone isn't one")
 }
 assert(view.item(withTitle: "Show Terminal")?.keyEquivalent == "t")
-// ⇧⌘E was the removed Editor tab's: no View item, not offered to the menu.
-assert(view.item(withTitle: "Show Editor") == nil && !AppKeys.offeredToMenu(key("E", [.command, .shift])))
+// ⌘E and ⇧⌘E: rotate forward/backward through the workspace's tabs, from anywhere (the terminal and browser too).
+// Real macOS keyboard events (CGEvent) send charactersIgnoringModifiers "e" for ⌘E and "E" for ⇧⌘E; both must route
+// cleanly without colliding when sharing the letter E.
+assert(view.item(withTitle: "Show Editor") == nil)
+func realKey(_ code: CGKeyCode, _ flags: CGEventFlags) -> NSEvent {
+    let cg = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
+    cg.flags = flags
+    return NSEvent(cgEvent: cg)!
+}
+let cmdE = realKey(14, .maskCommand)
+let shiftCmdE = realKey(14, [.maskCommand, .maskShift])
+assert(AppKeys.offeredToMenu(cmdE), "⌘E is offered to the menu")
+assert(AppKeys.offeredToMenu(shiftCmdE), "⇧⌘E is offered to the menu")
+assert(!AppKeys.offeredToMenu(realKey(14, [.maskCommand, .maskAlternate])), "⌥⌘E isn't one")
+tools.ran = []
+assert(view.performKeyEquivalent(with: cmdE) && tools.ran == ["workspace-next-tab"], "⌘E: \(tools.ran)")
+tools.ran = []
+assert(view.performKeyEquivalent(with: shiftCmdE) && tools.ran == ["workspace-prev-tab"], "⇧⌘E: \(tools.ran)")
 // ⌥⌘B: Show or Hide Tools, the panel beside the conversation, from anywhere too.
 let optB = key("b", [.command, .option])
 assert(AppKeys.offeredToMenu(optB), "⌥⌘B is offered to the menu")

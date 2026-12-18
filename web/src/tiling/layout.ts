@@ -238,6 +238,40 @@ export function focusTab(layout: WorkspaceLayout, tab: TabId): WorkspaceLayout {
   return activateTab(layout, pane.id, tab);
 }
 
+/**
+ * Rotates through tabs in the focused pane (`delta = 1` forward, `-1` backward), wrapping around.
+ * When the focused pane holds only a single tab and other split panes exist, rotates focus to the
+ * next/previous pane instead so ⌘E / ⇧⌘E stays useful in single-tab splits.
+ */
+export function cycleTab(
+  layout: WorkspaceLayout,
+  delta: 1 | -1 = 1,
+  preferredPaneId?: string | null,
+): WorkspaceLayout {
+  const panes = allPanes(layout.root);
+  if (!panes.length) return layout;
+  const focused =
+    (preferredPaneId ? findPane(layout.root, preferredPaneId) : null) ??
+    findPane(layout.root, layout.focusedPane) ??
+    panes[0];
+  if (focused.tabs.length > 1) {
+    const idx = focused.tabs.indexOf(focused.active);
+    const nextIdx =
+      idx < 0
+        ? delta > 0
+          ? 0
+          : focused.tabs.length - 1
+        : (idx + delta + focused.tabs.length) % focused.tabs.length;
+    return activateTab(layout, focused.id, focused.tabs[nextIdx]);
+  }
+  if (panes.length > 1) {
+    const paneIdx = panes.findIndex((p) => p.id === focused.id);
+    const nextPane = panes[(paneIdx + delta + panes.length) % panes.length];
+    return focusPane(layout, nextPane.id);
+  }
+  return layout;
+}
+
 /** Split `targetPaneId` along `zone` with a new pane holding `tab`. */
 function splitPaneWithTab(
   root: TileNode,

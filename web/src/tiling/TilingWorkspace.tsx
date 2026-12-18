@@ -122,6 +122,20 @@ export function TilingWorkspace({
   const latestRef = useRef({ layout, onLayoutChange, maximizedPaneId, onToggleMaximize });
   latestRef.current = { layout, onLayoutChange, maximizedPaneId, onToggleMaximize };
 
+  // Keep the focused pane's active tab scrolled into view when its active tab changes (e.g. via ⌘E / ⇧⌘E),
+  // without yanking scroll when merely focusing a different pane to click or drag one of its scrolled tabs.
+  const focusedPaneNode = findPane(layout.root, layout.focusedPane);
+  const focusedPaneId = focusedPaneNode?.id ?? "";
+  const focusedPaneActive = focusedPaneNode?.active ?? "";
+  const prevFocusedRef = useRef({ paneId: focusedPaneId, active: focusedPaneActive });
+  useEffect(() => {
+    const prev = prevFocusedRef.current;
+    prevFocusedRef.current = { paneId: focusedPaneId, active: focusedPaneActive };
+    if (prev.paneId !== focusedPaneId || prev.active === focusedPaneActive) return;
+    const activeEl = canvasRef.current?.querySelector<HTMLElement>(".wt-pane[data-focused] .wt-tab[data-selected]");
+    activeEl?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [focusedPaneId, focusedPaneActive]);
+
   // Close the pane + menu on outside pointerdown or Escape, and refresh native overlay cutouts immediately.
   useEffect(() => {
     notifyTileLayout();

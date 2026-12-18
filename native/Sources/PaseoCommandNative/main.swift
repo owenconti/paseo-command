@@ -407,9 +407,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     @objc private func tool(_ sender: NSMenuItem) {
         guard let main, let command = sender.representedObject as? String else { return }
-        // The message box and the Files tab are the page's, and the tools hidden leave the keyboard to it: the keyboard
-        // goes back to the web view first.
-        if ["focus-composer", "tools-files", AppKeys.toggleTools.command].contains(command) { main.window.makeFirstResponder(main.web) }
+        // The message box, the Files tab, hidden tools and workspace tab rotation hand the keyboard back to the web
+        // view first (when rotation lands on Terminal, WorkspaceTerminal gives it focus again).
+        if ["focus-composer", "tools-files", AppKeys.toggleTools.command, AppKeys.nextWorkspaceTab.command, AppKeys.prevWorkspaceTab.command].contains(command) {
+            main.window.makeFirstResponder(main.web)
+        }
         main.pageCommand(command)
     }
     @objc private func refreshPage() { main?.pageCommand(AppKeys.refreshPageCommand) }
@@ -430,6 +432,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item.title = capture.recording ? "Finish Screen Capture (\(CaptureController.hotkeyLabel))" : "Start Screen Capture (\(CaptureController.hotkeyLabel))"
         case #selector(sendLastCapture): return CaptureController.latest() != nil
         case #selector(refreshPage): return main.pageRefreshes && (NSApp.keyWindow.map { $0 === main.window } ?? true)
+        case #selector(tool(_:)):
+            if let command = item.representedObject as? String,
+               [AppKeys.nextWorkspaceTab.command, AppKeys.prevWorkspaceTab.command].contains(command) {
+                return main.mode == .command
+            }
+            return true
         // Only while your editor has the keyboard, so the keys stay the page's otherwise (the pages, GitHub,
         // Activity and Settings, size their own text with them).
         case #selector(zoomTerminal(_:)):

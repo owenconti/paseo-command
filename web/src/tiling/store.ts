@@ -6,8 +6,10 @@
 import { useSyncExternalStore } from "react";
 import { readStore, writeStore } from "../api";
 import {
+  activeTabInFocusedPane,
   allPanes,
   closeTab,
+  cycleTab,
   defaultLayout,
   dropTab,
   findPane,
@@ -200,6 +202,33 @@ export function closeWorkspaceTab(wsKey: string, fallbackTab: TabId, tab: TabId,
 
 export function replaceWorkspaceTab(wsKey: string, fallbackTab: TabId, oldTab: TabId, newTab: TabId, initialTabs?: TabId[]) {
   updateWorkspaceLayout(wsKey, fallbackTab, (l) => replaceTab(l, oldTab, newTab), { initialTabs });
+}
+
+export function cycleWorkspaceTab(
+  wsKey: string,
+  fallbackTab: TabId,
+  delta: 1 | -1 = 1,
+  initialTabs?: TabId[],
+): WorkspaceLayout {
+  const current = getWorkspaceLayout(wsKey, fallbackTab, initialTabs);
+  const maxId = maximized[wsKey];
+  const next = cycleTab(current, delta, maxId);
+  if (next !== current) {
+    const active = activeTabInFocusedPane(next);
+    const tool =
+      active === "tool:files"
+        ? "files"
+        : active === "tool:terminal"
+          ? "terminal"
+          : active === "tool:browser"
+            ? "browser"
+            : undefined;
+    setWorkspaceLayout(wsKey, next, tool ? { lastTool: tool } : undefined);
+    if (maxId && next.focusedPane !== maxId) {
+      setMaximizedPane(wsKey, null);
+    }
+  }
+  return next;
 }
 
 export function toggleWorkspaceTool(wsKey: string, fallbackTab: TabId, tool: ToolKind, initialTabs?: TabId[]) {

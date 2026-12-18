@@ -2,19 +2,19 @@ import AppKit
 
 /// The app-wide keys the window offers the main menu ahead of its views (`AppWindow.performKeyEquivalent`):
 /// ⌘1…⌘4, the mode bar's tabs; ⇧⌘G, View → Show Branch Changes (the selected workspace's branch against its base,
-/// the Files tab's Branch view beside its conversation); and View → Show Files ⇧⌘F, Show Terminal ⇧⌘T, Show
-/// Browser ⇧⌘B and Focus Message Box ⇧⌘D, the open agent's tools beside its conversation and its message box, and
-/// Show or Hide Tools ⌥⌘B, the panel they share, from anywhere (the terminal and its browser's pages included).
-/// (The Editor tab's Show Editor ⇧⌘E went with it.) (Conquer's keys went with Conquer.)
+/// the Files tab's Branch view beside its conversation); View → Show Files ⇧⌘F, Show Terminal ⇧⌘T, Show
+/// Browser ⇧⌘B and Focus Message Box ⇧⌘D, the open agent's tools beside its conversation and its message box,
+/// Show or Hide Tools ⌥⌘B, and Next/Previous Workspace Tab ⌘E/⇧⌘E, from anywhere (the terminal and its browser's
+/// pages included). (Conquer's keys went with Conquer.)
 /// And ⌘R while a page with a refresh of its own shows (`pageRefreshes`): View → Refresh Page, which asks the
 /// page's shown view to refresh (`page-refresh`), never a reload of the web view.
 enum AppKeys {
     static func offeredToMenu(_ event: NSEvent, pageRefreshes: Bool = false) -> Bool {
         guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
-        if flags == .command { return ("1"..."4").contains(key) || pageRefreshes && key == "r" }
+        if flags == .command { return ("1"..."4").contains(key) || key == nextWorkspaceTab.key || pageRefreshes && key == "r" }
         if flags == [.command, .option] { return key == toggleTools.key }
-        return flags == [.command, .shift] && ["g", "f", "t", "b", "d"].contains(key)
+        return flags == [.command, .shift] && ["g", "f", "t", "b", "d", prevWorkspaceTab.key.lowercased()].contains(key)
     }
 
     /// View's tool items: their titles, ⇧⌘ keys and the page command each asks (`web/src/main.tsx`).
@@ -29,8 +29,13 @@ enum AppKeys {
     /// width) or shown again with the tool last shown (the page's `tools-toggle`).
     static let toggleTools = (title: "Show or Hide Tools", key: "b", command: "tools-toggle")
 
+    /// View → Next / Previous Workspace Tab, ⌘E and ⇧⌘E: rotate through the focused workspace pane's tabs
+    /// (from anywhere on Command, including the terminal and the agent's browser).
+    static let nextWorkspaceTab = (title: "Next Workspace Tab", key: "e", command: "workspace-next-tab")
+    static let prevWorkspaceTab = (title: "Previous Workspace Tab", key: "E", command: "workspace-prev-tab")
+
     /// View → Show Files, Show Terminal, Show Browser, Focus Message Box, each naming its page command,
-    /// then Show or Hide Tools.
+    /// then Show or Hide Tools and Next/Previous Workspace Tab.
     static func addTools(to menu: NSMenu, target: AnyObject, action: Selector) {
         for tool in tools {
             let item = menu.addItem(withTitle: tool.title, action: action, keyEquivalent: tool.key)
@@ -42,6 +47,14 @@ enum AppKeys {
         item.keyEquivalentModifierMask = [.command, .option]
         item.representedObject = toggleTools.command
         item.target = target
+        let nextTab = menu.addItem(withTitle: nextWorkspaceTab.title, action: action, keyEquivalent: nextWorkspaceTab.key)
+        nextTab.keyEquivalentModifierMask = .command
+        nextTab.representedObject = nextWorkspaceTab.command
+        nextTab.target = target
+        let prevTab = menu.addItem(withTitle: prevWorkspaceTab.title, action: action, keyEquivalent: prevWorkspaceTab.key)
+        prevTab.keyEquivalentModifierMask = [.command, .shift]
+        prevTab.representedObject = prevWorkspaceTab.command
+        prevTab.target = target
     }
 
     /// What View → Refresh Page asks of the page: its shown view's own refresh (`pageRefresh.ts`).

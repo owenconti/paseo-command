@@ -399,3 +399,94 @@ test("+ New agent in workspace opens a New agent tab inside that tile instead of
   assert.deepEqual(errors, []);
   await close();
 });
+
+test("Cmd+E and Shift+Cmd+E rotate forward and backward through workspace tabs in browser, native commands, and ⌘K", async () => {
+  // 1) Browser keyboard path (Meta+e / Shift+Meta+e), including from inside the composer and guarded against modals.
+  {
+    const { page, errors, close } = await openWorkspace({ mac: false });
+    await page.locator('.wt-tab[data-tab-id="tool:files"]').waitFor();
+    const tabIds = await page.locator(".wt-pane .wt-tab").evaluateAll((els) => els.map((e) => e.getAttribute("data-tab-id")!));
+    assert.ok(tabIds.length >= 4, `expected at least 4 tabs, got ${tabIds.length}`);
+    assert.equal(await page.locator(".wt-pane").getAttribute("data-active-tab"), tabIds[0]);
+
+    // Focus inside the message box first to prove ⌘E works while typing too.
+    await page.locator("#composer").focus();
+    const activeTab = () => page.locator(".wt-pane").getAttribute("data-active-tab");
+    for (let i = 1; i < tabIds.length; i++) {
+      await page.keyboard.press("Meta+e");
+      await waitFor(activeTab, (v) => v === tabIds[i], `tab ${i}`);
+    }
+    // Wrap around from last tab back to first tab.
+    await page.keyboard.press("Meta+e");
+    await waitFor(activeTab, (v) => v === tabIds[0], "wrap forward");
+
+    // Shift+Meta+e wraps backward to the last tab (Files), then one step earlier.
+    await page.keyboard.press("Shift+Meta+e");
+    await waitFor(activeTab, (v) => v === tabIds[tabIds.length - 1], "wrap backward");
+    await page.keyboard.press("Shift+Meta+e");
+    await waitFor(activeTab, (v) => v === tabIds[tabIds.length - 2], "step backward");
+
+    // While ⌘K palette is open, ⌘E does nothing; choosing "Next workspace tab" from ⌘K rotates forward.
+    const beforePalette = await activeTab();
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await page.keyboard.press("Meta+k");
+    await palette.waitFor();
+    await page.keyboard.press("Meta+e");
+    assert.equal(await activeTab(), beforePalette, "modal blocks ⌘E");
+    await palette.getByRole("combobox", { name: "Search commands" }).fill("Next workspace tab");
+    await palette.getByRole("option", { name: /Next workspace tab/ }).click();
+    await waitFor(activeTab, (v) => v === tabIds[tabIds.length - 1], "palette next tab");
+
+    assert.deepEqual(errors, []);
+    await close();
+  }
+
+  // 2) Native macOS View menu path (`paseo:command`), rotating through Files, Terminal, Browser and single-tab splits.
+  {
+    const { page, errors, close } = await openWorkspace({ mac: true });
+    await page.route("**/api/terminals?**", (route) => route.fulfill({ json: { terminals: [] } }));
+    await page.route("**/api/terminals/create", (route) => route.fulfill({ json: { terminal: { id: "term-cycle" } } }));
+    await page.locator('.wt-tab[data-tab-id="tool:browser"]').waitFor();
+    const tabIds = await page.locator(".wt-pane .wt-tab").evaluateAll((els) => els.map((e) => e.getAttribute("data-tab-id")!));
+    const sendCmd = (name: string) =>
+      page.evaluate((detail) => window.dispatchEvent(new CustomEvent("paseo:command", { detail })), name);
+
+    // Step backward from index 0 -> Browser -> Terminal -> Files, confirming each renders normally.
+    await sendCmd("workspace-prev-tab");
+    await page.locator('.wt-pane[data-active-tab="tool:browser"] .board-browser.crew').waitFor();
+    await sendCmd("workspace-prev-tab");
+    await page.locator('.wt-pane[data-active-tab="tool:terminal"] .crew-editor-slot').waitFor();
+    await sendCmd("workspace-prev-tab");
+    await page.locator('.wt-pane[data-active-tab="tool:files"] .files-view').waitFor();
+    // Step forward through Terminal -> Browser -> wrap back to tab 0.
+    await sendCmd("workspace-next-tab");
+    await page.locator('.wt-pane[data-active-tab="tool:terminal"]').waitFor();
+    await sendCmd("workspace-next-tab");
+    await page.locator('.wt-pane[data-active-tab="tool:browser"]').waitFor();
+    await sendCmd("workspace-next-tab");
+    await waitFor(
+      () => page.locator(".wt-pane").getAttribute("data-active-tab"),
+      (v) => v === tabIds[0],
+      "wrap back",
+    );
+
+    // Split Browser into its own single-tab right pane: when that single-tab pane is focused, ⌘E rotates focus to the left pane.
+    await page.locator('.wt-tab[data-tab-id="tool:browser"] .wt-tab-btn').click({ modifiers: ["Alt"] });
+    const browserPane = page.locator('.wt-pane[data-active-tab="tool:browser"]');
+    await waitFor(
+      () => browserPane.getAttribute("data-focused"),
+      (v) => v === "true",
+      "browser pane focused",
+    );
+    await sendCmd("workspace-next-tab");
+    const otherPane = page.locator('.wt-pane[data-active-tab]:not([data-active-tab="tool:browser"])');
+    await waitFor(
+      () => otherPane.getAttribute("data-focused"),
+      (v) => v === "true",
+      "rotates across single-tab split",
+    );
+
+    assert.deepEqual(errors, []);
+    await close();
+  }
+});

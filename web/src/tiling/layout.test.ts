@@ -8,6 +8,7 @@ import {
   closeTab,
   closeTools,
   computeGeometry,
+  cycleTab,
   defaultLayout,
   draftTabId,
   dropTab,
@@ -288,4 +289,53 @@ test("computeGeometry returns exact normalized boxes, dividers, and stable pane 
   assert.deepEqual(panes.find((p) => p.pane.id === "p2")!.box, { x: 0, y: 0, w: 0.5, h: 1 });
   assert.deepEqual(panes.find((p) => p.pane.id === "p1")!.box, { x: 0.5, y: 0, w: 0.5, h: 0.5 });
   assert.deepEqual(panes.find((p) => p.pane.id === "p3")!.box, { x: 0.5, y: 0.5, w: 0.5, h: 0.5 });
+});
+
+test("cycleTab rotates forward and backward within the focused pane, wrapping around, and falls back across panes for single-tab splits", () => {
+  const a1 = agentTabId("a1");
+  const files = toolTabId("files");
+  const term = toolTabId("terminal");
+  const browser = toolTabId("browser");
+
+  // Single pane with 1 tab is a no-op (preserving identity).
+  const single = defaultLayout(a1);
+  assert.equal(cycleTab(single, 1), single);
+  assert.equal(cycleTab(single, -1), single);
+
+  // Single pane with multiple tabs rotates forward and wraps around.
+  let layout = defaultLayout(a1, [a1, files, term, browser]);
+  layout = cycleTab(layout, 1);
+  assert.equal(allPanes(layout.root)[0].active, files);
+  layout = cycleTab(layout, 1);
+  assert.equal(allPanes(layout.root)[0].active, term);
+  layout = cycleTab(layout, 1);
+  assert.equal(allPanes(layout.root)[0].active, browser);
+  layout = cycleTab(layout, 1);
+  assert.equal(allPanes(layout.root)[0].active, a1);
+
+  // Backward rotation wraps from first tab to last tab.
+  layout = cycleTab(layout, -1);
+  assert.equal(allPanes(layout.root)[0].active, browser);
+  layout = cycleTab(layout, -1);
+  assert.equal(allPanes(layout.root)[0].active, term);
+
+  // Split with two single-tab panes: rotating cycles focus between the panes.
+  let split = dropTab(defaultLayout(a1, [a1, files]), files, "p1", "right");
+  const [left, right] = allPanes(split.root);
+  assert.equal(split.focusedPane, right.id);
+  split = cycleTab(split, 1);
+  assert.equal(split.focusedPane, left.id);
+  split = cycleTab(split, 1);
+  assert.equal(split.focusedPane, right.id);
+
+  // Multi-tab focused pane alongside a split pane stays within the focused pane's tabs.
+  let mixed = dropTab(defaultLayout(a1, [a1, files, term]), term, "p1", "right");
+  const leftMixed = findPaneWithTab(mixed.root, a1)!;
+  mixed = activateTab(mixed, leftMixed.id, a1);
+  assert.equal(mixed.focusedPane, leftMixed.id);
+  mixed = cycleTab(mixed, 1);
+  assert.equal(mixed.focusedPane, leftMixed.id);
+  assert.equal(findPaneWithTab(mixed.root, a1)!.active, files);
+  mixed = cycleTab(mixed, 1);
+  assert.equal(findPaneWithTab(mixed.root, a1)!.active, a1);
 });
