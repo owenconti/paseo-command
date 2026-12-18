@@ -903,6 +903,15 @@ function App() {
     agentBrowser?.tabs.find((t) => t.id === agentBrowser.current) ??
     agentBrowser?.tabs[0];
 
+  const hostLabelOf = useCallback(
+    (target?: { host?: string; hostLabel?: string } | null) => {
+      if (!target?.host) return "local";
+      const found = hosts.find((h) => h.serverId === target.host);
+      return found ? hostText(found) : hostText(target);
+    },
+    [hosts],
+  );
+
   const stateOfAgent = useCallback(
     (a: Agent): FleetState => {
       const s = shownStatus(a);
@@ -3370,6 +3379,7 @@ function App() {
                       agent={agent}
                       subagent={subagent}
                       parentName={agentName(agent, workspaceOf(agent)?.branch)}
+                      hostName={hostLabelOf(workspaceOf(agent) ?? agent)}
                       onParent={() => choose({ type: "agent", id: agent.id })}
                       onOpen={(id) =>
                         choose({ type: "agent", id: agent.id, subagent: id })
@@ -3385,6 +3395,7 @@ function App() {
                         key={agent.id}
                         agent={agent}
                         workspace={workspaceOf(agent)}
+                        hostName={hostLabelOf(workspaceOf(agent) ?? agent)}
                         waiting={permissionAgents.has(agent.id)}
                         online={online}
                         onBack={hqShown ? undefined : onBack}
@@ -3417,6 +3428,7 @@ function App() {
                   ) : workspace ? (
                     <WorkspaceView
                       workspace={workspace}
+                      hostName={hostLabelOf(workspace)}
                       agents={agentsAt(workspaceKey(workspace))}
                       real={realWorkspaceIds.has(workspaceKey(workspace))}
                       busy={busy}
@@ -3538,6 +3550,7 @@ function App() {
                     key={tabAgent.id}
                     agent={tabAgent}
                     workspace={tabWs}
+                    hostName={hostLabelOf(tabWs ?? tabAgent)}
                     waiting={permissionAgents.has(tabAgent.id)}
                     online={online}
                     onBack={onBack}
@@ -3604,6 +3617,7 @@ function App() {
                 agent={tabAgent}
                 subagent={sub}
                 parentName={agentName(tabAgent, workspaceOf(tabAgent)?.branch)}
+                hostName={hostLabelOf(workspaceOf(tabAgent) ?? tabAgent)}
                 onParent={() => {
                   openWorkspaceTab(tilingWsKey, primaryTabId, agentTabId(tabAgent.id), "active", workspaceTabIds);
                   choose({ type: "agent", id: tabAgent.id });

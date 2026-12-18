@@ -43,6 +43,7 @@ import {
   GitBranch,
   GitFork,
   ImagePlus,
+  Laptop,
   LoaderCircle,
   MessageSquareText,
   Plug,
@@ -224,6 +225,8 @@ export type SessionProps = {
   asks?: Asks;
   agent: Agent;
   workspace?: Workspace;
+  /** Resolved host label (from the fleet's host registry when available). */
+  hostName?: string;
   waiting: boolean;
   online: boolean;
   /** Back to the fleet; absent where no list lies behind the conversation (the Dungeon Board's overlay). */
@@ -275,6 +278,7 @@ export function SessionView({
   asks,
   agent,
   workspace,
+  hostName,
   waiting,
   online,
   onBack,
@@ -498,6 +502,15 @@ export function SessionView({
   // workspace's when the agent is named by it.
   const renameTarget = agentRenameTarget(agent);
 
+  const hostTarget = workspace?.host
+    ? workspace
+    : agent.host
+      ? agent
+      : null;
+  const isRemoteHost = Boolean(hostTarget);
+  const hostLabel = hostName || (hostTarget ? hostText(hostTarget) : "local");
+  const hostStale = Boolean(!online || agent.stale || workspace?.stale);
+
   const hasFiles = (e: React.DragEvent) =>
     [...e.dataTransfer.types].includes("Files");
   return (
@@ -566,14 +579,6 @@ export function SessionView({
                 />
               )}
               {/* The issue key is the Linear chip's (HeaderLinks); the ID is behind "Copy agent ID". */}
-              {agent.hostLabel && (
-                <p>
-                  <span className="host-chip">
-                    <Server size={10} />
-                    {hostText(agent)}
-                  </span>
-                </p>
-              )}
             </div>
           </div>
           <span className="session-tools">
@@ -618,6 +623,20 @@ export function SessionView({
         <div className="session-meta">
           <ProviderIcon provider={agent.provider} />
           <Badge status={status} />
+          <span
+            className={`host-chip session-host${isRemoteHost ? "" : " local"}${hostStale ? " stale" : ""}`}
+            data-host={hostLabel}
+            aria-description={
+              hostStale
+                ? `${hostLabel} isn’t answering; showing its last-known state.`
+                : isRemoteHost
+                  ? `Workspace on remote host ${hostLabel}`
+                  : "Workspace on this machine (local)"
+            }
+          >
+            {isRemoteHost ? <Server size={11} /> : <Laptop size={11} />}
+            <span>{hostLabel}</span>
+          </span>
           <SubagentsControl
             agent={agent}
             onOpen={onOpenSubagent}

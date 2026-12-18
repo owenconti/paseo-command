@@ -95,6 +95,18 @@
   gap: 6px;
   margin-top: var(--space-2);
 }
+.session-meta .host-chip {
+  height: 20px;
+  padding: 0 var(--space-2);
+  gap: var(--space-1);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  max-width: 200px;
+}
+.host-chip.local:not(.stale) {
+  background: var(--fill);
+  color: var(--text-2);
+}
 .session-medals {
   display: inline-flex;
   align-items: center;

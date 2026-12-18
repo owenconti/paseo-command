@@ -402,6 +402,17 @@ test("the conversation's chat input shows how full its context window is, and wo
   // Workspace status medallions live in the header alongside the workspace branch/links, not down in .crew-stage.
   await page.locator(".crew-detail .session-links .session-medals .crew-medals").waitFor();
   assert.equal(await page.locator(".crew-detail .crew-stage .crew-medals").count(), 0);
+  // The header always shows which host the workspace is on (local and remote alike).
+  const hostChip = page.locator(".crew-detail .session-meta .session-host");
+  await hostChip.waitFor();
+  assert.equal((await hostChip.textContent())?.trim(), "local");
+  // Open a remote host's agent too and verify its resolved host label shows.
+  await page.locator(".crew-focus-back").click();
+  const remoteHostSection = page.locator('.crew-host:not([data-host="local"])').first();
+  await remoteHostSection.locator(".crew-node").first().click();
+  await hostChip.waitFor();
+  const remoteHost = (await hostChip.textContent())?.trim();
+  assert.ok(remoteHost && remoteHost !== "local" && remoteHost !== "remote host", `expected resolved remote host label, got ${remoteHost}`);
   await page.context().close();
 });
 

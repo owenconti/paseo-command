@@ -6,6 +6,7 @@ import {
   Box,
   GitBranch,
   GitCompare,
+  Laptop,
   LoaderCircle,
   Plus,
   Server,
@@ -206,6 +207,7 @@ function WorkspaceLabels({
 
 export function WorkspaceView({
   workspace,
+  hostName,
   agents,
   real,
   busy,
@@ -221,6 +223,7 @@ export function WorkspaceView({
   onChanges,
 }: {
   workspace: Workspace;
+  hostName?: string;
   agents: Agent[];
   real: boolean;
   busy: boolean;
@@ -288,19 +291,19 @@ export function WorkspaceView({
             <span>
               {placeText(workspace.project, "Project")} · {workspace.isolation}
             </span>
-            {workspace.hostLabel && (
-              <span
-                className={`host-chip ${workspace.stale ? "stale" : ""}`}
-                aria-description={
-                  workspace.stale
-                    ? `${hostText(workspace)} isn't answering; this is its last-known state.`
-                    : `On host ${hostText(workspace)}`
-                }
-              >
-                <Server size={9} />
-                <span>{hostText(workspace)}</span>
-              </span>
-            )}
+            <span
+              className={`host-chip${workspace.host ? "" : " local"}${workspace.stale ? " stale" : ""}`}
+              aria-description={
+                workspace.stale
+                  ? `${hostName || (workspace.host ? hostText(workspace) : "local")} isn't answering; this is its last-known state.`
+                  : workspace.host
+                    ? `On remote host ${hostName || hostText(workspace)}`
+                    : "On this machine (local)"
+              }
+            >
+              {workspace.host ? <Server size={9} /> : <Laptop size={9} />}
+              <span>{hostName || (workspace.host ? hostText(workspace) : "local")}</span>
+            </span>
           </p>
         </div>
       </div>

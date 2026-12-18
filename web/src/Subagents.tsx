@@ -24,7 +24,9 @@ import {
   ArrowLeft,
   Bot,
   ChevronDown,
+  Laptop,
   LoaderCircle,
+  Server,
 } from "lucide-react";
 import { api, errorMessage, retainSnapshot } from "./api";
 import { agentClientId } from "./agentIdentity";
@@ -36,6 +38,7 @@ import { soundEvent } from "./soundCues";
 import { fromTimeline, type TimelineItem } from "./transcript";
 import { Timeline, type Earlier } from "./Session";
 import { Badge, ProviderIcon } from "./ui";
+import { hostText } from "./names";
 import type { Agent, Subagent } from "./types";
 import { hostQuery } from "./types";
 
@@ -455,6 +458,7 @@ export function SubagentSession({
   agent,
   subagent,
   parentName,
+  hostName,
   onParent,
   onOpen,
   onNotice,
@@ -463,6 +467,8 @@ export function SubagentSession({
   agent: Agent;
   subagent: Subagent;
   parentName: string;
+  /** Resolved host label (from the fleet's host registry when available). */
+  hostName?: string;
   /** Back to the agent's own conversation. */
   onParent: () => void;
   /** Open another of the agent's subagents. */
@@ -479,6 +485,8 @@ export function SubagentSession({
     ? agent.subagents?.find((s) => s.id === subagent.parent)
     : undefined;
   const facts = subagentFacts(subagent);
+  const isRemoteHost = Boolean(agent.host);
+  const hostLabel = hostName || (isRemoteHost ? hostText(agent) : "local");
   return (
     <div className="session subagent-session" data-subagent={subagent.id}>
       <header className="session-header">
@@ -525,6 +533,20 @@ export function SubagentSession({
             }
           />
           <Badge status={subagentStatus(subagent)} />
+          <span
+            className={`host-chip session-host${isRemoteHost ? "" : " local"}${agent.stale ? " stale" : ""}`}
+            data-host={hostLabel}
+            aria-description={
+              agent.stale
+                ? `${hostLabel} isn’t answering; showing its last-known state.`
+                : isRemoteHost
+                  ? `Workspace on remote host ${hostLabel}`
+                  : "Workspace on this machine (local)"
+            }
+          >
+            {isRemoteHost ? <Server size={11} /> : <Laptop size={11} />}
+            <span>{hostLabel}</span>
+          </span>
           {facts && <span className="usage-chip">{facts}</span>}
           <SubagentsControl
             agent={agent}
