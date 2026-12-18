@@ -372,13 +372,19 @@ body[data-tiling-drag="true"] * {
   display: inline-flex;
   align-items: center;
 }
-.wt-add-menu {
+.wt-add-menu,
+.wt-add-menu.popover-menu {
   position: fixed;
+  bottom: auto;
+  right: auto;
+  height: auto;
+  max-height: min(360px, calc(100vh - 24px));
+  overflow-y: auto;
   z-index: 60;
-  min-width: 210px;
+  min-width: 220px;
   max-width: 280px;
   padding: 4px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line-mid);
   border-radius: var(--radius-lg);
   background: var(--panel-raised, var(--panel));
   box-shadow: var(--shadow-lg);
@@ -394,6 +400,7 @@ body[data-tiling-drag="true"] * {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
+.wt-add-menu.popover-menu > button.wt-add-item,
 .wt-add-item {
   display: flex;
   align-items: center;
@@ -406,17 +413,36 @@ body[data-tiling-drag="true"] * {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
 }
+.wt-add-menu.popover-menu > button.wt-add-item:hover,
+.wt-add-menu.popover-menu > button.wt-add-item:focus-visible,
 .wt-add-item:hover,
 .wt-add-item:focus-visible {
-  background: var(--row-hover);
+  background: var(--fill-strong);
   color: var(--text-strong);
   outline: none;
 }
+/* Override .popover-menu > button span's column-flex rule for inline tab glyphs & labels */
+.wt-add-menu.popover-menu > button.wt-add-item span {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+  flex: none;
+}
+.wt-add-menu.popover-menu > button.wt-add-item .wt-glyph-fork {
+  gap: 4px;
+}
+.wt-add-menu.popover-menu > button.wt-add-item .wt-dot {
+  display: inline-block;
+}
+.wt-add-menu.popover-menu > button.wt-add-item .wt-add-label,
 .wt-add-label {
+  display: block;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

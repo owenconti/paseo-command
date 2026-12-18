@@ -210,8 +210,26 @@ test("single unified tab bar lists every agent, fork, subagent and tool; drag/dr
   assert.equal(await addBtn.locator(".wt-add-count").textContent(), "1");
   await addBtn.click();
   const menu = page.getByRole("menu", { name: "Workspace tabs and actions" });
+  const menuBox = (await menu.boundingBox())!;
+  const lastItemBox = (await menu.getByRole("menuitem").last().boundingBox())!;
+  assert.ok(
+    menuBox.height >= lastItemBox.y + lastItemBox.height - menuBox.y - 1 && menuBox.height > 80,
+    `+ menu box (${menuBox.height}px) must enclose all items`,
+  );
   await menu.getByRole("menuitem", { name: "Files" }).click();
   await page.locator('.wt-pane[data-active-tab="tool:files"] .files-view').waitFor();
+
+  // Also verify closing a fork keeps its glyph inline (compact horizontal) inside the + menu.
+  const forkTabEl = page.locator('.wt-pane[data-active-tab="tool:files"] .wt-tab[data-kind="fork"]');
+  await forkTabEl.hover();
+  await forkTabEl.locator(".wt-tab-close").click();
+  await page.locator('.wt-pane[data-active-tab="tool:files"] .wt-pane-add').click();
+  const forkGlyph = (await menu.locator(".wt-glyph-fork").boundingBox())!;
+  const forkLabel = (await menu.locator(".wt-add-item", { hasText: "Why cache the token?" }).locator(".wt-add-label").boundingBox())!;
+  assert.ok(forkGlyph.width <= 32, `fork glyph stays compact (${forkGlyph.width}px)`);
+  assert.ok(forkLabel.width > 100, `fork label keeps full width (${forkLabel.width}px)`);
+  await menu.getByRole("menuitem", { name: "Why cache the token?" }).click();
+  await page.locator('.wt-pane[data-active-tab^="fork:"]').waitFor();
 
   assert.deepEqual(errors, []);
   await close();
