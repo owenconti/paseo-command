@@ -412,9 +412,11 @@
 .app-panel .session-footer {
   display: contents;
 }
-.app-panel .session-footer > .permission {
+.app-panel .session > .session-footer > :is(.permission, .archive-error) {
   flex-shrink: 0;
-  margin: 10px var(--space-3) 0;
+  width: calc(100% - 2 * var(--space-3));
+  max-width: var(--chat-max-width);
+  margin: 10px auto 0;
 }
 .app-panel .session-footer > .composer-shell {
   position: sticky;

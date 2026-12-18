@@ -3,6 +3,7 @@
    header to the composer; sizes written in px here add it too. */
 .session {
   --chat-text: 1pt;
+  --chat-max-width: 840px;
   --fs-2xs: calc(10px + var(--chat-text));
   --fs-xs: calc(11px + var(--chat-text));
   --fs-sm: calc(12px + var(--chat-text));
@@ -957,6 +958,15 @@ button.agent-report-name:hover {
   padding: 10px var(--space-3) var(--space-3);
   border-top: 1px solid var(--line);
   background: var(--panel);
+}
+/* Conversations cap the reading and composer columns and centre them in their
+   frame, while the scroll container, header and footer dividers span edge to edge. */
+.session .timeline > :not(.jump-latest),
+.session :is(.session-footer, .fork-footer) > :not(.composer-shell),
+.session :is(.session-footer, .fork-footer) > .composer-shell > * {
+  width: 100%;
+  max-width: var(--chat-max-width);
+  margin-inline: auto;
 }
 
 /* Permission cards */

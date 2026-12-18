@@ -214,7 +214,7 @@
 }
 /* Its name (InlineName: the pencil on hover renames it), and the question beneath once it has a name. */
 .fork-context .inline-name {
-  margin: 0 0 8px;
+  margin-block: 0 8px;
 }
 .fork-context .inline-name h2 {
   margin: 0;
@@ -224,9 +224,14 @@
   color: var(--text);
 }
 .fork-context .fork-asked {
-  margin: -4px 0 8px;
+  margin-block: -4px 8px;
   color: var(--text-3);
   font-size: var(--fs-xs);
+}
+.fork-context > * {
+  width: 100%;
+  max-width: var(--chat-max-width);
+  margin-inline: auto;
 }
 .fork-start {
   flex: 1 1 0;
@@ -234,6 +239,14 @@
   place-items: center;
   padding: var(--space-4);
   border-top: 1px solid var(--line);
+}
+.fork-start > * {
+  max-width: var(--chat-max-width);
+}
+.fork-pane > .fork-loading {
+  width: calc(100% - 2 * var(--space-4));
+  max-width: var(--chat-max-width);
+  margin: var(--space-4) auto;
 }
 .fork-footer {
   flex-shrink: 0;

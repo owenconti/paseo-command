@@ -19,8 +19,9 @@
     padding-left: var(--space-5);
     padding-right: var(--space-5);
   }
-  .app-panel .session-footer > .permission {
-    margin-inline: var(--space-5);
+  .app-panel .session > .session-footer > :is(.permission, .archive-error) {
+    width: calc(100% - 2 * var(--space-5));
+    margin-inline: auto;
   }
   .app-panel .session-footer > .composer-shell {
     padding-inline: var(--space-5);

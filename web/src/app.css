@@ -22,12 +22,6 @@
   background: var(--panel);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-.app-panel .timeline > *,
-.app-panel .session-footer > .composer-shell > * {
-  max-width: 960px;
-  width: 100%;
-  margin-inline: auto;
-}
 .app-workspace {
   display: grid;
   grid-template-columns: clamp(320px, 28vw, 400px) minmax(0, 1fr);

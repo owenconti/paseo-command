@@ -1184,3 +1184,143 @@ test("browser tabs preserve Command and only create leads on explicit submission
   assert.ok(!calls.includes("/api/hq"));
   await page.context().close();
 });
+
+test("conversations cap the chat history and input width and center them in their frame", async () => {
+  const fleet = structuredClone(dungeon);
+  const project = fleet.projects[0];
+  fleet.agents.push({
+    ...fleet.agents[0],
+    id: "a-hq",
+    projectId: project.projectId,
+    hq: true,
+    name: "Scout",
+    status: "idle",
+    unread: false,
+  } as any);
+  const longTimeline = Array.from({ length: 24 }, (_, i) => ({
+    kind: i % 2 === 0 ? "user" : "assistant",
+    text: `Message ${i + 1}: ${"readable conversation prose ".repeat(8)}`,
+    messageId: `m-${i + 1}`,
+  }));
+  const fork = {
+    id: "f-wide",
+    agentId: fleet.agents[0].id,
+    helperId: "helper-wide",
+    question: "Why cap the reading width?",
+    colour: 0,
+    quotes: [{ replyKey: "m-2", text: "readable conversation prose", start: 0, end: 27 }],
+    boundary: { messageId: "m-2" },
+    createdAt: new Date().toISOString(),
+  };
+  const page = await open({
+    mac: true,
+    fleet,
+    timeline: longTimeline,
+    detail: {
+      PendingPermissions: [
+        {
+          id: "perm-1",
+          agentId: fleet.agents[0].id,
+          name: "Bash",
+          title: "Run tests",
+          description: "Run npm test",
+        },
+      ],
+    },
+    routes: (id, sub) => {
+      if (sub === "forks") return { supported: true, forks: id === fleet.agents[0].id ? [fork] : [] };
+      return undefined;
+    },
+  });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await appEvent(page, "paseo:mode", { mode: "crew" });
+  await map(page).locator(".crew-node").first().waitFor();
+  await page.locator(".crew-node", { hasText: "api agent 1" }).first().click();
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  await page.locator(".crew-detail .timeline-body").waitFor();
+
+  const assertCenteredAndCapped = async (scope: string, maxWidth = 840) => {
+    const timeline = (await page.locator(`${scope} .timeline`).boundingBox())!;
+    const body = (await page.locator(`${scope} .timeline-body`).boundingBox())!;
+    const footer = (await page.locator(`${scope} .session-footer, ${scope} .fork-footer`).boundingBox())!;
+    const composer = (await page.locator(`${scope} .composer2`).boundingBox())!;
+    assert.ok(timeline.width > maxWidth + 100, `${scope} frame should be wider than the cap (${timeline.width})`);
+    assert.ok(Math.abs(footer.width - timeline.width) <= 2, `${scope} footer spans the frame`);
+    assert.ok(body.width <= maxWidth + 1 && body.width >= maxWidth - 1, `${scope} timeline-body capped at ${maxWidth} (got ${body.width})`);
+    assert.ok(composer.width <= maxWidth + 1 && composer.width >= maxWidth - 1, `${scope} composer capped at ${maxWidth} (got ${composer.width})`);
+    const frameCenter = timeline.x + timeline.width / 2;
+    assert.ok(Math.abs(body.x + body.width / 2 - frameCenter) <= 2, `${scope} timeline-body centered`);
+    assert.ok(Math.abs(composer.x + composer.width / 2 - frameCenter) <= 2, `${scope} composer centered`);
+    assert.ok(Math.abs(body.x - composer.x) <= 2, `${scope} history and input align horizontally`);
+  };
+
+  // Command tab (full width without tools): history, stage, preset bar, permission card and composer all cap and center.
+  await assertCenteredAndCapped(".crew-detail");
+  const [bodyBox, stageBox, presetBox, permBox] = await Promise.all([
+    page.locator(".crew-detail .timeline-body").boundingBox(),
+    page.locator(".crew-detail .crew-stage").boundingBox(),
+    page.locator(".crew-detail .preset-dock").boundingBox(),
+    page.locator(".crew-detail .permission").boundingBox(),
+  ]);
+  for (const [label, box] of [["stage", stageBox], ["presets", presetBox], ["permission", permBox]] as const) {
+    assert.ok(box && bodyBox, `${label} present`);
+    assert.ok(Math.abs(box.width - bodyBox.width) <= 2, `${label} matches capped width (${box.width} vs ${bodyBox.width})`);
+    assert.ok(Math.abs(box.x - bodyBox.x) <= 2, `${label} aligns with timeline`);
+  }
+
+  // Scrolling up shows the Latest pill centered without stretching it to the column cap.
+  const scroller = page.locator(".crew-detail .timeline");
+  await scroller.hover();
+  await page.mouse.wheel(0, -1200);
+  const jump = page.locator(".crew-detail .jump-latest");
+  await jump.waitFor();
+  const [timelineBox, jumpBox] = await Promise.all([scroller.boundingBox(), jump.boundingBox()]);
+  assert.ok(jumpBox && timelineBox && jumpBox.width < 200, `jump pill stays compact (got ${jumpBox?.width})`);
+  assert.ok(Math.abs(jumpBox!.x + jumpBox!.width / 2 - (timelineBox!.x + timelineBox!.width / 2)) <= 2, "jump pill centered");
+
+  // Full-width fork pane caps and centers its context, history, and composer too.
+  await page.locator(".crew-detail .fork-marker").first().click();
+  await page.locator(".fork-pane .timeline-body").waitFor();
+  await assertCenteredAndCapped(".fork-pane");
+  const [forkBody, forkCtx] = await Promise.all([
+    page.locator(".fork-pane .timeline-body").boundingBox(),
+    page.locator(".fork-pane .fork-context > *").first().boundingBox(),
+  ]);
+  assert.ok(forkBody && forkCtx && Math.abs(forkCtx.width - forkBody.width) <= 2 && Math.abs(forkCtx.x - forkBody.x) <= 2, "fork context aligns with fork history");
+  await page.locator(".fork-pane .fork-back").click();
+  await page.locator(".fork-pane").waitFor({ state: "detached" });
+
+  // HQ tab caps and centers its history and input in the wide HQ chat frame.
+  await appEvent(page, "paseo:mode", { mode: "hq" });
+  await page.locator(".hq-chat .timeline-body").waitFor();
+  await assertCenteredAndCapped(".hq-chat");
+
+  // New agent draft caps and centers its empty conversation and composer in the wide frame.
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  await page.keyboard.press("Meta+n");
+  await page.locator(".new-agent .composer2").waitFor();
+  const [draftTimeline, draftEmpty, draftComposer] = await Promise.all([
+    page.locator(".new-agent .timeline").boundingBox(),
+    page.locator(".new-agent .chat-empty").boundingBox(),
+    page.locator(".new-agent .composer2").boundingBox(),
+  ]);
+  assert.ok(draftTimeline && draftEmpty && draftComposer);
+  const draftCenter = draftTimeline.x + draftTimeline.width / 2;
+  assert.ok(Math.abs(draftEmpty.width - 840) <= 2 && Math.abs(draftEmpty.x + draftEmpty.width / 2 - draftCenter) <= 2, "new agent empty view capped and centered");
+  assert.ok(Math.abs(draftComposer.width - 840) <= 2 && Math.abs(draftComposer.x + draftComposer.width / 2 - draftCenter) <= 2, "new agent composer capped and centered");
+  await page.keyboard.press("Escape");
+
+  // Narrow frame: fills the available width cleanly without overflowing.
+  await appEvent(page, "paseo:mode", { mode: "hq" });
+  await page.locator(".hq-chat .timeline-body").waitFor();
+  await page.setViewportSize({ width: 640, height: 800 });
+  const [narrowTimeline, narrowBody, narrowComposer] = await Promise.all([
+    page.locator(".hq-chat .timeline").boundingBox(),
+    page.locator(".hq-chat .timeline-body").boundingBox(),
+    page.locator(".hq-chat .composer2").boundingBox(),
+  ]);
+  assert.ok(narrowTimeline && narrowBody && narrowComposer);
+  assert.ok(narrowBody.width <= narrowTimeline.width && narrowComposer.width <= narrowTimeline.width, "no overflow when narrow");
+  assert.ok(narrowBody.x >= narrowTimeline.x && narrowBody.x + narrowBody.width <= narrowTimeline.x + narrowTimeline.width + 1);
+  await page.context().close();
+});
