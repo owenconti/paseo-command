@@ -35,7 +35,6 @@ import {
   findPane,
   findPaneWithTab,
   focusPane,
-  isToolTab,
   MAX_RATIO,
   MIN_RATIO,
   setSplitRatio,
@@ -123,8 +122,9 @@ export function TilingWorkspace({
   const latestRef = useRef({ layout, onLayoutChange, maximizedPaneId, onToggleMaximize });
   latestRef.current = { layout, onLayoutChange, maximizedPaneId, onToggleMaximize };
 
-  // Close the pane + menu on outside pointerdown or Escape.
+  // Close the pane + menu on outside pointerdown or Escape, and refresh native overlay cutouts immediately.
   useEffect(() => {
+    notifyTileLayout();
     if (!menuState) return;
     const onDown = (e: PointerEvent) => {
       if ((e.target as HTMLElement | null)?.closest?.(".wt-add-wrap, .wt-add-menu")) return;
@@ -318,18 +318,15 @@ export function TilingWorkspace({
       >
         <div className="wt-pane-head">
           <div className="wt-pane-tabs" role="tablist" aria-label="Workspace tabs">
-            {pane.tabs.map((tabId, idx) => {
+            {pane.tabs.map((tabId) => {
               const meta: WorkspaceTabItem = itemMap.get(tabId) ?? { id: tabId, kind: "agent", label: tabId };
               const selected = pane.active === tabId;
               const draggingThis = drag?.tabId === tabId;
-              const prevTab = idx > 0 ? pane.tabs[idx - 1] : null;
-              const showToolSep = prevTab !== null && !isToolTab(prevTab) && isToolTab(tabId);
               return (
                 <div
                   key={tabId}
                   className="wt-tab-slot"
                 >
-                  {showToolSep && <span className="wt-tab-sep" aria-hidden="true" />}
                   <div
                     className="wt-tab"
                     data-tab-id={tabId}

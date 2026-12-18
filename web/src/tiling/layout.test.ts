@@ -185,9 +185,10 @@ test("setSplitRatio clamps ratios and reconcileLayout prunes stale tabs, surface
   // Unchanged reconcile returns the exact same object reference (critical for React memo/effects)
   assert.strictEqual(reconcileLayout(layout, [a1, a2, files], a1), layout);
 
-  // Newly available tab (a3) is surfaced automatically as an inactive tab before trailing tool tabs
+  // Newly available tab (a3) is surfaced automatically as an inactive tab in the focused pane
   const withNew = reconcileLayout(layout, [a1, a2, a3, files], a1);
-  assert.deepEqual(findPaneWithTab(withNew.root, a1)?.tabs, [a1, a3, files]);
+  assert.deepEqual(findPaneWithTab(withNew.root, a2)?.tabs, [a2, a3]);
+  assert.equal(findPaneWithTab(withNew.root, a2)?.active, a2);
   assert.equal(findPaneWithTab(withNew.root, a1)?.active, a1);
 
   // Explicitly closed tab is NOT re-added by reconcileLayout

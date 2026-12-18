@@ -137,7 +137,6 @@ import {
   findPane,
   findPaneWithTab,
   forkTabId,
-  isToolTab,
   parseTabId,
   reconcileLayout,
   subagentTabId,
@@ -890,9 +889,10 @@ function App() {
     return list.some((a) => a.id === agent.id) ? list : [agent, ...list];
   }, [agent, agentWorkspace, agentsAt]);
 
+  const storedOpenTabsKey = storedLayout ? [...allOpenTabs(storedLayout.root)].sort().join("\0") : "";
   const storedOpenTabs = useMemo(
-    () => (storedLayout ? allOpenTabs(storedLayout.root) : new Set<TabId>()),
-    [storedLayout],
+    () => (storedOpenTabsKey ? new Set<TabId>(storedOpenTabsKey.split("\0")) : new Set<TabId>()),
+    [storedOpenTabsKey],
   );
 
   // Build every available tab for this workspace (agents, forks, subagents, plus Files, Terminal, Browser).
@@ -1074,23 +1074,35 @@ function App() {
         : null;
 
   // When selection switches via CrewSide / CrewMap / J-K / ⌘K, focus or open that agent/subagent tab in its workspace layout.
+  // Only react to actual navigation changes (never workspaceTabIds updates or mode toggles), so clicking Files / Terminal / Browser
+  // or any other tab in a pane stays on that tab just like an agent tab.
   const selId = selection?.type === "agent" ? selection.id : undefined;
   const selSub = selection?.type === "agent" ? selection.subagent : undefined;
+  const workspaceTabIdsRef = useRef(workspaceTabIds);
+  workspaceTabIdsRef.current = workspaceTabIds;
+  const lastSyncedNavRef = useRef<string | null>(null);
   useEffect(() => {
     if (!tiledCommand || !tilingWsKey || !primaryTabId || !selId) return;
+    const navKey = `${tilingWsKey}|${selId}|${selSub ?? ""}`;
+    if (lastSyncedNavRef.current === navKey) return;
+    const firstSync = lastSyncedNavRef.current === null;
+    lastSyncedNavRef.current = navKey;
+    const tabs = workspaceTabIdsRef.current;
     const desired = selSub ? subagentTabId(selId, selSub) : agentTabId(selId);
-    const current = getWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds);
+    const current = getWorkspaceLayout(tilingWsKey, primaryTabId, tabs);
     const focused = activeTabInFocusedPane(current);
     const focusedP = parseTabId(focused);
-    // Keep focus when the user is already viewing a fork of this agent, or a tool while this agent is visible.
+    // Keep the user's active tab on initial mount of a saved layout (reload), when already viewing a fork
+    // of this agent, or when viewing a tool split beside this visible agent.
     if (!selSub && focusedP) {
+      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && focusedP.kind === "tool") return;
       if (focusedP.kind === "fork" && focusedP.agentId === selId) return;
       if (focusedP.kind === "tool" && allPanes(current.root).some((p) => p.active === desired)) return;
     }
     if (focused !== desired) {
-      openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", workspaceTabIds);
+      openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", tabs);
     }
-  }, [tiledCommand, tilingWsKey, primaryTabId, selId, selSub, workspaceTabIds]);
+  }, [tiledCommand, tilingWsKey, primaryTabId, selId, selSub]);
 
   // Open a fork tab in its agent's workspace layout (reopening it on the server if closed).
   const openForkTab = useCallback(
@@ -1218,7 +1230,11 @@ function App() {
       toggleWorkspaceTools(now.wsKey, now.primaryTab, now.initialTabs);
     });
     const offComposer = onAppCommand("focus-composer", () => {
-      if (macApp() && tilingRef.current.agentOpen && !routing.current.hqShown) postAppMenu("command");
+      const now = tilingRef.current;
+      if (macApp() && now.agentOpen && !routing.current.hqShown) postAppMenu("command");
+      if (now.agentOpen && now.wsKey && now.primaryTab && !focusComposer()) {
+        openWorkspaceTab(now.wsKey, now.primaryTab, now.primaryTab, "active", now.initialTabs);
+      }
       // Once the conversation is drawn (it may have been on another tab).
       requestAnimationFrame(() =>
         requestAnimationFrame(() => focusComposer() || setNotice("No message box is open.")),

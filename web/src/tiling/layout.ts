@@ -350,16 +350,12 @@ export function openTab(layout: WorkspaceLayout, tab: TabId, mode: OpenMode = "a
     return withClosed(root, newPaneId, closed);
   }
 
-  // "active": focus where it lives, or open into the focused pane (preferring a non-tool pane for non-tool tabs).
+  // "active": focus where it lives, or open into the focused pane.
   if (existing) return activateTab(withClosed(layout.root, layout.focusedPane, closed), existing.id, tab);
-  const target =
-    !isToolTab(tab) && focused.tabs.every(isToolTab)
-      ? panes.find((p) => !p.tabs.every(isToolTab)) ?? focused
-      : focused;
   const root = mapNode(layout.root, (p) =>
-    p.id === target.id ? { ...p, tabs: [...p.tabs, tab], active: tab } : p,
+    p.id === focused.id ? { ...p, tabs: [...p.tabs, tab], active: tab } : p,
   );
-  return withClosed(root, target.id, closed);
+  return withClosed(root, focused.id, closed);
 }
 
 /**
@@ -586,33 +582,18 @@ export function reconcileLayout(
     return layout;
   }
 
-  // Surface newly-available tabs as inactive tabs without disrupting existing splits or active tabs.
+  // Surface newly-available tabs as inactive tabs without disrupting existing splits, order, or active tabs.
   for (const tab of missing) {
     const panes = allPanes(root);
     const parsed = parseTabId(tab);
+    const focused = findPane(root, layout.focusedPane) ?? panes[0];
     let target: TilePane;
-    if (isToolTab(tab)) {
-      target =
-        panes.find((p) => isToolTab(p.active)) ??
-        panes.find((p) => p.tabs.some(isToolTab)) ??
-        panes[0];
-    } else if (parsed && (parsed.kind === "fork" || parsed.kind === "subagent")) {
-      const parent = findPaneWithTab(root, agentTabId(parsed.agentId));
-      target = parent ?? panes.find((p) => !p.tabs.every(isToolTab)) ?? panes[0];
+    if (parsed && (parsed.kind === "fork" || parsed.kind === "subagent")) {
+      target = findPaneWithTab(root, agentTabId(parsed.agentId)) ?? focused;
     } else {
-      target = panes.find((p) => !p.tabs.every(isToolTab)) ?? panes[0];
+      target = focused;
     }
-    root = mapNode(root, (p) => {
-      if (p.id !== target.id) return p;
-      // Keep non-tool tabs ahead of trailing tool tabs when inserted into a mixed pane.
-      if (!isToolTab(tab)) {
-        const firstTool = p.tabs.findIndex(isToolTab);
-        if (firstTool >= 0) {
-          return { ...p, tabs: [...p.tabs.slice(0, firstTool), tab, ...p.tabs.slice(firstTool)] };
-        }
-      }
-      return { ...p, tabs: [...p.tabs, tab] };
-    });
+    root = mapNode(root, (p) => (p.id === target.id ? { ...p, tabs: [...p.tabs, tab] } : p));
   }
 
   return withClosed(root, layout.focusedPane, nextClosed);

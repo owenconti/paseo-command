@@ -319,3 +319,47 @@ test("in the macOS app, dragging a tab covers native Browser and Terminal overla
   assert.deepEqual(errors, []);
   await close();
 });
+
+test("Files, Terminal, and Browser act as normal tabs in a single pane without separator dividers or snapping back", async () => {
+  const { page, errors, close } = await openWorkspace({ mac: true });
+
+  assert.equal(await page.locator(".wt-pane").count(), 1);
+  // No special divider separating Files/Terminal/Browser from agent tabs.
+  assert.equal(await page.locator(".wt-tab-sep").count(), 0);
+
+  // Clicking Files in the single pane switches straight to Files and stays there.
+  await page.locator('.wt-tab[data-tab-id="tool:files"] .wt-tab-btn').click();
+  await page.locator('.wt-pane[data-active-tab="tool:files"] .files-view').waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 1, "clicking Files stays in the same pane");
+  assert.equal(await page.locator('.wt-tab[data-tab-id="tool:files"] .wt-tab-btn').getAttribute("aria-selected"), "true");
+
+  // Clicking Terminal switches straight to Terminal and stays there.
+  await page.locator('.wt-tab[data-tab-id="tool:terminal"] .wt-tab-btn').click();
+  await page.locator('.wt-pane[data-active-tab="tool:terminal"] .crew-editor[data-tool="terminal"]').waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 1);
+  assert.equal(await page.locator('.wt-tab[data-tab-id="tool:terminal"] .wt-tab-btn').getAttribute("aria-selected"), "true");
+
+  // Clicking Browser switches straight to Browser and stays there.
+  await page.locator('.wt-tab[data-tab-id="tool:browser"] .wt-tab-btn').click();
+  await page.locator('.wt-pane[data-active-tab="tool:browser"] .board-browser.crew').waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 1);
+
+  // Closing Files and reopening it from the + menu in a single pane activates Files and stays on it.
+  await page.locator('.wt-tab[data-tab-id="tool:files"] .wt-tab-close').click();
+  await page.locator(".wt-pane .wt-pane-add").click();
+  await page.locator(".wt-add-menu").getByRole("menuitem", { name: "Files" }).click();
+  await page.locator('.wt-pane[data-active-tab="tool:files"] .files-view').waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 1);
+
+  // Reloading keeps Files active in the single pane.
+  await page.reload();
+  await page.locator('.wt-pane[data-active-tab="tool:files"] .files-view').waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 1);
+
+  // Clicking back to an agent tab switches cleanly back to the conversation.
+  await page.locator('.wt-tab[data-tab-id="agent:a-api-0"] .wt-tab-btn').click();
+  await page.locator('.wt-pane[data-active-tab="agent:a-api-0"] .session').waitFor();
+
+  assert.deepEqual(errors, []);
+  await close();
+});
