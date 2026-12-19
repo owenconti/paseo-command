@@ -184,7 +184,7 @@ const LABELS: RepoLabels = {
   ],
 };
 /** #12's checks: one failing, one running, seven passing and a skipped one. */
-const CHECKS: PrCheck[] = [
+const checksForPr = (): PrCheck[] => [
   ...Array.from({ length: 7 }, (_, i): PrCheck => ({ name: `unit ${i + 1}`, state: "passing", source: "CI", startedAt: ago(20), completedAt: ago(18), url: `https://github.com/acme/atlas/actions/runs/${i + 1}` })),
   { name: "deploy preview", state: "pending", source: "vercel", startedAt: ago(3) },
   { name: "lint", state: "failing", source: "CI", startedAt: ago(10), completedAt: ago(9), url: "https://github.com/acme/atlas/actions/runs/99", summary: "2 errors" },
@@ -298,7 +298,7 @@ async function setUp(
       if (r.number === 20) Object.assign(d, RENDERED);
       if (r.number === 12)
         Object.assign(d, {
-          checkRuns: CHECKS,
+          checkRuns: checksForPr(),
           reviewers: [
             { kind: "user", login: "me", requested: true, verdict: null },
             { kind: "user", login: "bob", requested: false, verdict: "approved" },
@@ -365,6 +365,8 @@ test("GitHub lists PRs to review, opens one, drafts a line comment and submits a
 
     // A line comment on src/a.ts's new line 3 ("const c = 4;"), kept as a pending draft.
     const added = view.locator('.gd-file[data-path="src/a.ts"] [data-line="3"][data-line-type="change-addition"]').first();
+    // Highlighting replaces the initial plain-text row and its hover controls.
+    await added.locator("span[style]").first().waitFor();
     await added.hover();
     await view.locator('.gd-file[data-path="src/a.ts"] [data-utility-button]').click();
     const box = view.locator(".gh-notes textarea");
