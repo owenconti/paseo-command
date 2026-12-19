@@ -46,7 +46,7 @@ type State = { phase: "starting" } | { phase: "running"; terminal: string } | { 
 
 /** Where its terminal shows: this box, reported to the app as it moves (the conversation resizing, the window), stepping
  *  aside while a dialog of the page's is open. */
-function Slot({ terminal, host, label }: { terminal: string; host?: string; label: string }) {
+function Slot({ terminal, host, label, mode = "command" }: { terminal: string; host?: string; label: string; mode?: "command" | "hq" }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -57,6 +57,7 @@ function Slot({ terminal, host, label }: { terminal: string; host?: string; labe
         {
           terminal,
           ...(host ? { host } : {}),
+          mode,
           x: r.left,
           y: r.top,
           width: r.width,
@@ -86,11 +87,11 @@ function Slot({ terminal, host, label }: { terminal: string; host?: string; labe
       window.removeEventListener("resize", changed);
       hideEditor();
     };
-  }, [terminal, host]);
+  }, [terminal, host, mode]);
   return <div ref={box} className="crew-editor-slot" role="region" aria-label={label} data-terminal={terminal} onMouseDown={() => focusEditor()} />;
 }
 
-export function WorkspaceTerminal({ workspace }: { workspace: EditorWorkspace }) {
+export function WorkspaceTerminal({ workspace, mode = "command" }: { workspace: EditorWorkspace; mode?: "command" | "hq" }) {
   const [state, setState] = useState<State>({ phase: "starting" });
   const [attempt, setAttempt] = useState(0);
   const wsKey = keyOf(workspace);
@@ -127,7 +128,7 @@ export function WorkspaceTerminal({ workspace }: { workspace: EditorWorkspace })
     <section className="crew-files crew-editor beside" data-tool="terminal" aria-label={`${workspace.name}: terminal`}>
       <div className="crew-files-body">
         {state.phase === "running" && (
-          <Slot key={state.terminal} terminal={state.terminal} label="Terminal" {...(workspace.host ? { host: workspace.host } : {})} />
+          <Slot key={state.terminal} terminal={state.terminal} label="Terminal" mode={mode} {...(workspace.host ? { host: workspace.host } : {})} />
         )}
         {state.phase === "starting" && <p className="crew-editor-note">Starting a terminal in {workspace.name}…</p>}
         {(state.phase === "quit" || state.phase === "failed") && (

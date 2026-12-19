@@ -435,7 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(tool(_:)):
             if let command = item.representedObject as? String,
                [AppKeys.nextWorkspaceTab.command, AppKeys.prevWorkspaceTab.command].contains(command) {
-                return main.mode == .command
+                return main.mode == .command || main.mode == .hq
             }
             return true
         // Only while your editor has the keyboard, so the keys stay the page's otherwise (the pages, GitHub,

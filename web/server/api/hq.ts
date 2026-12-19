@@ -4,10 +4,13 @@ import { archiveForkHelpers, forkHost } from "../forks";
 import { TUNING } from "../fleet";
 import { archivedAgent, feedOf } from "../live";
 import { providerAndModel } from "../rows";
+import { hqConfigs, saveHQConfig } from "../settings";
+import { sanitizeHQConfig } from "../../src/hqConfig";
+import { projectKey } from "../../src/workspaces";
 import { affectedKeys, type Mark } from "./commands";
 import { hostKey, resolveHost, sdk, timed } from "./hosts";
 import { providers } from "./reads";
-import { id, newName, option, text, type Body } from "./validate";
+import { featureValues, id, newName, option, present, text, type Body } from "./validate";
 
 /** HQ is a regular durable agent on the project's host. Its label survives app
  * restarts, project renames and different installations of Command. */
@@ -16,8 +19,10 @@ export async function openHQ(body: Body, mark: Mark) {
   const client = await sdk(host);
   const projectId = text(body.projectId, "project", 1024);
   const reset = body.replace !== undefined ? id(body.replace) : undefined;
+  const editing = body.edit === true;
   if (body.remove === true && !reset) throw Error("Select an HQ agent to remove.");
-  if (reset && body.confirm !== true) throw Error("Reset requires confirmation");
+  if (editing && !reset) throw Error("Select an HQ agent to edit.");
+  if (reset && !editing && body.confirm !== true) throw Error("Reset requires confirmation");
   const labels = { [HQ_LABEL]: projectId };
   const [projects, directory] = await Promise.all([
     timed(client.listProjects(), undefined, client),
@@ -36,9 +41,28 @@ export async function openHQ(body: Body, mark: Mark) {
   const cwd = project.projectRootPath;
   const history = directory.entries.map((e) => e.agent).filter((a) => a.labels?.[HQ_LABEL] === projectId);
   const current = history.find((a) => !archivedAgent(a));
-  if (reset && current?.id !== reset) throw Error("HQ changed. Reopen it before resetting.");
+  const hqKey = projectKey({ projectId, host: host?.serverId });
+  if (reset && current?.id !== reset) throw Error("HQ changed. Reopen it before updating.");
   if (current && current.cwd !== cwd) throw Error("HQ is outside this project checkout.");
   if (current && !reset) return { agentId: current.id };
+
+  // In-place edit (rename + linked projects + persisted instructions) without archiving history.
+  if (current && editing) {
+    if (body.name !== undefined) {
+      const nextName = typeof body.name === "string" && body.name.trim() ? newName(body.name) : "HQ";
+      mark({ host, keys: affectedKeys("rename", current.id) });
+      await timed(client.updateAgent(current.id, { name: nextName }), TUNING.writeMs);
+    }
+    const existing = hqConfigs()[hqKey] ?? {};
+    const merged = sanitizeHQConfig({
+      ...existing,
+      ...(body.linkedProjects !== undefined ? { linkedProjects: body.linkedProjects } : {}),
+      ...(body.instructions !== undefined ? { instructions: body.instructions } : {}),
+    });
+    const hq = saveHQConfig(hqKey, merged ?? {});
+    return { agentId: current.id, hq };
+  }
+
   if (current && (/running|starting|initializing/.test(current.status) || current.pendingPermissions?.length))
     throw Error("Wait for HQ to finish or stop it first.");
 
@@ -48,6 +72,11 @@ export async function openHQ(body: Body, mark: Mark) {
     if ("error" in result && result.error) throw Error(String(result.error));
     feedOf(hostKey(host))?.exclude(current.id);
     await archiveForkHelpers(client, forkHost(body.host), current.id);
+    try {
+      saveHQConfig(hqKey, null);
+    } catch {
+      // Unreadable settings.json must not block removing the HQ agent.
+    }
     return { removed: true };
   }
   const title = body.name ? newName(body.name) : "HQ";
@@ -58,6 +87,10 @@ export async function openHQ(body: Body, mark: Mark) {
     choice.provider,
     body.model && choice.provider === body.provider ? option(body.model, "model") : undefined,
   );
+  const thinking = present(body.thinking) ? option(body.thinking, "thinking option") : undefined;
+  const mode = present(body.mode) ? option(body.mode, "mode") : undefined;
+  const features = body.features !== undefined ? featureValues(body.features) : undefined;
+  const profile = present(body.profile) ? option(body.profile, "profile") : undefined;
   const instructions = body.instructions ? text(body.instructions, "instructions", 4000) : "";
   // Even two app windows opening the same project concurrently get the same
   // workspace and agent. An external archive starts a new generation.
@@ -84,7 +117,10 @@ export async function openHQ(body: Body, mark: Mark) {
       cwd,
       workspaceId,
       provider,
-      model,
+      ...(model ? { model } : {}),
+      ...(thinking ? { thinkingOptionId: thinking } : {}),
+      ...(mode ? { modeId: mode } : {}),
+      ...(features ? { featureValues: features } : {}),
       labels,
       title,
       autoArchive: false,
@@ -95,6 +131,24 @@ export async function openHQ(body: Body, mark: Mark) {
   );
   if (!agent?.id || archivedAgent(agent) || agent.id === current?.id)
     throw Error("Paseo did not return a fresh HQ conversation.");
+  // Persist HQ config (linked projects, custom instructions, profile/thinking/mode) on disk.
+  try {
+    const existing = hqConfigs()[hqKey] ?? {};
+    const nextConfig = sanitizeHQConfig({
+      ...(body.linkedProjects !== undefined
+        ? { linkedProjects: body.linkedProjects }
+        : existing.linkedProjects
+          ? { linkedProjects: existing.linkedProjects }
+          : {}),
+      ...(instructions ? { instructions } : {}),
+      ...(profile ? { profile } : {}),
+      ...(thinking ? { thinking } : {}),
+      ...(mode ? { mode } : {}),
+    });
+    saveHQConfig(hqKey, nextConfig ?? {});
+  } catch {
+    // Keep going if settings.json is unreadable.
+  }
   // Keep the existing conversation if its replacement could not be created.
   if (current) {
     try {

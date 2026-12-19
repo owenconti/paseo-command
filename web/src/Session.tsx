@@ -1,5 +1,5 @@
 import { hashText } from "./github/rows";
-import { HQTools, type HQSession } from "./ProjectHQ";
+import { HQMenu, HQTools, type HQSession } from "./ProjectHQ";
 import { PublishedPage } from "./visual/PublishedPage";
 import type { WorkSummary } from "./useWorkingOn";
 import { soundEvent } from "./soundCues";
@@ -48,6 +48,7 @@ import {
   MessageSquareText,
   Plug,
   Plus,
+  Send,
   Server,
   Terminal,
   Wrench,
@@ -356,13 +357,14 @@ export function SessionView({
   /** Ask before archiving: in the header, or as the surface asks. */
   const askConfirm = (kind: "archive" | "fresh") =>
     surface?.onConfirm ? surface.onConfirm(kind) : setConfirm(kind);
-  const status = detail?.PendingPermissions.length
+  const rawStatus = detail?.PendingPermissions.length
     ? "awaiting approval"
     : waiting
       ? "awaiting approval"
       : detail?.Archived
         ? "archived"
         : shownStatus(agent) || detail?.Status || "";
+  const status = hq && rawStatus === "idle" ? "ready" : rawStatus;
 
   useEffect(() => {
     setConfirm(null);
@@ -449,7 +451,9 @@ export function SessionView({
   const forkMarkers = useCallback(
     (block: Block) => {
       const here = forks.forks.filter((f) => forkUnder(f, block));
-      return here.length ? (
+      const replyText = block.kind === "assistant" ? block.text.trim() : "";
+      const canDispatchThis = Boolean(hq?.dispatch && !running && replyText);
+      return here.length || canDispatchThis ? (
         <div className="fork-markers">
           {here.map((f) => (
             <button
@@ -464,11 +468,27 @@ export function SessionView({
               {f.waiting && <span className="waiting">waiting</span>}
             </button>
           ))}
+          {canDispatchThis && (
+            <button
+              type="button"
+              className="hq-reply-dispatch"
+              data-tip="Hand off this reply as a brief in a New agent tab"
+              onClick={() =>
+                hq?.dispatch?.({
+                  key: `${agent.id}:${hashText(replyText)}`,
+                  text: replyText,
+                })
+              }
+            >
+              <Send size={11} aria-hidden="true" />
+              Dispatch
+            </button>
+          )}
         </div>
       ) : null;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [forks.forks],
+    [forks.forks, hq?.dispatch, running, agent.id],
   );
 
   /** "clear" is "fresh" keeping the agent's settings, without asking. */
@@ -567,7 +587,16 @@ export function SessionView({
           <div className="session-title">
             <div>
               {hq ? (
-                <h2>{placeText(hq.project.name, "Project")} · {agentName(agent)}</h2>
+                <h2>
+                  {agent.name === "HQ" ? (
+                    <>
+                      {placeText(hq.project.name, "Project")}
+                      <span className="hq-title-tag">HQ</span>
+                    </>
+                  ) : (
+                    `${placeText(hq.project.name, "Project")} · ${agentName(agent)}`
+                  )}
+                </h2>
               ) : (
                 <InlineName
                   kind={renameTarget.kind}
@@ -583,16 +612,18 @@ export function SessionView({
           </div>
           <span className="session-tools">
             <ConversationOnlyButton />
-            <button
-              className="icon-btn"
-              data-tip="New agent in this workspace (D)"
-              aria-label="New agent in this workspace"
-              aria-keyshortcuts="D"
-              disabled={!online}
-              onClick={onNewAgent}
-            >
-              <Plus size={14} />
-            </button>
+            {!agent.hq && (
+              <button
+                className="icon-btn"
+                data-tip="New agent in this workspace (D)"
+                aria-label="New agent in this workspace"
+                aria-keyshortcuts="D"
+                disabled={!online}
+                onClick={onNewAgent}
+              >
+                <Plus size={14} />
+              </button>
+            )}
             <CopyButton value={daemonAgentId(agent)} label="Copy agent ID" />
             <button
               className="icon-btn"
@@ -603,6 +634,7 @@ export function SessionView({
             >
               <ExternalLink size={14} />
             </button>
+            {hq && <HQMenu hq={hq} />}
             {!archived && !agent.hq && (
               <button
                 className="icon-btn"
@@ -644,26 +676,37 @@ export function SessionView({
           />
         </div>
         <div className="session-links">
-          <button
-            className="branch-chip"
-            disabled={!workspace}
-            onClick={() =>
-              workspace && onSelectWorkspace(workspace.workspaceId)
-            }
-            aria-description={pathText(detail?.Cwd || agent.cwd, [
-              agent.id,
-              agent.shortId,
-              workspace?.workspaceId,
-            ])}
-          >
-            <GitBranch size={11} />
-            {placeText(
-              (hq && workspace?.branch) || workspace?.name ||
+          {(() => {
+            const branchLabel = placeText(
+              (hq && workspace?.branch) ||
+                workspace?.name ||
                 workspace?.branch ||
                 agent.cwd.split("/").pop(),
               "workspace",
-            )}
-          </button>
+            );
+            const hideRedundantHQBranch =
+              Boolean(hq) &&
+              !workspace?.branch &&
+              branchLabel.toLowerCase() === placeText(hq!.project.name, "Project").toLowerCase();
+            if (hideRedundantHQBranch) return null;
+            return (
+              <button
+                className="branch-chip"
+                disabled={!workspace}
+                onClick={() =>
+                  workspace && onSelectWorkspace(workspace.workspaceId)
+                }
+                aria-description={pathText(detail?.Cwd || agent.cwd, [
+                  agent.id,
+                  agent.shortId,
+                  workspace?.workspaceId,
+                ])}
+              >
+                <GitBranch size={11} />
+                {branchLabel}
+              </button>
+            );
+          })()}
           <HeaderLinks agent={agent} workspace={workspace} />
           {headerMedals && <span className="session-medals">{headerMedals}</span>}
           {hq && <HQTools hq={hq} />}

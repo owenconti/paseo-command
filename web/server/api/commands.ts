@@ -7,9 +7,13 @@ import {
   permissionResponse,
 } from "../daemon";
 import { HQ_LABEL } from "../agentPrompt";
-import { TUNING, view } from "../fleet";
+import { TUNING, snapshotHosts, view } from "../fleet";
+import { monitoredProjects } from "../../src/hqConfig";
 import { withProjectStatus } from "../../src/hqContext";
-import type { Agent, PendingPermission } from "../../src/types";
+import { projectKey } from "../../src/workspaces";
+import type { Agent, PendingPermission, Project, Workspace } from "../../src/types";
+import { hqConfigs } from "../settings";
+import { workingOn } from "../workingOn";
 import { archiveForkHelpers, forkHost } from "../forks";
 import { feedOf } from "../live";
 import { redactText } from "../redact";
@@ -101,10 +105,65 @@ async function agentPost(
       let message = prompt;
       const projectId = snapshot.labels?.[HQ_LABEL];
       if (projectId) {
-        const agents = view(hostKey(host), "agents");
-        const permissions = view(hostKey(host), "permissions");
-        if (agents && !agents.stale && permissions && !permissions.stale)
-          message = withProjectStatus(prompt, agents.rows as Agent[], permissions.rows as PendingPermission[], agentId, projectId);
+        const ownHost = hostKey(host);
+        const ownAgents = view(ownHost, "agents");
+        const ownPerms = view(ownHost, "permissions");
+        if (ownAgents && !ownAgents.stale && ownPerms && !ownPerms.stale) {
+          const hqKey = projectKey({ projectId, host: host?.serverId });
+          const cfg = hqConfigs()[hqKey];
+          const allAgents: Agent[] = [];
+          const allPerms: PendingPermission[] = [];
+          const allProjects: Project[] = [];
+          const allWorkspaces: Workspace[] = [];
+          const workByAgent: Record<string, { sentence?: string }> = {};
+          const qualify = (hk: string, rawId: string) => (hk === "local" ? rawId : `${hk}|${rawId}`);
+          for (const hk of new Set<string>([ownHost, ...snapshotHosts()])) {
+            const aView = view(hk, "agents");
+            if (!aView || aView.stale) continue;
+            const hostId = hk === "local" ? undefined : hk;
+            for (const row of aView.rows as Agent[]) {
+              const qId = qualify(hk, row.id);
+              allAgents.push({
+                ...row,
+                id: qId,
+                ...(hostId ? { host: row.host ?? hostId } : {}),
+              });
+              const sentence = workingOn.peek(hk, row.id);
+              if (sentence) workByAgent[qId] = { sentence };
+            }
+            const pView = view(hk, "permissions");
+            if (pView && !pView.stale) {
+              for (const row of pView.rows as PendingPermission[]) {
+                allPerms.push({ ...row, agentId: qualify(hk, row.agentId) });
+              }
+            }
+            const projView = view(hk, "projects");
+            if (projView && !projView.stale) {
+              for (const row of projView.rows as Project[]) {
+                allProjects.push(hostId && !row.host ? { ...row, host: hostId } : row);
+              }
+            }
+            const wsView = view(hk, "workspaces");
+            if (wsView && !wsView.stale) {
+              for (const row of wsView.rows as Workspace[]) {
+                allWorkspaces.push(hostId && !row.host ? { ...row, host: hostId } : row);
+              }
+            }
+          }
+          const monitored = monitoredProjects(
+            { projectId, host: host?.serverId },
+            allProjects,
+            allWorkspaces,
+            cfg?.linkedProjects,
+          );
+          const leadId = qualify(ownHost, agentId);
+          message = withProjectStatus(prompt, allAgents, allPerms, leadId, projectId, {
+            monitoredKeys: monitored.keys,
+            workspaces: allWorkspaces,
+            projects: allProjects,
+            workingOn: workByAgent,
+          });
+        }
       }
       // No behavior: the daemon interrupts a running turn, as `paseo send` does.
       const sent = await timed(

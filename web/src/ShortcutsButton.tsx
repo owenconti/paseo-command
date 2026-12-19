@@ -79,7 +79,7 @@ const NATIVE: Group = {
     { keys: [["⇧", "⌘", "F"]], label: "From anywhere: the open agent's Files tab beside its conversation, with the keyboard" },
     { keys: [["⌥", "⌘", "B"]], label: "From anywhere: hide the tools beside the conversation, or show them again with the last one shown" },
     { keys: [["⇧", "⌘", "B"]], label: "From anywhere: the open agent's browser beside its conversation, with the keyboard" },
-    { keys: [["⌘", "E"], ["⇧", "⌘", "E"]], label: "On Command, from anywhere: rotate forward or backward through the workspace's tabs (the terminal and browser too)" },
+    { keys: [["⌘", "E"], ["⇧", "⌘", "E"]], label: "On Command and HQ, from anywhere: rotate forward or backward through workspace tabs (the terminal and browser too)" },
     { keys: [["⌘", ","]], label: "Settings (the bar's gear), or back from it; Esc goes back too" },
     // The screen capture hotkey works from any app; its keys are the app's (`captureHotkey`).
     {

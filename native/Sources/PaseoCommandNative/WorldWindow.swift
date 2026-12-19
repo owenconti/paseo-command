@@ -223,8 +223,8 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         case "editorClose": if let request = EditorCloseRequest(body) { editors.close(request, window: window) }
         case "editorForget": editors.forget(body["terminals"] as? [String] ?? [])
         case "browser":
-            // The robot's browser (over Crew): whose shows, and the box the page drew for it (or none).
-            boardBrowser.place(BrowserPlacement(body), commandShows: mode == .command)
+            // The robot's browser (over Command or HQ): whose shows, and the box the page drew for it (or none).
+            boardBrowser.place(BrowserPlacement(body), commandShows: mode == .command || mode == .hq)
         case "browserDo": boardBrowser.perform(body)
         // Settings → Map: agents' browser tools open and drive tabs here.
         case "browserHost": boardBrowser.setHosting(body["enabled"] as? Bool ?? false)
@@ -629,8 +629,8 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         modeBar.mode = next
         // Your editor shows only in its mode, Command (the page says where once it draws it again).
         editors.place(nil, showing: next.rawValue, web: web)
-        // An agent's browser shows only over the map.
-        boardBrowser.place(commandShows: next == .command)
+        // An agent's browser shows over Command and HQ.
+        boardBrowser.place(commandShows: next == .command || next == .hq)
         sendMode()
         window.makeFirstResponder(web)
         if options.info == nil { UserDefaults.standard.set(next.rawValue, forKey: "mode") }

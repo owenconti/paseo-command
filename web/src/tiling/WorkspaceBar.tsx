@@ -3,14 +3,14 @@
  * (agents, reply forks, subagents, Files, Terminal, and Browser).
  */
 import type { CSSProperties } from "react";
-import { Bot, FolderTree, GitFork, Globe, SquarePen, Terminal } from "lucide-react";
+import { Bot, FolderTree, GitFork, Globe, SquarePen, Terminal, Users } from "lucide-react";
 import type { State } from "../model/fleet";
 import { ProviderIcon } from "../ui";
 import type { TabId, ToolKind } from "./layout";
 
 export type WorkspaceTabItem = {
   id: TabId;
-  kind: "agent" | "fork" | "subagent" | "tool" | "draft";
+  kind: "agent" | "fork" | "subagent" | "tool" | "roster" | "draft";
   label: string;
   tooltip?: string;
   /** Agent/subagent live state (drives the status dot colour and pulse). */
@@ -29,6 +29,9 @@ export type WorkspaceTabItem = {
 export function TabGlyph({ item }: { item: WorkspaceTabItem }) {
   if (item.kind === "draft") {
     return <SquarePen size={13} aria-hidden="true" className="wt-glyph-icon" />;
+  }
+  if (item.kind === "roster") {
+    return <Users size={13} aria-hidden="true" className="wt-glyph-icon" />;
   }
   if (item.kind === "tool") {
     if (item.tool === "files") return <FolderTree size={13} aria-hidden="true" className="wt-glyph-icon" />;

@@ -430,6 +430,16 @@ export function recordHealth(host: string, startedAt: number, error?: unknown) {
   else failed(host, startedAt, error);
 }
 
+/** Every host key that currently holds at least one cached fan-out snapshot. */
+export function snapshotHosts(): string[] {
+  const hosts = new Set<string>();
+  for (const key of snapshots.keys()) {
+    const sep = key.indexOf("|");
+    if (sep > 0) hosts.add(key.slice(0, sep));
+  }
+  return [...hosts];
+}
+
 /** One host's rows as they stand, without fetching (the push stream's view). */
 export function view(host: string, resource: string, contact = true) {
   const key = `${host}|${resource}`;

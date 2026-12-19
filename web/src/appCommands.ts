@@ -12,6 +12,8 @@ export type AppCommand =
   | "tools-toggle"
   | "workspace-next-tab"
   | "workspace-prev-tab"
+  | "hq-roster"
+  | "hq-edit"
   | "focus-composer"
   | "mermaid-diagram"
   | "board-browser-address"

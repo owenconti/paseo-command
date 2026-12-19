@@ -24,6 +24,7 @@ export type ParsedTab =
   | { kind: "fork"; agentId: string; forkId: string }
   | { kind: "subagent"; agentId: string; subagentId: string }
   | { kind: "tool"; tool: ToolKind }
+  | { kind: "roster" }
   | { kind: "draft"; draftId: string };
 
 export type TilePane = {
@@ -63,6 +64,7 @@ export const forkTabId = (agentId: string, forkId: string): TabId =>
 export const subagentTabId = (agentId: string, subagentId: string): TabId =>
   `subagent:${encodeURIComponent(agentId)}:${encodeURIComponent(subagentId)}`;
 export const toolTabId = (tool: ToolKind): TabId => `tool:${tool}`;
+export const rosterTabId = (): TabId => "roster";
 export const draftTabId = (draftId: string): TabId => `draft:${encodeURIComponent(draftId)}`;
 
 const decode = (s: string) => {
@@ -77,6 +79,7 @@ export function parseTabId(id: TabId): ParsedTab | null {
   if (id === "tool:files") return { kind: "tool", tool: "files" };
   if (id === "tool:terminal") return { kind: "tool", tool: "terminal" };
   if (id === "tool:browser") return { kind: "tool", tool: "browser" };
+  if (id === "roster") return { kind: "roster" };
   if (id.startsWith("agent:")) {
     const agentId = decode(id.slice("agent:".length));
     return agentId ? { kind: "agent", agentId } : null;

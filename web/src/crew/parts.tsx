@@ -146,17 +146,19 @@ export function Medals({ workspace: w, pr, size }: { workspace: RosterWorkspace 
 export function Stage(props: {
   agent: RosterAgent;
   sentence?: string;
+  idleLabel?: string;
 }) {
   const { agent } = props;
   const running = agent.state === "running";
   const subagents = running ? agent.subagents ?? 0 : 0;
+  const label = agent.state === "idle" && props.idleLabel ? props.idleLabel : STATE_NAMES[agent.state];
   return (
     <div className="crew-stage" data-state={agent.state} aria-live="polite">
       <Portrait agent={agent} size={50} />
       <div className="crew-stage-text">
         <div className="crew-stage-state">
           <i aria-hidden="true" />
-          <b>{STATE_NAMES[agent.state]}</b>
+          <b>{label}</b>
           {agent.model && <span>{modelName(agent.model)}</span>}
           {subagents > 0 && <span>{subagents} subagent{subagents === 1 ? "" : "s"}</span>}
         </div>

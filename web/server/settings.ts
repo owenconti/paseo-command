@@ -20,6 +20,12 @@ import {
   integrationSettings,
   type Integration,
 } from "../src/integrations";
+import {
+  sanitizeHQConfig,
+  sanitizeHQConfigs,
+  type HQConfig,
+  type HQConfigMap,
+} from "../src/hqConfig";
 
 export const settingsFile = () =>
   process.env.PASEO_COMMAND_SETTINGS || join(dataDir(), "settings.json");
@@ -54,6 +60,28 @@ export function writeSettings(change: Record<string, unknown>) {
     JSON.stringify({ ...settings, ...change }, null, 2) + "\n",
   );
   renameSync(tmp, file);
+}
+
+/** Persisted per-HQ settings (`hq[projectKey]`), keeping linked projects and custom instructions across launches. */
+export function hqConfigs(): HQConfigMap {
+  return sanitizeHQConfigs(readSettings()?.hq);
+}
+
+/** Save or remove one HQ lead's persisted config in settings.json. */
+export function saveHQConfig(key: string, config: HQConfig | null): HQConfigMap {
+  if (!key || key.length > 512 || key.includes("\0"))
+    throw new Error("Invalid HQ key");
+  const next: HQConfigMap = { ...hqConfigs() };
+  if (config === null) {
+    delete next[key];
+  } else {
+    const clean = sanitizeHQConfig(config);
+    if (!clean) throw new Error("Invalid HQ settings");
+    if (Object.keys(clean).length) next[key] = clean;
+    else delete next[key];
+  }
+  writeSettings({ hq: next });
+  return next;
 }
 
 /** The settings the page reads (presets have their own route). */

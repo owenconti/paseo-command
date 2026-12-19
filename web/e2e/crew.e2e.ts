@@ -1114,23 +1114,36 @@ test("the crew list holds each agent's forks and subagents, folded; each opens i
   await page.context().close();
 });
 
-test("HQ lists only configured leads, keeps its own conversation, and dispatches a separate draft", async () => {
+test("HQ lists only configured leads, tiles Roster/tools, edits & links cross-host projects, and dispatches inline", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
+  const otherProject = fleet.projects[1];
   const requests: any[] = [];
+  const hqConfigs: Record<string, any> = {};
   const page = await open({
     mac: true, fleet,
     timeline: [{ kind: "assistant", text: "Add keyboard shortcuts for Files." }],
     accept: (path, body) => {
       if (path === "/api/hq") {
         requests.push(body);
-        if ((body as any).remove) {
+        const b = body as any;
+        if (b.remove) {
           fleet.agents = fleet.agents.filter((a) => a.id !== "a-hq");
           return { removed: true };
         }
-        const hq = { ...fleet.agents[0], id: "a-hq", projectId: project.projectId, hq: true, name: "Scout", status: "idle", unread: false };
+        if (b.edit) {
+          const existing = fleet.agents.find((a) => a.id === "a-hq");
+          if (existing && b.name) existing.name = b.name;
+          hqConfigs[project.projectId] = {
+            ...(b.linkedProjects?.length ? { linkedProjects: b.linkedProjects } : {}),
+            ...(b.instructions ? { instructions: b.instructions } : {}),
+          };
+          return { agentId: "a-hq", hq: hqConfigs };
+        }
+        // Return status "closed" to prove durable sleeping HQ leads read as "Ready", not "Closed".
+        const hq = { ...fleet.agents[0], id: "a-hq", projectId: project.projectId, hq: true, name: b.name || "Scout", status: "closed", unread: false };
         fleet.agents.push(hq);
-        return { agentId: hq.id };
+        return { agentId: hq.id, hq: hqConfigs };
       }
       if (path === "/api/dispatch") {
         requests.push(body);
@@ -1158,6 +1171,20 @@ test("HQ lists only configured leads, keeps its own conversation, and dispatches
   assert.equal(requests[0].provider, "claude");
   assert.equal(requests[0].instructions, "Prioritize reliability.");
   assert.equal(await page.locator(".hq-row").count(), 1);
+  // Sleeping ("closed") HQ lead displays as "ready", never "closed", and shows live project pulse in the sidebar.
+  const hqRowText = (await page.locator(".hq-row").textContent()) ?? "";
+  assert.match(hqRowText.toLowerCase(), /ready/);
+  assert.doesNotMatch(hqRowText.toLowerCase(), /closed/);
+  assert.equal(await page.locator(".hq-chat .badge", { hasText: /ready/i }).count(), 1);
+  // HQ uses the unified tiling tab bar with Scout, Roster, Files, Terminal, Browser (and ⌘E rotates through them).
+  await page.locator('.hq-chat .wt-tab[data-tab-id="roster"]').waitFor();
+  await page.locator('.hq-chat .wt-tab[data-tab-id="tool:files"]').waitFor();
+  await page.locator('.hq-chat .wt-tab[data-tab-id="tool:terminal"]').waitFor();
+  await page.locator('.hq-chat .wt-tab[data-tab-id="tool:browser"]').waitFor();
+  // No misplaced local-checkout "+" button or Archive button on HQ.
+  assert.equal(await page.getByRole("button", { name: "New agent in this workspace" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Archive agent", exact: true }).count(), 0);
+
   const original = page.viewportSize()!;
   for (const width of [original.width, 360]) {
     await page.setViewportSize({ width, height: original.height });
@@ -1167,46 +1194,66 @@ test("HQ lists only configured leads, keeps its own conversation, and dispatches
     assert.ok(heading.x + heading.width <= tools.x && tools.x + tools.width <= width, "title leaves room for all tools");
   }
   await page.setViewportSize(original);
-  const picker = page.getByLabel("Open a project session");
-  const worker = fleet.agents[0];
-  await picker.selectOption(worker.id);
-  await title.waitFor({ state: "hidden" });
+
+  // Clicking the session pulse button opens the live Project roster tile, where workers can be jumped to directly.
+  await page.locator(".hq-sessions-btn").click();
+  await page.locator(".hq-roster").waitFor();
+  await page.locator(".hq-worker-card").first().waitFor();
+  // Clicking a worker card jumps into that worker in Command while keeping Scout out of Command's sidebar.
+  await page.locator(".hq-worker-main").first().click();
   await page.locator(".crew-side-card[aria-current=true]").waitFor();
   assert.equal(await page.locator(".crew-side-card", { hasText: "Scout" }).count(), 0);
+
+  // Returning to HQ restores HQ's workspace; ⌘E rotates cleanly back to the Scout chat tab.
   await appEvent(page, "paseo:mode", { mode: "hq" });
+  await page.locator(".hq-roster").waitFor();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("paseo:command", { detail: "workspace-prev-tab" })));
   await title.waitFor();
-  await appEvent(page, "paseo:mode", { mode: "command" });
-  await page.locator(".crew-side-card[aria-current=true]").waitFor();
-  await appEvent(page, "paseo:mode", { mode: "hq" });
-  await title.waitFor();
-  assert.equal(await page.getByRole("button", { name: "Archive agent", exact: true }).count(), 0);
-  await page.getByRole("button", { name: "Reset HQ…" }).click();
+
+  // HQ ⋯ menu: in-place Edit renames & links another project without archiving.
+  await page.getByRole("button", { name: "HQ options" }).click();
+  await page.getByRole("menuitem", { name: /Edit HQ/ }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit HQ settings" });
+  if (otherProject) {
+    await editDialog.locator(".hq-link-row", { hasText: otherProject.name }).locator("input[type=checkbox]").check();
+  }
+  await editDialog.getByRole("button", { name: "Save changes" }).click();
+  await editDialog.waitFor({ state: "hidden" });
+  assert.equal(requests[1].edit, true);
+  assert.equal(requests[1].remove, undefined);
+
+  // HQ ⋯ menu: Reset HQ… opens the reset dialog and Cancel leaves history untouched.
+  await page.getByRole("button", { name: "HQ options" }).click();
+  await page.getByRole("menuitem", { name: "Reset HQ…" }).click();
   await page.getByLabel("Additional system instructions").fill("Discuss before dispatch.");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await page.reload();
-  await page.locator(".crew-side").waitFor();
-  await appEvent(page, "paseo:mode", { mode: "hq" });
-  await title.waitFor();
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
+
+  // Dispatch reply… opens an inline Dispatch brief tab right inside HQ (keeping unrelated draft:dispatch intact!).
   await page.evaluate(() => localStorage.setItem("paseo-command:draft:dispatch", JSON.stringify("Unrelated draft")));
   await page.getByRole("button", { name: "Dispatch reply…" }).click();
-  const draft = page.locator(".new-agent #composer");
+  const draft = page.locator(".hq-chat .new-agent #composer");
+  await draft.waitFor();
   assert.equal(await draft.inputValue(), "Add keyboard shortcuts for Files.");
   await draft.press("Enter");
-  await waitFor(() => Promise.resolve(requests.length), (n) => n === 2, "handed off");
-  assert.equal(requests[1].projectId, project.projectId);
-  assert.equal(requests[1].prompt, "Add keyboard shortcuts for Files.");
-  assert.ok(requests[1].branch);
-  await page.locator(".crew-side").waitFor();
-  await appEvent(page, "paseo:mode", { mode: "hq" });
+  await waitFor(() => Promise.resolve(requests.length), (n) => n === 3, "handed off");
+  assert.equal(requests[2].projectId, project.projectId);
+  assert.equal(requests[2].prompt, "Add keyboard shortcuts for Files.");
+  assert.ok(requests[2].branch);
+  // Stays in HQ and surfaces the Roster tab after dispatch!
+  await page.locator(".hq-roster").waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:draft:dispatch")), JSON.stringify("Unrelated draft"));
+
+  // Switch back to Scout chat and remove from HQ via ⋯ menu.
+  await page.locator('.hq-chat .wt-tab[data-kind="agent"] .wt-tab-btn').click();
   await title.waitFor();
-  await page.getByRole("button", { name: "Remove from HQ…" }).click();
+  await page.getByRole("button", { name: "HQ options" }).click();
+  await page.getByRole("menuitem", { name: "Remove from HQ…" }).click();
   await page.getByRole("button", { name: "Remove and archive" }).click();
   await page.getByRole("heading", { name: "Project HQ" }).waitFor();
-  assert.equal(requests[2].remove, true);
+  assert.equal(requests[3].remove, true);
   await page.getByRole("button", { name: "Crew map" }).click();
   await map(page).waitFor();
-  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:draft:dispatch")), JSON.stringify("Unrelated draft"));
   await page.context().close();
 });
 

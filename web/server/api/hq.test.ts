@@ -181,3 +181,47 @@ test("HQ creation uses the chosen settings and removal archives just that HQ wit
   assert.equal(local.agents.size, count);
   assert.equal((await post("hq", { ...remove, confirm: true })).status, 400);
 });
+
+test("HQ edit renames in-place and links cross-host projects into the HQ prompt snapshot without archiving", async () => {
+  const hub = "prj_hub";
+  const linked = "prj_linked";
+  local.addProject({ projectId: hub, path: "/hub", name: "Hub" });
+  remote.addProject({ projectId: linked, path: "/linked", name: "Linked" });
+  const { data } = await post("hq", {
+    projectId: hub,
+    provider: "claude",
+    thinking: "high",
+    mode: "plan",
+    name: "Lead",
+  });
+  const created = local.callsOf("createAgent").at(-1)!.args[0];
+  assert.equal(created.thinkingOptionId, "high");
+  assert.equal(created.modeId, "plan");
+
+  // In-place edit updates name and linkedProjects without archiving the conversation.
+  const edited = await post("hq", {
+    projectId: hub,
+    replace: data.agentId,
+    edit: true,
+    name: "Chief",
+    linkedProjects: [`${linked}@${host}`],
+    instructions: "Coordinate across hosts.",
+  });
+  assert.equal(edited.status, 200, JSON.stringify(edited.data));
+  assert.equal(edited.data.agentId, data.agentId);
+  assert.equal(local.agents.get(data.agentId)?.archivedAt, null);
+  assert.equal(local.agents.get(data.agentId)?.title, "Chief");
+
+  // Sending to HQ now includes non-HQ sessions from the linked remote project!
+  publish("local", "agents", [{ id: data.agentId, hq: true, name: "Chief", projectId: hub, status: "idle" }]);
+  publish("local", "permissions", []);
+  publish("local", "projects", [{ projectId: hub, name: "Hub" }]);
+  publish(host, "agents", [{ id: "rw1", name: "Remote worker", projectId: linked, status: "running" }]);
+  publish(host, "permissions", []);
+  publish(host, "projects", [{ projectId: linked, name: "Linked" }]);
+  const sentRes = await post(`agents/${data.agentId}/send`, { prompt: "Update?" });
+  assert.equal(sentRes.status, 200, JSON.stringify(sentRes.data));
+  const sentPrompt = local.callsOf("sendMessage").at(-1)!.args[1];
+  assert.match(sentPrompt, /Remote worker/);
+  assert.match(sentPrompt, /Linked/);
+});

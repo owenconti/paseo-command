@@ -53,7 +53,10 @@ import {
   RotateCw,
   X,
 } from "lucide-react";
-import { HQDialog, HQPage, type HQSession, type HQAction, type Lead } from "./ProjectHQ";
+import { HQDialog, HQPage, type HQSession, type HQAction, type HQPulse, type Lead } from "./ProjectHQ";
+import { HQRoster, type RosterWorker } from "./HQRoster";
+import { monitoredProjects } from "./hqConfig";
+import { getHQConfig, useHQConfigs } from "./hqConfigStore";
 import { ArchiveWorkspaceDialog } from "./ArchiveWorkspaceDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
 import {
@@ -141,6 +144,7 @@ import {
   isDraftTab,
   parseTabId,
   reconcileLayout,
+  rosterTabId,
   subagentTabId,
   toolTabId,
   totalTabs,
@@ -425,6 +429,8 @@ function App() {
   const [hqAction, setHQAction] = useState<HQAction | null>(null);
   const [hqSelection, setHQSelection] = useState(() => ({ id: readStore("hq:selected", ""), subagent: undefined as string | undefined }));
   const [hqReply, setHQReply] = useState<{ id: string; text: string; key: string } | null>(null);
+  const [draftTargets, setDraftTargets] = useState<Record<TabId, DispatchTarget>>({});
+  const hqConfigs = useHQConfigs();
   /** A confirming dialog is open: it stays modal. */
   const confirming = !!archiveWorkspace || !!removeProject || !!hqAction;
   useEffect(
@@ -629,13 +635,13 @@ function App() {
   const appMode = useAppMode();
   const settingsShown = useSettingsShown(appMode);
   const hqShown = appMode === "hq" && !settingsShown;
-  const leads = useMemo(() => active.flatMap((agent): Lead[] => {
+  const rawLeads = useMemo(() => active.flatMap((agent) => {
     if (!agent.hq) return [];
     const project = projectOf(agent);
     return project ? [{ agent, project }] : [];
   }).sort((a, b) => a.project.name.localeCompare(b.project.name)), [active, projectOf]);
-  const currentHQ = leads.find((l) => l.agent.id === hqSelection.id) ?? leads[0];
-  const currentHQId = currentHQ?.agent.id;
+  const currentRawHQ = rawLeads.find((l) => l.agent.id === hqSelection.id) ?? rawLeads[0];
+  const currentHQId = currentRawHQ?.agent.id;
   const selection = useMemo<Selection>(() => {
     if (!hqShown) return commandSelection;
     if (!currentHQId) return null;
@@ -650,8 +656,8 @@ function App() {
     if (!macApp()) closeSettings();
     showMode("hq");
   }, []);
-  const routing = useRef({ leads, hqShown });
-  routing.current = { leads, hqShown };
+  const routing = useRef({ leads: rawLeads, hqShown });
+  routing.current = { leads: rawLeads, hqShown };
   const select = useCallback((s: Selection) => {
     if (s?.type === "agent" && routing.current.leads.some((l) => l.agent.id === s.id))
       return openLead(s.id, s.subagent);
@@ -814,8 +820,8 @@ function App() {
   const { order: hostOrder, shown: shownHosts } = useHostOrder();
   const sideOrder = useSideOrder();
   const navigationOrder = useMemo(
-    () => hqShown ? leads.map((l) => l.agent) : inSideOrder(conversationOrder(active.filter((a) => !a.hq), hostRank(hostOrder)), sideOrder),
-    [active, hqShown, leads, hostOrder, sideOrder],
+    () => hqShown ? rawLeads.map((l) => l.agent) : inSideOrder(conversationOrder(active.filter((a) => !a.hq), hostRank(hostOrder)), sideOrder),
+    [active, hqShown, rawLeads, hostOrder, sideOrder],
   );
   const order = navigationOrder;
   const attentionAgents = useMemo(
@@ -865,20 +871,31 @@ function App() {
   const agentHasRealWorkspace = !!(
     agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
   );
-  // Tiling is active on Command whenever an agent (or its subagent/fork) is open, in both the macOS app and browser.
+  // Tiling is active on both Command and HQ whenever an agent is open, in both the macOS app and browser.
   const tiledCommand =
     crewShown &&
     crewPlace !== "map" &&
     !!agent &&
     !dispatchTarget &&
     !addingProject;
-  const crewBrowsing = tiledCommand && macApp();
+  const tiledHQ =
+    hqShown &&
+    !!agent &&
+    !!agent.hq &&
+    !dispatchTarget &&
+    !addingProject;
+  const tiledActive = tiledCommand || tiledHQ;
+  const crewBrowsing = tiledActive && macApp();
   const wsKeyOfAgent = useCallback(
     (a: Agent) => {
+      if (a.hq) {
+        const p = projectOf(a);
+        if (p) return `hq:${projectKey(p)}`;
+      }
       const ws = workspaceOf(a);
       return ws ? `ws:${workspaceKey(ws)}` : `agent:${a.id}`;
     },
-    [workspaceOf],
+    [workspaceOf, projectOf],
   );
   const tilingWsKey = agent ? wsKeyOfAgent(agent) : undefined;
   const primaryTabId = agent ? agentTabId(agent.id) : undefined;
@@ -886,9 +903,10 @@ function App() {
   const storedLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
   const maximizedPaneId = useMaximizedPane(tilingWsKey);
 
-  // All non-HQ agents belonging to the currently open workspace (always includes `agent`).
+  // All workspace agents in Command; on HQ, only the HQ lead itself (workers live in the Project Roster tab).
   const wsAgents = useMemo(() => {
     if (!agent) return [];
+    if (agent.hq) return [agent];
     if (!agentWorkspace) return [agent];
     const list = agentsAt(workspaceKey(agentWorkspace)).filter((a) => !a.hq);
     return list.some((a) => a.id === agent.id) ? list : [agent, ...list];
@@ -900,7 +918,7 @@ function App() {
     [storedOpenTabsKey],
   );
 
-  // Build every available tab for this workspace (agents, forks, subagents, plus Files, Terminal, Browser).
+  // Build every available tab for this workspace (agents, forks, subagents, Roster on HQ, plus Files, Terminal, Browser).
   const agentBrowser = agent
     ? boardBrowsers.browsers[browserKey(agent.host, daemonAgentId(agent))]
     : undefined;
@@ -931,20 +949,142 @@ function App() {
     [questionAgents, permissionAgents, asking, unread],
   );
 
+  const online = health?.connectedDaemon === "reachable";
+  const sessionStatus = useCallback(
+    (a: Agent) => {
+      if (!online || a.stale) return "offline";
+      if (questionAgents.has(a.id) || asking.has(a.id)) return "question";
+      if (permissionAgents.has(a.id)) return "awaiting approval";
+      if (unread.has(a.id)) return "unread";
+      const s = shownStatus(a);
+      return a.hq && s === "idle" ? "ready" : s;
+    },
+    [online, questionAgents, asking, permissionAgents, unread],
+  );
+
+  const projectKeyOfAgent = useCallback(
+    (a: Agent): string | null => {
+      const pid = a.projectId ?? workspaceOf(a)?.projectId;
+      return pid ? projectKey({ projectId: pid, host: a.host }) : null;
+    },
+    [workspaceOf],
+  );
+
+  const pulseOfAgents = useCallback(
+    (list: Agent[]): HQPulse => {
+      let working = 0;
+      let attention = 0;
+      let unreadCount = 0;
+      for (const a of list) {
+        const st = stateOfAgent(a);
+        if (st === "approval" || st === "question" || st === "failed") attention++;
+        else if (st === "running" || st === "asking") working++;
+        else if (st === "done") unreadCount++;
+      }
+      return { total: list.length, working, attention, unread: unreadCount };
+    },
+    [stateOfAgent],
+  );
+
+  const workersForHQProject = useCallback(
+    (p: Project) => {
+      const cfg = getHQConfig(hqConfigs, projectKey(p));
+      const monitored = monitoredProjects(p, projects, workspaces, cfg.linkedProjects);
+      const workers = active.filter((a) => {
+        if (a.hq) return false;
+        const pk = projectKeyOfAgent(a);
+        return !!pk && monitored.keys.has(pk);
+      });
+      return { monitored, workers, pulse: pulseOfAgents(workers) };
+    },
+    [hqConfigs, projects, workspaces, active, projectKeyOfAgent, pulseOfAgents],
+  );
+
+  const leads = useMemo<Lead[]>(
+    () =>
+      rawLeads.map(({ agent: leadAgent, project }) => {
+        const { pulse } = workersForHQProject(project);
+        return {
+          agent: leadAgent,
+          project,
+          state: stateOfAgent(leadAgent),
+          statusLabel: sessionStatus(leadAgent),
+          hostLabel: hostLabelOf(project),
+          pulse,
+        };
+      }),
+    [rawLeads, workersForHQProject, stateOfAgent, sessionStatus, hostLabelOf],
+  );
+  const currentHQ = leads.find((l) => l.agent.id === hqSelection.id) ?? leads[0];
+
+  const hqProject = agent?.hq && !dispatchTarget && !addingProject ? projectOf(agent) : undefined;
+  const hqScope = useMemo(
+    () => (hqProject ? workersForHQProject(hqProject) : null),
+    [hqProject, workersForHQProject],
+  );
+  const hqWorkers = hqScope?.workers ?? [];
+  const hqMonitoredList = useMemo(() => {
+    if (!hqProject || !hqScope) return [];
+    const ownKey = projectKey(hqProject);
+    const out: { project: Project; hostLabel: string; auto?: boolean; own?: boolean }[] = [
+      { project: hqProject, hostLabel: hostLabelOf(hqProject), own: true },
+    ];
+    for (const p of projects) {
+      const pk = projectKey(p);
+      if (pk === ownKey || !hqScope.monitored.keys.has(pk)) continue;
+      out.push({
+        project: p,
+        hostLabel: hostLabelOf(p),
+        auto: hqScope.monitored.autoKeys.has(pk),
+      });
+    }
+    return out;
+  }, [hqProject, hqScope, projects, hostLabelOf]);
+  const hqRosterWorkers = useMemo<RosterWorker[]>(() => {
+    if (!hqProject) return [];
+    return hqWorkers.map((w) => {
+      const ws = workspaceOf(w);
+      const proj = projectOf(w);
+      const hostTarget = ws?.host ? ws : w.host ? w : null;
+      return {
+        agent: w,
+        state: stateOfAgent(w),
+        statusLabel: sessionStatus(w),
+        hostLabel: hostLabelOf(hostTarget),
+        remoteHost: Boolean(hostTarget),
+        project: proj,
+        workspace: ws,
+        permission: permissions.find((p) => p.agentId === w.id),
+      };
+    });
+  }, [hqProject, hqWorkers, workspaceOf, projectOf, stateOfAgent, sessionStatus, hostLabelOf, permissions]);
+
   const workspaceTabs = useMemo<WorkspaceTabItem[]>(() => {
     if (!agent) return [];
     const items: WorkspaceTabItem[] = [];
     for (const a of wsAgents) {
-      const name = agentName(a, agentWorkspace?.branch);
+      const name =
+        a.hq && hqProject && a.name === "HQ"
+          ? placeText(hqProject.name, "Project")
+          : agentName(a, agentWorkspace?.branch);
       const aTab = agentTabId(a.id);
       items.push({
         id: aTab,
         kind: "agent",
         label: name,
-        tooltip: name,
+        tooltip: a.hq && hqProject ? `${placeText(hqProject.name, "Project")} HQ` : name,
         state: stateOfAgent(a),
         provider: a.provider,
       });
+      if (a.hq && tiledHQ) {
+        items.push({
+          id: rosterTabId(),
+          kind: "roster",
+          label: "Roster",
+          tooltip: "Live project roster across monitored projects and hosts",
+          ...(hqWorkers.length ? { badge: hqWorkers.length } : {}),
+        });
+      }
       const forks = allForks.get(forkAgentKey(a.host, daemonAgentId(a))) ?? [];
       const draftTab = forkTabId(a.id, "draft");
       if (getForkDraft(a.id).quotes.length > 0 || storedOpenTabs.has(draftTab)) {
@@ -1020,16 +1160,17 @@ function App() {
     }
     for (const tab of storedOpenTabs) {
       if (isDraftTab(tab)) {
+        const custom = draftTargets[tab];
         items.push({
           id: tab,
           kind: "draft",
-          label: "New agent",
-          tooltip: "New agent in this workspace",
+          label: custom?.brief ? "Dispatch brief" : "New agent",
+          tooltip: custom?.brief ? "Review and dispatch brief to a new agent" : "New agent in this workspace",
         });
       }
     }
     return items;
-  }, [agent, wsAgents, agentWorkspace?.branch, stateOfAgent, allForks, storedOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length]);
+  }, [agent, wsAgents, hqProject, tiledHQ, hqWorkers.length, agentWorkspace?.branch, stateOfAgent, allForks, storedOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length, draftTargets]);
 
   const workspaceTabIds = useMemo(() => workspaceTabs.map((t) => t.id), [workspaceTabs]);
   const rawLayout = useWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds);
@@ -1067,11 +1208,11 @@ function App() {
   const focusedTabId = activeLayout ? activeTabInFocusedPane(activeLayout) : null;
   const focusedParsed = focusedTabId ? parseTabId(focusedTabId) : null;
   const focusedFork =
-    tiledCommand && focusedParsed?.kind === "fork"
+    tiledActive && focusedParsed?.kind === "fork"
       ? { agent: focusedParsed.agentId, id: focusedParsed.forkId }
       : null;
   const effectiveShownSubagent =
-    tiledCommand && focusedParsed?.kind === "subagent"
+    tiledActive && focusedParsed?.kind === "subagent"
       ? focusedParsed.subagentId
       : selection?.type === "agent"
         ? selection.subagent
@@ -1079,16 +1220,16 @@ function App() {
 
   // Which tools are currently visible in any rendered tile (drives ⌘K entries and shortcuts).
   const visibleTabs = useMemo(() => {
-    if (!tiledCommand || !activeLayout) return new Set<TabId>();
+    if (!tiledActive || !activeLayout) return new Set<TabId>();
     if (maximizedPaneId) {
       const max = findPane(activeLayout.root, maximizedPaneId);
       return max ? new Set([max.active]) : new Set<TabId>();
     }
     return new Set(allPanes(activeLayout.root).map((p) => p.active));
-  }, [tiledCommand, activeLayout, maximizedPaneId]);
-  const codeShown = tiledCommand && visibleTabs.has(toolTabId("files"));
-  const terminalShown = tiledCommand && visibleTabs.has(toolTabId("terminal"));
-  const browserShown = tiledCommand && visibleTabs.has(toolTabId("browser"));
+  }, [tiledActive, activeLayout, maximizedPaneId]);
+  const codeShown = tiledActive && visibleTabs.has(toolTabId("files"));
+  const terminalShown = tiledActive && visibleTabs.has(toolTabId("terminal"));
+  const browserShown = tiledActive && visibleTabs.has(toolTabId("browser"));
   const shownTool: ToolKind | null = codeShown
     ? "files"
     : terminalShown
@@ -1097,36 +1238,37 @@ function App() {
         ? "browser"
         : null;
 
-  // When selection switches via CrewSide / CrewMap / J-K / ⌘K, focus or open that agent/subagent tab in its workspace layout.
-  // Only react to actual navigation changes (never workspaceTabIds updates or mode toggles), so clicking Files / Terminal / Browser
+  // When selection switches via CrewSide / CrewMap / HQ rail / J-K / ⌘K, focus or open that agent/subagent tab in its workspace layout.
+  // Only react to actual navigation changes (never workspaceTabIds updates or mode toggles), so clicking Roster / Files / Terminal / Browser
   // or any other tab in a pane stays on that tab just like an agent tab.
   const selId = selection?.type === "agent" ? selection.id : undefined;
   const selSub = selection?.type === "agent" ? selection.subagent : undefined;
   const workspaceTabIdsRef = useRef(workspaceTabIds);
   workspaceTabIdsRef.current = workspaceTabIds;
-  const lastSyncedNavRef = useRef<string | null>(null);
+  const lastSyncedByWsRef = useRef<Map<string, string>>(new Map());
   useEffect(() => {
-    if (!tiledCommand || !tilingWsKey || !primaryTabId || !selId) return;
-    const navKey = `${tilingWsKey}|${selId}|${selSub ?? ""}`;
-    if (lastSyncedNavRef.current === navKey) return;
-    const firstSync = lastSyncedNavRef.current === null;
-    lastSyncedNavRef.current = navKey;
+    if (!tiledActive || !tilingWsKey || !primaryTabId || !selId) return;
+    const navSel = `${selId}|${selSub ?? ""}`;
+    const prevSel = lastSyncedByWsRef.current.get(tilingWsKey);
+    if (prevSel === navSel) return;
+    const firstSync = prevSel === undefined;
+    lastSyncedByWsRef.current.set(tilingWsKey, navSel);
     const tabs = workspaceTabIdsRef.current;
     const desired = selSub ? subagentTabId(selId, selSub) : agentTabId(selId);
     const current = getWorkspaceLayout(tilingWsKey, primaryTabId, tabs);
     const focused = activeTabInFocusedPane(current);
     const focusedP = parseTabId(focused);
-    // Keep the user's active tab on initial mount of a saved layout (reload), when already viewing a fork
-    // of this agent, or when viewing a tool/draft split beside this visible agent.
+    // Keep the user's active tab on initial mount of a saved layout (reload / mode switch), when already viewing
+    // a fork of this agent, or when viewing a tool/draft/roster split beside this visible agent.
     if (!selSub && focusedP) {
-      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && (focusedP.kind === "tool" || focusedP.kind === "draft")) return;
+      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && (focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "roster")) return;
       if (focusedP.kind === "fork" && focusedP.agentId === selId) return;
-      if ((focusedP.kind === "tool" || focusedP.kind === "draft") && allPanes(current.root).some((p) => p.active === desired)) return;
+      if ((focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "roster") && allPanes(current.root).some((p) => p.active === desired)) return;
     }
     if (focused !== desired) {
       openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", tabs);
     }
-  }, [tiledCommand, tilingWsKey, primaryTabId, selId, selSub]);
+  }, [tiledActive, tilingWsKey, primaryTabId, selId, selSub]);
 
   // Open a fork tab in its agent's workspace layout (reopening it on the server if closed).
   const openForkTab = useCallback(
@@ -1174,7 +1316,8 @@ function App() {
 
   // Keep a ref for event listeners (FILES_ASK_EVENT, shortcuts, browser auto-open).
   const tilingRef = useRef({
-    tiled: tiledCommand,
+    tiled: tiledActive,
+    tiledHQ,
     agentOpen: false,
     wsKey: tilingWsKey,
     primaryTab: primaryTabId,
@@ -1187,7 +1330,8 @@ function App() {
     hasWorkspace: agentHasRealWorkspace,
   });
   Object.assign(tilingRef.current, {
-    tiled: tiledCommand,
+    tiled: tiledActive,
+    tiledHQ,
     agentOpen: !!agent,
     wsKey: tilingWsKey,
     primaryTab: primaryTabId,
@@ -1200,7 +1344,7 @@ function App() {
     hasWorkspace: agentHasRealWorkspace,
   });
 
-  // A file link, or ⇧⌘G's branch changes, for a workspace: opens/focuses the Files tile in the workspace layout.
+  // A file link, or ⇧⌘G's branch changes, for a workspace: opens/focuses the Files tile in the workspace layout (Command or HQ).
   useEffect(() => {
     const ask = (event: Event) => {
       if (!macApp()) return;
@@ -1208,10 +1352,8 @@ function App() {
       if (!now.agentOpen || !now.wsKey || !now.primaryTab)
         return setNotice("Open one of its agents to see the workspace’s files.");
       if (!(event as CustomEvent<FilesAsk>).detail) return;
-      if (routing.current.hqShown && now.agentId)
-        setSelection({ type: "agent", id: now.agentId });
       openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId("files"), "tool", now.initialTabs);
-      postAppMenu("command");
+      if (!routing.current.hqShown) postAppMenu("command");
     };
     window.addEventListener(FILES_ASK_EVENT, ask);
     return () => window.removeEventListener(FILES_ASK_EVENT, ask);
@@ -1224,7 +1366,7 @@ function App() {
   const toggleCode = () =>
     tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "files", workspaceTabIds);
 
-  // ⇧⌘F, ⇧⌘T, ⇧⌘B, ⌥⌘B, and ⇧⌘D (from anywhere, including the macOS app's View menu).
+  // ⇧⌘F, ⇧⌘T, ⇧⌘B, ⌥⌘B, ⌘E/⇧⌘E, and ⇧⌘D (from anywhere, including the macOS app's View menu).
   useEffect(() => {
     const show = (tool: ToolKind) => {
       const now = tilingRef.current;
@@ -1234,9 +1376,7 @@ function App() {
         return setNotice(`Open an agent to show its ${tool}.`);
       if ((tool === "files" || tool === "terminal") && !now.hasWorkspace)
         return setNotice(`This agent has no workspace for ${tool}.`);
-      if (routing.current.hqShown && now.agentId)
-        setSelection({ type: "agent", id: now.agentId });
-      if (macApp()) postAppMenu("command");
+      if (macApp() && !routing.current.hqShown) postAppMenu("command");
       openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId(tool), "tool", now.initialTabs);
       // Already shown: give it the keyboard (a new one takes it as it's placed).
       if (tool === "terminal" && now.terminalShown) focusEditor();
@@ -1252,23 +1392,28 @@ function App() {
       const now = tilingRef.current;
       if (!now.agentOpen || !now.wsKey || !now.primaryTab)
         return setNotice("Open an agent to show its tools.");
-      if (macApp()) postAppMenu("command");
+      if (macApp() && !routing.current.hqShown) postAppMenu("command");
       toggleWorkspaceTools(now.wsKey, now.primaryTab, now.initialTabs);
     });
     const syncSelectionForTab = (tabId: TabId) => {
       const nextTab = parseTabId(tabId);
       const cur = selected.current;
+      const inHQ = routing.current.hqShown;
+      const applySel = (next: { id: string; subagent?: string }) => {
+        if (inHQ) setHQSelection({ id: next.id, subagent: next.subagent });
+        else setSelection({ type: "agent", id: next.id, ...(next.subagent ? { subagent: next.subagent } : {}) });
+      };
       if (nextTab?.kind === "agent") {
         if (cur?.type !== "agent" || cur.id !== nextTab.agentId || cur.subagent) {
-          setSelection({ type: "agent", id: nextTab.agentId });
+          applySel({ id: nextTab.agentId });
         }
       } else if (nextTab?.kind === "subagent") {
         if (cur?.type !== "agent" || cur.id !== nextTab.agentId || cur.subagent !== nextTab.subagentId) {
-          setSelection({ type: "agent", id: nextTab.agentId, subagent: nextTab.subagentId });
+          applySel({ id: nextTab.agentId, subagent: nextTab.subagentId });
         }
       } else if (nextTab?.kind === "fork") {
         if (cur?.type !== "agent" || cur.id !== nextTab.agentId || cur.subagent) {
-          setSelection({ type: "agent", id: nextTab.agentId });
+          applySel({ id: nextTab.agentId });
         }
       }
     };
@@ -1284,6 +1429,11 @@ function App() {
     };
     const offNextTab = onAppCommand("workspace-next-tab", () => cycleTab(1));
     const offPrevTab = onAppCommand("workspace-prev-tab", () => cycleTab(-1));
+    const offHQRoster = onAppCommand("hq-roster", () => {
+      const now = tilingRef.current;
+      if (!now.tiledHQ || !now.wsKey || !now.primaryTab) return;
+      openWorkspaceTab(now.wsKey, now.primaryTab, rosterTabId(), "active", now.initialTabs);
+    });
     const offComposer = onAppCommand("focus-composer", () => {
       const now = tilingRef.current;
       if (macApp() && now.agentOpen && !routing.current.hqShown) postAppMenu("command");
@@ -1315,13 +1465,14 @@ function App() {
       offToggle();
       offNextTab();
       offPrevTab();
+      offHQRoster();
       offComposer();
       window.removeEventListener("keydown", key);
     };
   }, []);
-  // B and F, outside a text field: toggle Browser or Files in the workspace layout.
-  const boardKeys = useRef({ tiled: tiledCommand, mac: macApp(), hasWorkspace: agentHasRealWorkspace, toggleBrowser, toggleCode });
-  Object.assign(boardKeys.current, { tiled: tiledCommand, mac: macApp(), hasWorkspace: agentHasRealWorkspace, toggleBrowser, toggleCode });
+  // B and F, outside a text field: toggle Browser or Files in the workspace layout (Command and HQ).
+  const boardKeys = useRef({ tiled: tiledActive, mac: macApp(), hasWorkspace: agentHasRealWorkspace, toggleBrowser, toggleCode });
+  Object.assign(boardKeys.current, { tiled: tiledActive, mac: macApp(), hasWorkspace: agentHasRealWorkspace, toggleBrowser, toggleCode });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const now = boardKeys.current;
@@ -1453,7 +1604,6 @@ function App() {
       linearIssue?.url ||
       null
     : null;
-  const online = health?.connectedDaemon === "reachable";
   // One detail view at a time: the selection is the active detail.
   const activeTarget = selection;
   const activeKey = addingProject
@@ -1520,12 +1670,15 @@ function App() {
   // Open a New agent tab directly inside a workspace pane without replacing the tiling canvas.
   const draftSeqRef = useRef(0);
   const openWorkspaceDraft = useCallback(
-    (paneId?: string, splitRight?: boolean) => {
+    (paneId?: string, splitRight?: boolean, target?: DispatchTarget) => {
       if (!tilingWsKey || !primaryTabId) {
-        openDispatch();
+        openDispatch(target);
         return;
       }
       const tab = draftTabId(`${Date.now().toString(36)}-${++draftSeqRef.current}`);
+      if (target) {
+        setDraftTargets((prev) => ({ ...prev, [tab]: target }));
+      }
       if (paneId) {
         openWorkspaceTabInPane(tilingWsKey, primaryTabId, paneId, tab, splitRight ? "right" : "center", workspaceTabIdsRef.current);
       } else {
@@ -1963,28 +2116,64 @@ function App() {
     if (!macApp()) select(null);
     showMode("crew");
   };
-  const sessionStatus = (a: Agent) => !online || a.stale ? "offline" : questionAgents.has(a.id) || asking.has(a.id) ? "question"
-    : permissionAgents.has(a.id) ? "awaiting approval" : unread.has(a.id) ? "unread" : shownStatus(a);
-  const hqProject = agent?.hq && !subagent && !dispatchTarget && !addingProject ? projectOf(agent) : undefined;
-  const hq: HQSession | undefined = agent && hqProject ? {
-    project: hqProject,
-    others: active.filter((a) => a.id !== agent.id && sameHost(a, hqProject) &&
-      (a.projectId ?? workspaceOf(a)?.projectId) === hqProject.projectId),
-    status: sessionStatus,
-    open: (id) => choose({ type: "agent", id }),
-    reportReply: setHQReply,
-    ...(online && !agent.stale && !isWorking(agent) && !permissionAgents.has(agent.id) ? {
-      reset: () => setHQAction({ kind: "reset", lead: { project: hqProject, agent } }),
-      remove: () => setHQAction({ kind: "remove", lead: { project: hqProject, agent } }),
-      ...(hqReply?.id === agent.id && hqReply.text ? {
-        dispatch: () => openDispatch({
-          projectId: projectKey(hqProject),
-          isolation: hqProject.kind === "git" ? "worktree" : "local",
-          brief: { key: hqReply.key, text: hqReply.text },
-        }),
-      } : {}),
-    } : {}),
-  } : undefined;
+  const hqLead = agent && hqProject ? leads.find((l) => l.agent.id === agent.id) : undefined;
+  const hqDefaultDispatchTarget = useCallback(
+    (brief?: { key: string; text: string }): DispatchTarget | undefined => {
+      if (!hqProject) return undefined;
+      // When HQ lives in a non-git hub repo and links git projects, default dispatch to the first linked git project.
+      const linkedGit =
+        hqProject.kind !== "git"
+          ? hqMonitoredList.find((m) => !m.own && m.project.kind === "git")?.project
+          : undefined;
+      const targetProj = linkedGit ?? hqProject;
+      return {
+        projectId: projectKey(targetProj),
+        isolation: targetProj.kind === "git" ? "worktree" : "local",
+        ...(brief ? { brief } : {}),
+      };
+    },
+    [hqProject, hqMonitoredList],
+  );
+  const openHQDispatch = useCallback(
+    (brief?: { key: string; text: string }, splitRight = true) => {
+      const target = hqDefaultDispatchTarget(brief);
+      if (tiledHQ && target) {
+        openWorkspaceDraft(undefined, splitRight, target);
+      } else {
+        openDispatch(target);
+      }
+    },
+    [hqDefaultDispatchTarget, tiledHQ, openWorkspaceDraft, openDispatch],
+  );
+  const hq: HQSession | undefined =
+    agent && hqProject && !subagent && hqLead
+      ? {
+          project: hqProject,
+          others: hqWorkers,
+          pulse: hqLead.pulse,
+          linkedCount: Math.max(0, hqMonitoredList.length - 1),
+          status: sessionStatus,
+          open: (id) => choose({ type: "agent", id }),
+          openRoster: () =>
+            tilingWsKey &&
+            primaryTabId &&
+            openWorkspaceTab(tilingWsKey, primaryTabId, rosterTabId(), "active", workspaceTabIds),
+          edit: online && !agent.stale ? () => setHQAction({ kind: "edit", lead: hqLead }) : undefined,
+          reportReply: setHQReply,
+          ...(online && !agent.stale && !isWorking(agent) && !permissionAgents.has(agent.id)
+            ? {
+                reset: () => setHQAction({ kind: "reset", lead: hqLead }),
+                remove: () => setHQAction({ kind: "remove", lead: hqLead }),
+                canDispatchLatest: Boolean(hqReply?.id === agent.id && hqReply.text),
+                dispatch: (brief?: { key: string; text: string }) => {
+                  const chosen =
+                    brief ?? (hqReply?.id === agent.id && hqReply.text ? { key: hqReply.key, text: hqReply.text } : undefined);
+                  openHQDispatch(chosen, true);
+                },
+              }
+            : {}),
+        }
+      : undefined;
   // The command palette (Cmd+K): what the app's keys and buttons do, for
   // what is open now, then (found by searching) every agent and place.
   const archivable =
@@ -2101,8 +2290,8 @@ function App() {
             },
           ]
         : []),
-      // Where forks open (HQ and floating panel only; Command arranges forks as workspace tiles).
-      ...(!tiledCommand
+      // Where forks open (floating panel only; Command and HQ arrange forks as workspace tiles).
+      ...(!tiledActive
         ? [
             {
               id: "fork-layout",
@@ -2235,27 +2424,28 @@ function App() {
   })();
   const filesSide = (side: "uncommitted" | "branch" | "tree") => () =>
     void import("./code/store").then((m) => githubWorkspace && m.setSide(m.filesOf({ id: githubWorkspace.id, ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}), name: githubWorkspace.name }), side));
+  const tiledPage = tiledHQ ? ("HQ" as const) : ("Command" as const);
   const browserEntries =
-    agent && tiledCommand
+    agent && tiledActive
       ? [
           ...(activeLayout && totalTabs(activeLayout.root) > 1
             ? [
                 {
                   id: "workspace-next-tab",
                   group: "Navigate",
-                  page: "Command" as const,
+                  page: tiledPage,
                   label: "Next workspace tab",
                   keys: [["⌘", "E"]],
-                  keywords: "workspace tab next cycle rotate switch tile pane agent files terminal browser",
+                  keywords: "workspace tab next cycle rotate switch tile pane agent roster files terminal browser",
                   run: () => runAppCommand("workspace-next-tab"),
                 },
                 {
                   id: "workspace-prev-tab",
                   group: "Navigate",
-                  page: "Command" as const,
+                  page: tiledPage,
                   label: "Previous workspace tab",
                   keys: [["⇧", "⌘", "E"]],
-                  keywords: "workspace tab previous back cycle rotate switch tile pane agent files terminal browser",
+                  keywords: "workspace tab previous back cycle rotate switch tile pane agent roster files terminal browser",
                   run: () => runAppCommand("workspace-prev-tab"),
                 },
               ]
@@ -2265,7 +2455,7 @@ function App() {
                 {
                   id: "workspace-layout-reset",
                   group: "Actions",
-                  page: "Command" as const,
+                  page: tiledPage,
                   label: "Reset workspace layout to a single pane",
                   keywords: "tile split panes grid reset layout workspace tabs",
                   run: () => resetWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds),
@@ -2277,7 +2467,7 @@ function App() {
                 {
                   id: "workspace-tile-maximize",
                   group: "Actions",
-                  page: "Command" as const,
+                  page: tiledPage,
                   label: maximizedPaneId ? "Restore split workspace layout" : "Maximize the focused tile",
                   keywords: "tile split pane maximize zoom expand restore workspace",
                   run: () =>
@@ -2293,7 +2483,7 @@ function App() {
                 {
                   id: "tools-toggle",
                   group: "Actions",
-                  page: "Command" as const,
+                  page: tiledPage,
                   label: shownTool ? "Hide the tools beside the conversation" : "Show the tools beside the conversation",
                   keys: [["⌥", "⌘", "B"]],
                   keywords: "tools panel right side files editor terminal browser toggle hide show collapse",
@@ -2306,7 +2496,7 @@ function App() {
                 {
                   id: "crew-code-files",
                   group: "Actions",
-                  page: "Command" as const,
+                  page: tiledPage,
                   label: codeShown ? "Hide the files beside the conversation" : `Show ${agentName(agent, workspaceOf(agent)?.branch)}’s files and changes`,
                   keys: [["⇧", "⌘", "F"]],
                   keywords: "crew files tab code source diff changes uncommitted branch tree editor vim lsp definition usages beside conversation",
@@ -2316,22 +2506,22 @@ function App() {
             : []),
           ...(codeShown
             ? [
-                { id: "files-sidebar", group: "Navigate", page: "Command" as const, label: "Show or hide the Files sidebar", keys: [["⌘", "B"]], keywords: "files sidebar list tree changes collapse expand panel hide show", run: () => runAppCommand("files-sidebar") },
+                { id: "files-sidebar", group: "Navigate", page: tiledPage, label: "Show or hide the Files sidebar", keys: [["⌘", "B"]], keywords: "files sidebar list tree changes collapse expand panel hide show", run: () => runAppCommand("files-sidebar") },
                 {
                   id: "files-wrap",
                   group: "Navigate",
-                  page: "Command" as const,
+                  page: tiledPage,
                   label: filesWrap ? "Don't wrap long lines in Files" : "Wrap long lines in Files",
                   keys: [["⌥", "Z"]],
                   keywords: "files wrap line wrapping long lines soft wrap nowrap editor",
                   run: toggleWrapSetting,
                 },
-                { id: "files-diff-split", group: "Navigate", page: "Command" as const, label: "Show diffs side by side in Files", keywords: "files diff split side by side two columns layout base", run: () => void import("./code/store").then((m) => m.setDiffLayout("split")) },
-                { id: "files-diff-stacked", group: "Navigate", page: "Command" as const, label: "Show diffs stacked in Files", keywords: "files diff stacked unified inline one column layout", run: () => void import("./code/store").then((m) => m.setDiffLayout("stacked")) },
-                { id: "files-go-to-file", group: "Navigate", page: "Command" as const, label: "Go to file…", keys: [["⌘", "P"]], keywords: "files quick open find file path fuzzy jump", run: () => window.dispatchEvent(new CustomEvent("paseo:files-quick-open")) },
-                { id: "files-side-uncommitted", group: "Navigate", page: "Command" as const, label: "Show the uncommitted changes in Files", keywords: "files diff changes uncommitted working tree head sidebar", run: filesSide("uncommitted") },
-                { id: "files-side-branch", group: "Navigate", page: "Command" as const, label: "Show the branch’s changes in Files", keywords: "files diff changes branch base main committed sidebar", run: filesSide("branch") },
-                { id: "files-side-tree", group: "Navigate", page: "Command" as const, label: "Show all the workspace’s files in Files", keywords: "files tree source browse folders explorer sidebar", run: filesSide("tree") },
+                { id: "files-diff-split", group: "Navigate", page: tiledPage, label: "Show diffs side by side in Files", keywords: "files diff split side by side two columns layout base", run: () => void import("./code/store").then((m) => m.setDiffLayout("split")) },
+                { id: "files-diff-stacked", group: "Navigate", page: tiledPage, label: "Show diffs stacked in Files", keywords: "files diff stacked unified inline one column layout", run: () => void import("./code/store").then((m) => m.setDiffLayout("stacked")) },
+                { id: "files-go-to-file", group: "Navigate", page: tiledPage, label: "Go to file…", keys: [["⌘", "P"]], keywords: "files quick open find file path fuzzy jump", run: () => window.dispatchEvent(new CustomEvent("paseo:files-quick-open")) },
+                { id: "files-side-uncommitted", group: "Navigate", page: tiledPage, label: "Show the uncommitted changes in Files", keywords: "files diff changes uncommitted working tree head sidebar", run: filesSide("uncommitted") },
+                { id: "files-side-branch", group: "Navigate", page: tiledPage, label: "Show the branch’s changes in Files", keywords: "files diff changes branch base main committed sidebar", run: filesSide("branch") },
+                { id: "files-side-tree", group: "Navigate", page: tiledPage, label: "Show all the workspace’s files in Files", keywords: "files tree source browse folders explorer sidebar", run: filesSide("tree") },
               ]
             : []),
           ...(crewBrowsing && agentHasRealWorkspace
@@ -2339,7 +2529,7 @@ function App() {
                 {
                   id: "crew-terminal",
                   group: "Actions",
-                  page: "Command" as const,
+                  page: tiledPage,
                   label: terminalShown ? "Hide the terminal beside the conversation" : `Show a terminal in ${agentName(agent, workspaceOf(agent)?.branch)}’s workspace`,
                   keys: [["⇧", "⌘", "T"]],
                   keywords: "crew terminal shell console zsh bash workspace command line beside conversation",
@@ -2352,7 +2542,7 @@ function App() {
                 {
                   id: "world-talk-browser",
                   group: "Actions",
-                  page: "Command" as const,
+                  page: tiledPage,
                   label: browserShown ? `Hide the browser${where}` : `Show ${agentName(agent, workspaceOf(agent)?.branch)}’s browser${where}`,
                   keys: browserShown ? [["B"], ["⇧", "⌘", "W"]] : [["B"], ["⇧", "⌘", "B"]],
                   keywords: "crew browser web page tab preview site localhost attached agent close beside conversation",
@@ -2362,16 +2552,16 @@ function App() {
             : []),
           ...(browserShown
             ? [
-                { id: "board-browser-new", group: "Actions", page: "Command" as const, label: `Open a new tab in ${browserOf}`, keywords: "crew browser web page tab add", run: () => runAppCommand("board-browser-new") },
-                { id: "board-browser-address", group: "Actions", page: "Command" as const, label: `Type an address in ${browserOf}`, keywords: "crew browser url location go to navigate", run: () => runAppCommand("board-browser-address") },
-                { id: "board-browser-fill", group: "Actions", page: "Command" as const, label: "Make the browser fill the view, or show the conversation again", keywords: "crew browser expand maximize bigger full size restore", run: () => runAppCommand("board-browser-fill") },
+                { id: "board-browser-new", group: "Actions", page: tiledPage, label: `Open a new tab in ${browserOf}`, keywords: "crew browser web page tab add", run: () => runAppCommand("board-browser-new") },
+                { id: "board-browser-address", group: "Actions", page: tiledPage, label: `Type an address in ${browserOf}`, keywords: "crew browser url location go to navigate", run: () => runAppCommand("board-browser-address") },
+                { id: "board-browser-fill", group: "Actions", page: tiledPage, label: "Make the browser fill the view, or show the conversation again", keywords: "crew browser expand maximize bigger full size restore", run: () => runAppCommand("board-browser-fill") },
                 ...(browserTab
                   ? [
-                      { id: "board-browser-reload", group: "Actions", page: "Command" as const, label: `Reload ${tabLabel(browserTab)} in ${browserOf}`, keys: [["⌘", "R"]], keywords: "crew browser refresh page", run: () => runAppCommand("board-browser-reload") },
-                      ...(browserTab.back ? [{ id: "board-browser-back", group: "Actions", page: "Command" as const, label: `Go back in ${browserOf}`, keywords: "crew browser previous page history", run: () => runAppCommand("board-browser-back") }] : []),
-                      ...(browserTab.forward ? [{ id: "board-browser-forward", group: "Actions", page: "Command" as const, label: `Go forward in ${browserOf}`, keywords: "crew browser next page history", run: () => runAppCommand("board-browser-forward") }] : []),
-                      { id: "board-browser-close-tab", group: "Actions", page: "Command" as const, label: `Close ${tabLabel(browserTab)} in ${browserOf}`, keywords: "crew browser tab remove", run: () => runAppCommand("board-browser-close-tab") },
-                      ...(browserTab.url ? [{ id: "board-browser-conquer", group: "Navigate", page: "Command" as const, label: "Open the browser’s page in your default browser", keywords: "crew browser tab move own logins safari chrome external", run: () => runAppCommand("board-browser-conquer") }] : []),
+                      { id: "board-browser-reload", group: "Actions", page: tiledPage, label: `Reload ${tabLabel(browserTab)} in ${browserOf}`, keys: [["⌘", "R"]], keywords: "crew browser refresh page", run: () => runAppCommand("board-browser-reload") },
+                      ...(browserTab.back ? [{ id: "board-browser-back", group: "Actions", page: tiledPage, label: `Go back in ${browserOf}`, keywords: "crew browser previous page history", run: () => runAppCommand("board-browser-back") }] : []),
+                      ...(browserTab.forward ? [{ id: "board-browser-forward", group: "Actions", page: tiledPage, label: `Go forward in ${browserOf}`, keywords: "crew browser next page history", run: () => runAppCommand("board-browser-forward") }] : []),
+                      { id: "board-browser-close-tab", group: "Actions", page: tiledPage, label: `Close ${tabLabel(browserTab)} in ${browserOf}`, keywords: "crew browser tab remove", run: () => runAppCommand("board-browser-close-tab") },
+                      ...(browserTab.url ? [{ id: "board-browser-conquer", group: "Navigate", page: tiledPage, label: "Open the browser’s page in your default browser", keywords: "crew browser tab move own logins safari chrome external", run: () => runAppCommand("board-browser-conquer") }] : []),
                     ]
                   : []),
               ]
@@ -2391,6 +2581,14 @@ function App() {
       id: "add-hq", page: "HQ" as const, group: "Actions", label: "Add HQ agent…",
       keywords: "project lead configure headquarters new", run: addHQ,
     }] : []),
+    ...(hq?.edit ? [{
+      id: "edit-hq", page: "HQ" as const, group: "Actions", label: "Edit HQ settings & linked projects…",
+      keywords: "project lead rename link hosts cross-host instructions settings headquarters", run: hq.edit,
+    }] : []),
+    ...(hq?.openRoster ? [{
+      id: "hq-roster", page: "HQ" as const, group: "Navigate", label: "Show the HQ project roster",
+      keywords: "project roster sessions workers active agents headquarters", run: hq.openRoster,
+    }] : []),
     ...(hq?.remove ? [{
       id: "remove-hq", page: "HQ" as const, group: "Actions", label: "Remove from HQ…",
       keywords: "archive remove project lead", run: hq.remove,
@@ -2403,9 +2601,9 @@ function App() {
       id: "reset-hq", page: "HQ" as const, group: "Actions", label: "Reset HQ…",
       keywords: "project lead settings provider model instructions system prompt fresh", run: hq.reset,
     }] : []),
-    ...(hq?.dispatch ? [{
+    ...(hq?.dispatch && hq.canDispatchLatest ? [{
       id: "dispatch-hq", page: "HQ" as const, group: "Actions", label: "Dispatch the latest HQ reply…",
-      keywords: "project handoff new agent session brief", run: hq.dispatch,
+      keywords: "project handoff new agent session brief", run: () => hq.dispatch?.(),
     }] : []),
     {
       id: "new-agent",
@@ -3606,9 +3804,9 @@ function App() {
     </>
   );
 
-  // The Command tab's customizable tiling workspace (all workspace agents, forks, subagents, Files, Terminal, Browser).
+  // Customizable tiling workspace shared by Command and HQ (agents, Roster on HQ, forks, subagents, Files, Terminal, Browser, and inline New agent drafts).
   const tiledWorkspaceNode =
-    tiledCommand && tilingWsKey && primaryTabId && activeLayout && agent ? (
+    tiledActive && tilingWsKey && primaryTabId && activeLayout && agent ? (
       <TilingWorkspace
         items={workspaceTabs}
         layout={activeLayout}
@@ -3616,36 +3814,61 @@ function App() {
         onLayoutChange={(next) => {
           setWorkspaceLayout(tilingWsKey, next);
           const nextTab = parseTabId(activeTabInFocusedPane(next));
+          const applySel = (id: string, sub?: string) => {
+            if (tiledHQ) setHQSelection({ id, subagent: sub });
+            else setSelection({ type: "agent", id, ...(sub ? { subagent: sub } : {}) });
+          };
           if (nextTab?.kind === "agent") {
             if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent) {
-              setSelection({ type: "agent", id: nextTab.agentId });
+              applySel(nextTab.agentId);
             }
           } else if (nextTab?.kind === "subagent") {
             if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent !== nextTab.subagentId) {
-              setSelection({ type: "agent", id: nextTab.agentId, subagent: nextTab.subagentId });
+              applySel(nextTab.agentId, nextTab.subagentId);
             }
           } else if (nextTab?.kind === "fork") {
             if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent) {
-              setSelection({ type: "agent", id: nextTab.agentId });
+              applySel(nextTab.agentId);
             }
           }
         }}
         onToggleMaximize={(paneId) => setMaximizedPane(tilingWsKey, paneId)}
         onResetLayout={() => resetWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds)}
-        onNewAgent={(paneId, splitRight) => openWorkspaceDraft(paneId, splitRight)}
+        onNewAgent={(paneId, splitRight) =>
+          openWorkspaceDraft(paneId, splitRight, tiledHQ ? hqDefaultDispatchTarget() : undefined)
+        }
         renderTab={(tabId, { paneId, focused, visible }) => {
           const parsed = parseTabId(tabId);
           if (!parsed) return null;
+          if (parsed.kind === "roster" && tiledHQ && hqProject) {
+            return (
+              <HQRoster
+                hqProject={hqProject}
+                monitoredList={hqMonitoredList}
+                workers={hqRosterWorkers}
+                workingOn={workingOn}
+                online={online}
+                onOpen={(id) => choose({ type: "agent", id })}
+                onDispatch={() => openHQDispatch(undefined, false)}
+                onEditLinks={() => hqLead && setHQAction({ kind: "edit", lead: hqLead })}
+                onRespondPermission={(p, allow) => void respond(p, allow)}
+              />
+            );
+          }
           if (parsed.kind === "draft") {
+            const customTarget = draftTargets[tabId];
             const draftProject = agent ? projectOf(agent) : undefined;
             const initialTarget: DispatchTarget =
-              agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
-                ? { workspaceId: workspaceKey(agentWorkspace) }
-                : draftProject
-                  ? { projectId: projectKey(draftProject) }
-                  : agent.host
-                    ? { host: agent.host }
-                    : {};
+              customTarget ??
+              (tiledHQ
+                ? (hqDefaultDispatchTarget() ?? {})
+                : agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
+                  ? { workspaceId: workspaceKey(agentWorkspace) }
+                  : draftProject
+                    ? { projectId: projectKey(draftProject) }
+                    : agent.host
+                      ? { host: agent.host }
+                      : {});
             return (
               <NewAgent
                 key={parsed.draftId}
@@ -3659,11 +3882,32 @@ function App() {
                 initial={initialTarget}
                 fallback={busiestProject}
                 online={online}
-                onClose={() => closeWorkspaceTab(tilingWsKey, primaryTabId, tabId, workspaceTabIdsRef.current)}
+                onClose={() => {
+                  setDraftTargets((prev) => {
+                    if (!(tabId in prev)) return prev;
+                    const rest = { ...prev };
+                    delete rest[tabId];
+                    return rest;
+                  });
+                  closeWorkspaceTab(tilingWsKey, primaryTabId, tabId, workspaceTabIdsRef.current);
+                }}
                 onNotice={setNotice}
                 onDispatched={async (rawId, host, dispatchedWsKey) => {
                   const id = rawId ? agentClientId(rawId, host) : undefined;
                   soundEvent("dispatched");
+                  setDraftTargets((prev) => {
+                    if (!(tabId in prev)) return prev;
+                    const rest = { ...prev };
+                    delete rest[tabId];
+                    return rest;
+                  });
+                  if (tiledHQ) {
+                    closeWorkspaceTab(tilingWsKey, primaryTabId, tabId, workspaceTabIdsRef.current);
+                    await refresh();
+                    openWorkspaceTab(tilingWsKey, primaryTabId, rosterTabId(), "active", workspaceTabIdsRef.current);
+                    setNotice("Dispatched worker — now live in Project roster.");
+                    return;
+                  }
                   if (id && dispatchedWsKey === tilingWsKey) {
                     const nextTab = agentTabId(id);
                     setPendingDispatched((prev) => (prev.includes(nextTab) ? prev : [...prev, nextTab]));
@@ -3705,6 +3949,7 @@ function App() {
                 <PeersContext.Provider value={peers}>
                   <Session
                     active={focused}
+                    hq={tiledHQ && tabAgent.hq ? hq : undefined}
                     onOpenFork={(forkId) => openForkTab(tabAgent.id, forkId)}
                     workingOn={workingOn[tabAgent.id]}
                     asks={asks[tabAgent.id]}
@@ -3733,10 +3978,11 @@ function App() {
                         settings,
                       });
                     }}
-                    onNewAgent={() => openWorkspaceDraft(paneId)}
+                    onNewAgent={() => openWorkspaceDraft(paneId, false, tiledHQ ? hqDefaultDispatchTarget() : undefined)}
                     onOpenSubagent={(subId) => {
                       openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active", workspaceTabIds);
-                      choose({ type: "agent", id: tabAgent.id, subagent: subId });
+                      if (tiledHQ) openLead(tabAgent.id, subId);
+                      else choose({ type: "agent", id: tabAgent.id, subagent: subId });
                     }}
                   />
                 </PeersContext.Provider>
@@ -3816,6 +4062,7 @@ function App() {
                   <React.Suspense fallback={null}>
                     <WorkspaceTerminal
                       key="terminal"
+                      mode={tiledHQ ? "hq" : "command"}
                       workspace={{
                         id: githubWorkspace.id,
                         ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}),
@@ -3861,10 +4108,12 @@ function App() {
             {hqShown && (
               <HQPage leads={leads} selected={currentHQ?.agent.id} loading={loading} add={addHQ}
                 unavailable={!online ? "Paseo is offline." : !projects.length ? "Add a project in ⌘K to get started." : "No other online projects are available."}
-                open={(a) => openLead(a.id)} map={showMap} status={sessionStatus}>
-                <CrewDetail hosts={hosts} projects={projects} workspaces={workspaces} agents={active}
-                  permissions={permissionAgents} questions={questionAgents} asking={asking} unread={unread}
-                  selection={selection} select={choose} workingOn={workingOn} detail={detailView} />
+                open={(a) => openLead(a.id)} map={showMap}>
+                {tiledWorkspaceNode ?? (
+                  <CrewDetail hosts={hosts} projects={projects} workspaces={workspaces} agents={active}
+                    permissions={permissionAgents} questions={questionAgents} asking={asking} unread={unread}
+                    selection={selection} select={choose} workingOn={workingOn} detail={detailView} />
+                )}
               </HQPage>
             )}
             {crewShown && (
@@ -4017,13 +4266,22 @@ function App() {
           </AnimatePresence>
         </div>
         {hqAction && (
-          <HQDialog action={hqAction} choices={availableProjects} close={() => setHQAction(null)} done={(id, warning) => {
-            if (warning) setNotice(warning);
-            setHQAction(null);
-            if (id) openLead(id);
-            else showMode("hq");
-            void refresh();
-          }} />
+          <HQDialog
+            action={hqAction}
+            choices={availableProjects}
+            allProjects={projects}
+            workspaces={workspaces}
+            hosts={hosts}
+            configs={hqConfigs}
+            close={() => setHQAction(null)}
+            done={(id, warning) => {
+              if (warning) setNotice(warning);
+              setHQAction(null);
+              if (id) openLead(id);
+              else showMode("hq");
+              void refresh();
+            }}
+          />
         )}
         <AnimatePresence>
           {archiveWorkspace && (

@@ -296,6 +296,7 @@ const BASIC: Record<string, unknown> = {
   usage: [],
   tailnet: { available: false, enabled: false },
   profiles: [],
+  hq: { hq: {} },
   releases: { installed: "test", releases: [] },
   secrets: { configured: { linearApiKey: false, typesafeApiKey: false }, error: null },
   settings: {

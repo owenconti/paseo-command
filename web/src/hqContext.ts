@@ -1,7 +1,31 @@
-import { shownStatus, type Agent } from "./types";
+import { shownStatus, type Agent, type Project, type Workspace } from "./types";
+import { projectKey } from "./workspaces";
 
 const marker = "\n\n<paseo_hq_sessions>";
 const end = "</paseo_hq_sessions>";
+
+export type HQContextExtras = {
+  /** Host-qualified project keys monitored by this HQ (own + same-repo + explicitly linked). */
+  monitoredKeys?: Set<string>;
+  /** Workspaces for branch/PR/project fallback lookup (never exposes cwd/paths). */
+  workspaces?: Pick<Workspace, "workspaceId" | "projectId" | "host" | "branch" | "pr">[];
+  /** Projects for human-readable project names when sessions span multiple projects. */
+  projects?: Pick<Project, "projectId" | "host" | "name">[];
+  /** Host display labels keyed by serverId (defaults to "local" when unset). */
+  hostLabels?: Map<string, string>;
+  /** Short work summaries keyed by agent ID (bounded). */
+  workingOn?: Record<string, { sentence?: string }>;
+};
+
+type SnapshotSession = {
+  name: string;
+  status: string;
+  host?: string;
+  project?: string;
+  branch?: string;
+  pr?: string;
+  workingOn?: string;
+};
 
 /** A bounded snapshot for HQ, including providers without Paseo tools.
  * Never send other agents' messages, paths, permissions or tool output. */
@@ -11,10 +35,37 @@ export function withProjectStatus(
   permissions: { agentId: string; kind?: string }[],
   id: string,
   projectId: string,
+  extras?: HQContextExtras,
 ) {
-  if (!agents.some((a) => a.id === id && a.hq && a.projectId === projectId)) return prompt;
-  const others = agents.filter((a) => a.id !== id && a.projectId === projectId);
-  const sessions = others.slice(0, 40).map((a) => {
+  const lead = agents.find((a) => a.id === id && a.hq && a.projectId === projectId);
+  if (!lead) return prompt;
+
+  const ownKey = projectKey({ projectId, host: lead.host });
+  const monitored = extras?.monitoredKeys ?? new Set([ownKey]);
+  const wsByKey = new Map<string, Pick<Workspace, "workspaceId" | "projectId" | "host" | "branch" | "pr">>();
+  if (extras?.workspaces) {
+    for (const w of extras.workspaces) {
+      wsByKey.set(`${w.host ?? ""}|${w.workspaceId}`, w);
+    }
+  }
+  const projectNames = new Map<string, string>();
+  if (extras?.projects) {
+    for (const p of extras.projects) {
+      projectNames.set(projectKey(p), p.name);
+    }
+  }
+
+  const others = agents.filter((a) => {
+    if (a.id === id || a.hq) return false;
+    const ws = a.workspaceId ? wsByKey.get(`${a.host ?? ""}|${a.workspaceId}`) : undefined;
+    const pId = a.projectId ?? ws?.projectId;
+    if (!pId) return false;
+    const key = projectKey({ projectId: pId, host: a.host });
+    return monitored.has(key);
+  });
+
+  const multiHost = others.some((a) => (a.host ?? "") !== (lead.host ?? ""));
+  const sessions: SnapshotSession[] = others.slice(0, 40).map((a) => {
     const pending = permissions.find((p) => p.agentId === a.id);
     const status = pending
       ? pending.kind === "question"
@@ -23,8 +74,30 @@ export function withProjectStatus(
       : a.unread
         ? "unread"
         : shownStatus(a);
-    return { name: (a.title || a.name).slice(0, 100), status };
+    const ws = a.workspaceId ? wsByKey.get(`${a.host ?? ""}|${a.workspaceId}`) : undefined;
+    const pId = a.projectId ?? ws?.projectId;
+    const pKey = pId ? projectKey({ projectId: pId, host: a.host }) : undefined;
+    const projName = pKey && pKey !== ownKey ? projectNames.get(pKey) : undefined;
+    const hostLabel = multiHost
+      ? a.host
+        ? extras?.hostLabels?.get(a.host) || a.hostLabel || a.host
+        : "local"
+      : undefined;
+    const branch = (ws?.branch || a.branch)?.trim();
+    const pr = ws?.pr ? `#${ws.pr.number} (${ws.pr.state})` : undefined;
+    const work = extras?.workingOn?.[a.id]?.sentence?.trim();
+    const row: SnapshotSession = {
+      name: (a.title || a.name).slice(0, 100),
+      status,
+    };
+    if (hostLabel) row.host = hostLabel.slice(0, 40);
+    if (projName) row.project = projName.slice(0, 60);
+    if (branch) row.branch = branch.slice(0, 80);
+    if (pr) row.pr = pr.slice(0, 32);
+    if (work) row.workingOn = work.slice(0, 120);
+    return row;
   });
+
   const data = JSON.stringify({ total: others.length, sessions }).replaceAll("<", "\\u003c");
   return prompt + marker + data + end;
 }

@@ -1,20 +1,71 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Building2, Map, Plus, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Building2,
+  Laptop,
+  Link2,
+  Map,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Send,
+  Server,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 import { api, errorMessage, readStore, removeStore, writeStore } from "./api";
 import { agentClientId, daemonAgentId } from "./agentIdentity";
 import { useFocusTrap } from "./focus";
 import { agentName, hostText, placeText } from "./names";
-import { hostQuery, type Agent, type Model, type Project, type Provider } from "./types";
+import {
+  hostQuery,
+  type Agent,
+  type Host,
+  type Model,
+  type Profile,
+  type Project,
+  type Provider,
+  type Workspace,
+} from "./types";
 import { projectKey } from "./workspaces";
 import { ProviderIcon } from "./ui";
-import { modelName } from "./model/fleet";
+import { modelName, type State as FleetState } from "./model/fleet";
+import { providerModes } from "./Dispatch";
+import { monitoredProjects, type HQConfigMap } from "./hqConfig";
+import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
+import { notifyTileLayout } from "./tiling/store";
 import "./hq.css";
 
-const settingsKey = (p: Project) => `hq:${projectKey(p)}`;
-const where = (p: Project) => `${placeText(p.name, "Project")} · ${p.host ? hostText(p) : "local"}`;
+const RAIL_WIDTH_KEY = "hq:railWidth";
+const RAIL_MIN = 220;
+const RAIL_MAX = 420;
+const RAIL_DEFAULT = 268;
 
-export type Lead = { agent: Agent; project: Project };
-export type HQAction = { kind: "add" } | { kind: "reset" | "remove"; lead: Lead };
+const settingsKey = (p: Project) => `hq:${projectKey(p)}`;
+const where = (p: Project, hostLabel?: string) =>
+  `${placeText(p.name, "Project")} · ${hostLabel || (p.host ? hostText(p) : "local")}`;
+
+export type HQPulse = {
+  total: number;
+  working: number;
+  attention: number;
+  unread: number;
+};
+
+export type Lead = {
+  agent: Agent;
+  project: Project;
+  state: FleetState;
+  statusLabel: string;
+  hostLabel: string;
+  pulse: HQPulse;
+};
+
+export type HQAction =
+  | { kind: "add" }
+  | { kind: "edit" | "reset" | "remove"; lead: Lead };
 
 export function HQPage({
   leads,
@@ -23,7 +74,6 @@ export function HQPage({
   add,
   open,
   map,
-  status,
   children,
   unavailable,
 }: {
@@ -33,21 +83,63 @@ export function HQPage({
   add?: () => void;
   open: (agent: Agent) => void;
   map: () => void;
-  status: (agent: Agent) => string;
   children: ReactNode;
   unavailable: string;
 }) {
+  const [query, setQuery] = useState("");
+  const [railWidth, setRailWidth] = useState(() => {
+    const saved = readStore<number>(RAIL_WIDTH_KEY, RAIL_DEFAULT);
+    return Number.isFinite(saved) ? Math.max(RAIL_MIN, Math.min(RAIL_MAX, saved)) : RAIL_DEFAULT;
+  });
+  const [resizing, setResizing] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return leads;
+    return leads.filter(({ project, agent, hostLabel }) => {
+      const hay = `${project.name} ${agentName(agent)} ${hostLabel} ${modelName(agent.provider)}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [leads, query]);
+
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = railWidth;
+    setResizing(true);
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(RAIL_MIN, Math.min(RAIL_MAX, Math.round(startW + (ev.clientX - startX))));
+      setRailWidth(next);
+      writeStore(RAIL_WIDTH_KEY, next);
+      notifyTileLayout();
+    };
+    const onUp = () => {
+      setResizing(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      notifyTileLayout();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
   const addButton = (
     <button className="primary" disabled={!add} onClick={add} data-tip={add ? undefined : unavailable}>
       <Plus size={14} />
       Add HQ agent
     </button>
   );
+
   return (
-    <section className="crew-map hq-page" aria-label="HQ">
+    <section className={`crew-map hq-page${resizing ? " resizing" : ""}`} aria-label="HQ">
       {leads.length ? (
         <>
-          <nav className="hq-rail" aria-label="HQ agents">
+          <nav
+            className="hq-rail"
+            aria-label="HQ agents"
+            style={{ width: `${railWidth}px` }}
+          >
             <header>
               <h2>HQ</h2>
               <button
@@ -60,30 +152,89 @@ export function HQPage({
                 <Plus size={16} />
               </button>
             </header>
+            {leads.length >= 4 && (
+              <div className="hq-search">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={query}
+                  placeholder="Filter HQ…"
+                  aria-label="Filter HQ agents"
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
+            )}
             <div className="hq-rows">
-              {leads.map(({ project, agent }) => (
-                <button
-                  key={agent.id}
-                  className="hq-row"
-                  aria-current={selected === agent.id ? "true" : undefined}
-                  onClick={() => open(agent)}
-                >
-                  <ProviderIcon provider={agent.provider} />
-                  <span>
-                    <b>{agent.name === "HQ" ? placeText(project.name, "Project") : agentName(agent)}</b>
-                    <small>
-                      {agent.name === "HQ" ? (project.host ? hostText(project) : "local") : where(project)}
-                    </small>
-                    <small>
-                      {modelName(agent.provider)} · {status(agent)}
-                    </small>
-                  </span>
-                </button>
-              ))}
+              {filtered.map(({ project, agent, state, statusLabel, hostLabel, pulse }) => {
+                const displayName =
+                  agent.name === "HQ" ? placeText(project.name, "Project") : agentName(agent);
+                const activeLeadState = state !== "idle" && state !== "offline";
+                return (
+                  <button
+                    key={agent.id}
+                    className="hq-row"
+                    data-state={state}
+                    aria-current={selected === agent.id ? "true" : undefined}
+                    onClick={() => open(agent)}
+                  >
+                    <span className="hq-row-icon">
+                      <ProviderIcon provider={agent.provider} />
+                      {activeLeadState && (
+                        <i className="hq-row-dot" data-state={state} aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="hq-row-body">
+                      <span className="hq-row-top">
+                        <b>{displayName}</b>
+                        {state === "done" && <i className="hq-row-unread" aria-hidden="true" />}
+                      </span>
+                      <small className="hq-row-sub">
+                        {agent.name !== "HQ" && (
+                          <span>{placeText(project.name, "Project")} · </span>
+                        )}
+                        {hostLabel}
+                      </small>
+                      <small className="hq-row-meta">
+                        <span>{modelName(agent.provider)}</span>
+                        <span className="hq-row-sep">·</span>
+                        <span className="hq-row-status" data-state={state}>
+                          {statusLabel}
+                        </span>
+                      </small>
+                      {pulse.total > 0 && (
+                        <span className="hq-row-pulse">
+                          {pulse.attention > 0 && (
+                            <span className="hq-pulse-item attention">
+                              {pulse.attention} needs you
+                            </span>
+                          )}
+                          {pulse.working > 0 && (
+                            <span className="hq-pulse-item running">
+                              {pulse.working} working
+                            </span>
+                          )}
+                          {pulse.attention === 0 && pulse.working === 0 && (
+                            <span className="hq-pulse-item">
+                              {pulse.total} session{pulse.total === 1 ? "" : "s"}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-            <button className="ghost-btn" onClick={map}>
+            <button className="ghost-btn hq-map-btn" onClick={map}>
               <Map size={15} /> Crew map
             </button>
+            <div
+              className="resize-edge"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize HQ sidebar"
+              onPointerDown={startResize}
+            />
           </nav>
           <div className="hq-chat">{children}</div>
         </>
@@ -94,7 +245,7 @@ export function HQPage({
           <p>
             {loading
               ? "Loading HQ agents…"
-              : "Give a project a lead you can come back to. Discuss ideas, check on sessions and hand off work to a new agent."}
+              : "Give a project a lead you can come back to. Discuss ideas, oversee sessions across hosts, and hand off work to new agents."}
           </p>
           {!loading && (add ? addButton : <p>{unavailable}</p>)}
           <button className="ghost-btn" onClick={map}>
@@ -109,50 +260,171 @@ export function HQPage({
 export type HQSession = {
   project: Project;
   others: Agent[];
+  pulse: HQPulse;
+  linkedCount: number;
   status: (a: Agent) => string;
   open: (id: string) => void;
+  openRoster?: () => void;
+  edit?: () => void;
   reset?: () => void;
   remove?: () => void;
-  dispatch?: () => void;
+  dispatch?: (brief?: { key: string; text: string }) => void;
+  canDispatchLatest?: boolean;
   reportReply: (reply: { id: string; text: string; key: string } | null) => void;
 };
 
+/** Compact live session pulse + Dispatch reply action inside the HQ conversation header. */
 export function HQTools({ hq }: { hq: HQSession }) {
+  const { pulse } = hq;
   return (
     <div className="hq-tools">
-      <select
-        aria-label="Open a project session"
-        value=""
-        disabled={!hq.others.length}
-        onChange={(e) => hq.open(e.target.value)}
-      >
-        <option value="" disabled>
-          {hq.others.length} other session{hq.others.length === 1 ? "" : "s"}
-        </option>
-        {hq.others.map((a) => (
-          <option key={a.id} value={a.id}>
-            {agentName(a)} · {hq.status(a)}
-          </option>
-        ))}
-      </select>
-      {hq.dispatch && (
+      {pulse.total > 0 ? (
         <button
-          className="ghost-btn"
-          onClick={hq.dispatch}
-          data-tip="Review the latest HQ reply in New agent"
+          type="button"
+          className="hq-sessions-btn"
+          data-attention={pulse.attention > 0 || undefined}
+          onClick={hq.openRoster}
+          data-tip="Open the Project roster tile"
         >
+          <Users size={12} aria-hidden="true" />
+          <span>
+            {pulse.total} session{pulse.total === 1 ? "" : "s"}
+          </span>
+          {pulse.attention > 0 && (
+            <span className="hq-sessions-badge attention">{pulse.attention} needs you</span>
+          )}
+          {pulse.working > 0 && (
+            <span className="hq-sessions-badge running">{pulse.working} working</span>
+          )}
+        </button>
+      ) : (
+        hq.edit && (
+          <button
+            type="button"
+            className="ghost-btn hq-link-btn"
+            onClick={hq.edit}
+            data-tip="Link projects across hosts so HQ can oversee their sessions"
+          >
+            <Link2 size={12} aria-hidden="true" />
+            Link projects…
+          </button>
+        )
+      )}
+      {hq.dispatch && hq.canDispatchLatest && (
+        <button
+          type="button"
+          className="ghost-btn hq-dispatch-btn"
+          onClick={() => hq.dispatch?.()}
+          data-tip="Review the latest HQ reply in a New agent tab"
+        >
+          <Send size={12} aria-hidden="true" />
           Dispatch reply…
         </button>
       )}
-      {hq.reset && (
-        <button className="ghost-btn" onClick={hq.reset}>
-          Reset HQ…
-        </button>
-      )}
-      {hq.remove && (
-        <button className="ghost-btn" onClick={hq.remove}>
-          Remove from HQ…
-        </button>
+    </div>
+  );
+}
+
+/** Overflow menu (`⋯`) in HQ's top toolbar row for Edit, Roster, Reset, and Remove. */
+export function HQMenu({ hq }: { hq: HQSession }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    notifyTileLayout();
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (wrapRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
+  return (
+    <div className="hq-menu-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label="HQ options"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-tip="HQ settings, reset, or remove"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <MoreHorizontal size={15} />
+      </button>
+      {open && (
+        <div className="popover-menu hq-menu" role="menu" aria-label="HQ options">
+          {hq.edit && (
+            <button
+              type="button"
+              role="menuitem"
+              className="hq-menu-item"
+              onClick={() => {
+                setOpen(false);
+                hq.edit?.();
+              }}
+            >
+              <Pencil size={13} aria-hidden="true" />
+              <span>Edit HQ &amp; linked projects…</span>
+            </button>
+          )}
+          {hq.openRoster && (
+            <button
+              type="button"
+              role="menuitem"
+              className="hq-menu-item"
+              onClick={() => {
+                setOpen(false);
+                hq.openRoster?.();
+              }}
+            >
+              <Users size={13} aria-hidden="true" />
+              <span>Open project roster</span>
+            </button>
+          )}
+          {(hq.reset || hq.remove) && <div className="hq-menu-sep" role="separator" />}
+          {hq.reset && (
+            <button
+              type="button"
+              role="menuitem"
+              className="hq-menu-item"
+              onClick={() => {
+                setOpen(false);
+                hq.reset?.();
+              }}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              <span>Reset HQ…</span>
+            </button>
+          )}
+          {hq.remove && (
+            <button
+              type="button"
+              role="menuitem"
+              className="hq-menu-item danger"
+              onClick={() => {
+                setOpen(false);
+                hq.remove?.();
+              }}
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              <span>Remove from HQ…</span>
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -161,11 +433,19 @@ export function HQTools({ hq }: { hq: HQSession }) {
 export function HQDialog({
   action,
   choices,
+  allProjects,
+  workspaces,
+  hosts,
+  configs,
   close,
   done,
 }: {
   action: HQAction;
   choices: Project[];
+  allProjects: Project[];
+  workspaces: Workspace[];
+  hosts: Host[];
+  configs: HQConfigMap;
   close: () => void;
   done: (id?: string, warning?: string) => void;
 }) {
@@ -175,13 +455,27 @@ export function HQDialog({
   const [busy, setBusy] = useState(false);
   const lead = action.kind === "add" ? undefined : action.lead;
   const project = lead?.project ?? choices.find((p) => projectKey(p) === key);
+
+  const hostLabelOf = (p: Project) => {
+    if (!p.host) return "local";
+    const found = hosts.find((h) => h.serverId === p.host);
+    return found ? hostText(found) : hostText(p);
+  };
+
   const title =
-    action.kind === "add" ? "Add HQ agent" : action.kind === "remove" ? "Remove HQ agent" : "Reset HQ agent";
+    action.kind === "add"
+      ? "Add HQ agent"
+      : action.kind === "edit"
+        ? "Edit HQ settings"
+        : action.kind === "remove"
+          ? "Remove HQ agent"
+          : "Reset HQ agent";
+
   return (
     <div className="modal-backdrop" onClick={() => !busy && close()}>
       <section
         ref={dialog}
-        className="command-dialog archive-dialog panel"
+        className="command-dialog archive-dialog hq-dialog panel"
         role="dialog"
         aria-modal="true"
         aria-labelledby="hq-title"
@@ -201,7 +495,7 @@ export function HQDialog({
           </button>
         </div>
         {lead ? (
-          <p className="hq-target">{where(lead.project)}</p>
+          <p className="hq-target">{where(lead.project, hostLabelOf(lead.project))}</p>
         ) : (
           <div className="new-agent-form">
             <label className="hq-instructions">
@@ -212,7 +506,7 @@ export function HQDialog({
                 </option>
                 {choices.map((p) => (
                   <option key={projectKey(p)} value={projectKey(p)}>
-                    {where(p)}
+                    {where(p, hostLabelOf(p))}
                   </option>
                 ))}
               </select>
@@ -221,10 +515,14 @@ export function HQDialog({
         )}
         {project ? (
           <HQForm
-            key={projectKey(project)}
+            key={`${action.kind}:${projectKey(project)}`}
+            kind={action.kind}
             project={project}
             agent={lead?.agent}
-            removing={action.kind === "remove"}
+            allProjects={allProjects}
+            workspaces={workspaces}
+            hosts={hosts}
+            configs={configs}
             busy={busy}
             setBusy={setBusy}
             close={close}
@@ -242,37 +540,72 @@ export function HQDialog({
   );
 }
 
-// Remount when the user changes project. Models, providers and instructions
+// Remount when the user changes project. Models, providers, profiles and instructions
 // from a different host must never carry over.
 function HQForm({
+  kind,
   project,
   agent,
-  removing,
+  allProjects,
+  workspaces,
+  hosts,
+  configs,
   busy,
   setBusy,
   close,
   done,
 }: {
+  kind: HQAction["kind"];
   project: Project;
   agent?: Agent;
-  removing: boolean;
+  allProjects: Project[];
+  workspaces: Workspace[];
+  hosts: Host[];
+  configs: HQConfigMap;
   busy: boolean;
   setBusy: (value: boolean) => void;
   close: () => void;
   done: (id?: string, warning?: string) => void;
 }) {
+  const removing = kind === "remove";
+  const editing = kind === "edit";
+  const configuringModel = kind === "add" || kind === "reset";
+  const pKey = projectKey(project);
+  const saved = useMemo(() => getHQConfig(configs, pKey), [configs, pKey]);
+
   const [providers, setProviders] = useState<Provider[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
   const [models, setModels] = useState<Model[]>([]);
+  const [profileId, setProfileId] = useState(saved.profile ?? "");
   const [provider, setProvider] = useState(agent?.provider.split("/")[0] ?? "");
   const [model, setModel] = useState(agent?.provider.split("/").slice(1).join("/") ?? "");
-  const [name, setName] = useState(agent?.name ?? "");
-  const [instructions, setInstructions] = useState(
-    () => readStore<{ instructions?: string }>(settingsKey(project), {}).instructions ?? "",
-  );
+  const [thinking, setThinking] = useState(saved.thinking ?? agent?.thinking ?? "");
+  const [mode, setMode] = useState(saved.mode ?? "");
+  const [name, setName] = useState(agent?.name === "HQ" ? "" : (agent?.name ?? ""));
+  const [instructions, setInstructions] = useState(saved.instructions ?? "");
+  const [linked, setLinked] = useState<string[]>(() => saved.linkedProjects ?? []);
   const [error, setError] = useState("");
   const query = hostQuery(project.host);
+
+  const monitored = useMemo(
+    () => monitoredProjects(project, allProjects, workspaces, linked),
+    [project, allProjects, workspaces, linked],
+  );
+  const otherProjects = useMemo(
+    () =>
+      allProjects
+        .filter((p) => !p.stale && projectKey(p) !== pKey)
+        .sort((a, b) => a.name.localeCompare(b.name) || (a.host ?? "").localeCompare(b.host ?? "")),
+    [allProjects, pKey],
+  );
+  const hostLabelOf = (p: Project) => {
+    if (!p.host) return "local";
+    const found = hosts.find((h) => h.serverId === p.host);
+    return found ? hostText(found) : hostText(p);
+  };
+
   useEffect(() => {
-    if (removing) return;
+    if (!configuringModel) return;
     const controller = new AbortController();
     api<Provider[]>(`providers${query}`, undefined, controller.signal)
       .then((rows) => {
@@ -283,10 +616,16 @@ function HQForm({
       .catch((e) => {
         if (!controller.signal.aborted) setError(errorMessage(e));
       });
+    api<Profile[]>(`profiles${query}`, undefined, controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted && Array.isArray(rows)) setProfiles(rows);
+      })
+      .catch(() => {});
     return () => controller.abort();
-  }, [query, removing]);
+  }, [query, configuringModel]);
+
   useEffect(() => {
-    if (removing || !provider) return;
+    if (!configuringModel || !provider) return;
     const controller = new AbortController();
     api<Model[]>(`providers/${encodeURIComponent(provider)}/models${query}`, undefined, controller.signal)
       .then((rows) => {
@@ -294,26 +633,76 @@ function HQForm({
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [provider, query, removing]);
+  }, [provider, query, configuringModel]);
+
+  const activeModel = models.find((m) => m.id === model || m.model === model);
+  const thinkingOptions = activeModel?.thinkingOptionIds ?? [];
+  const modes = provider ? providerModes(provider) : [];
+
+  const applyProfile = (id: string) => {
+    setProfileId(id);
+    if (!id) return;
+    const found = profiles.find((p) => p.id === id);
+    if (!found) return;
+    setProvider(found.provider);
+    setModel(found.model ?? "");
+    setThinking(found.thinking ?? "");
+    setMode(found.mode ?? "");
+  };
+
+  const toggleLinked = (k: string) => {
+    setLinked((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]));
+  };
+
   const submit = async () => {
     setBusy(true);
     setError("");
     try {
-      const settings = { provider, model, name: name.trim(), instructions: instructions.trim() };
-      const result = await api<{ agentId?: string; warning?: string }>("hq", {
+      const chosenProfile = profileId ? profiles.find((p) => p.id === profileId) : undefined;
+      const profileUnchanged =
+        chosenProfile &&
+        chosenProfile.provider === provider &&
+        (chosenProfile.model ?? "") === model &&
+        (chosenProfile.thinking ?? "") === thinking &&
+        (chosenProfile.mode ?? "") === mode;
+      const trimmedInstructions = instructions.trim();
+      const body: Record<string, unknown> = {
         projectId: project.projectId,
-        host: project.host,
-        ...(agent ? { replace: daemonAgentId(agent), confirm: true } : {}),
-        ...(removing ? { remove: true } : settings),
-      });
+        ...(project.host ? { host: project.host } : {}),
+        ...(agent ? { replace: daemonAgentId(agent) } : {}),
+      };
+      if (removing) {
+        body.confirm = true;
+        body.remove = true;
+      } else if (editing) {
+        body.edit = true;
+        body.name = name.trim();
+        body.linkedProjects = linked;
+        body.instructions = trimmedInstructions;
+      } else {
+        if (agent) body.confirm = true;
+        body.provider = provider;
+        if (model) body.model = model;
+        if (thinking) body.thinking = thinking;
+        if (mode) body.mode = mode;
+        if (profileUnchanged && chosenProfile?.id) body.profile = chosenProfile.id;
+        if (profileUnchanged && chosenProfile?.features) body.features = chosenProfile.features;
+        body.name = name.trim();
+        body.instructions = trimmedInstructions;
+        body.linkedProjects = linked;
+      }
+      const result = await api<{ agentId?: string; warning?: string; hq?: unknown }>("hq", body);
       if (removing) removeStore(settingsKey(project));
-      else writeStore(settingsKey(project), settings);
+      else writeStore(settingsKey(project), { instructions: trimmedInstructions });
+      if (result.hq !== undefined) patchHQConfigs(result.hq);
+      else void refreshHQConfigs();
       done(result.agentId ? agentClientId(result.agentId, project.host) : undefined, result.warning);
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
     }
   };
+
   return (
     <>
       <div className="archive-content">
@@ -324,7 +713,7 @@ function HQForm({
           </p>
         ) : (
           <>
-            {agent && (
+            {kind === "reset" && (
               <p>Reset archives the current conversation and starts a fresh one with these settings.</p>
             )}
             <div className="new-agent-form">
@@ -338,54 +727,168 @@ function HQForm({
                   onChange={(e) => setName(e.target.value)}
                 />
               </label>
-              <label>
-                Provider
-                <select
-                  disabled={busy}
-                  value={provider}
-                  onChange={(e) => {
-                    setProvider(e.target.value);
-                    setModel("");
-                    setModels([]);
-                  }}
-                >
-                  <option value="" disabled>
-                    Choose a provider…
-                  </option>
-                  {provider && !providers.some((p) => p.provider === provider) && (
-                    <option disabled value={provider}>
-                      {provider}
-                    </option>
+
+              {configuringModel && profiles.length > 0 && (
+                <label className="hq-instructions">
+                  Agent profile
+                  <select
+                    disabled={busy}
+                    value={profileId}
+                    onChange={(e) => applyProfile(e.target.value)}
+                  >
+                    <option value="">Custom provider &amp; model</option>
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.provider}{p.model ? ` / ${p.model}` : ""})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {configuringModel && (
+                <>
+                  <label>
+                    Provider
+                    <select
+                      disabled={busy}
+                      value={provider}
+                      onChange={(e) => {
+                        setProfileId("");
+                        setProvider(e.target.value);
+                        setModel("");
+                        setThinking("");
+                        setMode("");
+                        setModels([]);
+                      }}
+                    >
+                      <option value="" disabled>
+                        Choose a provider…
+                      </option>
+                      {provider && !providers.some((p) => p.provider === provider) && (
+                        <option disabled value={provider}>
+                          {provider}
+                        </option>
+                      )}
+                      {providers.map((p) => (
+                        <option key={p.provider} value={p.provider}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Model
+                    <select
+                      disabled={busy || !provider}
+                      value={model}
+                      onChange={(e) => {
+                        setProfileId("");
+                        setModel(e.target.value);
+                        setThinking("");
+                      }}
+                    >
+                      <option value="">Default model</option>
+                      {model && !models.some((m) => m.id === model) && (
+                        <option value={model}>{model}</option>
+                      )}
+                      {models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {thinkingOptions.length > 0 && (
+                    <label>
+                      Thinking
+                      <select
+                        disabled={busy}
+                        value={thinking}
+                        onChange={(e) => {
+                          setProfileId("");
+                          setThinking(e.target.value);
+                        }}
+                      >
+                        <option value="">Default</option>
+                        {thinkingOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   )}
-                  {providers.map((p) => (
-                    <option key={p.provider} value={p.provider}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Model
-                <select disabled={busy || !provider} value={model} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">Default model</option>
-                  {model && !models.some((m) => m.id === model) && <option value={model}>{model}</option>}
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.model}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  {modes.length > 0 && (
+                    <label>
+                      Permission mode
+                      <select
+                        disabled={busy}
+                        value={mode}
+                        onChange={(e) => {
+                          setProfileId("");
+                          setMode(e.target.value);
+                        }}
+                      >
+                        <option value="">Default</option>
+                        {modes.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+
+              {otherProjects.length > 0 && (
+                <fieldset className="hq-instructions hq-link-fieldset">
+                  <legend>Linked projects (monitored across hosts)</legend>
+                  <p className="hq-field-note">
+                    Sessions in linked projects appear in this HQ’s roster and status snapshots.
+                  </p>
+                  <div className="hq-link-list">
+                    {otherProjects.map((p) => {
+                      const pk = projectKey(p);
+                      const isAuto = monitored.autoKeys.has(pk);
+                      const checked = isAuto || linked.includes(pk);
+                      return (
+                        <label key={pk} className={`hq-link-row${isAuto ? " auto" : ""}`}>
+                          <input
+                            type="checkbox"
+                            disabled={busy || isAuto}
+                            checked={checked}
+                            onChange={() => toggleLinked(pk)}
+                          />
+                          <span className="hq-link-name">{placeText(p.name, "Project")}</span>
+                          <span className="hq-link-host">
+                            {p.host ? <Server size={10} aria-hidden="true" /> : <Laptop size={10} aria-hidden="true" />}
+                            {hostLabelOf(p)}
+                          </span>
+                          {isAuto && <span className="hq-link-tag">same repo</span>}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )}
+
               <label className="hq-instructions">
                 Additional system instructions
                 <textarea
-                  rows={5}
+                  rows={4}
                   maxLength={4000}
                   disabled={busy}
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
                   placeholder="For example, use Claude for reviews and Codex for implementation."
                 />
+                {editing && (
+                  <span className="hq-field-note">
+                    Name and linked projects update immediately; updated instructions apply on the next reset.
+                  </span>
+                )}
               </label>
             </div>
           </>
@@ -402,10 +905,18 @@ function HQForm({
         </button>
         <button
           className={removing ? "danger" : "primary"}
-          disabled={busy || (!removing && !providers.some((p) => p.provider === provider))}
+          disabled={busy || (configuringModel && !providers.some((p) => p.provider === provider))}
           onClick={submit}
         >
-          {busy ? "Saving…" : removing ? "Remove and archive" : agent ? "Reset HQ" : "Create HQ agent"}
+          {busy
+            ? "Saving…"
+            : removing
+              ? "Remove and archive"
+              : editing
+                ? "Save changes"
+                : kind === "reset"
+                  ? "Reset HQ"
+                  : "Create HQ agent"}
         </button>
       </div>
     </>

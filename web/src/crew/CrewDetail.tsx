@@ -39,12 +39,14 @@ export function CrewDetail(props: CrewDetailProps) {
     };
   }, [shownAgent?.model, shownAgent?.state]);
   const medals = (w: CrewWorkspace, size: number) => <Medals workspace={w} pr={workspaceRow(w.key)?.pr} size={size} />;
+  const sel = props.selection;
+  const rawAgent = sel?.type === "agent" ? props.agents.find((a) => a.id === sel.id) : undefined;
   return (
     <div className="detail-content crew-detail" id="detail-panel">
       <ChatDecorContext.Provider value={decor}>
         <ChatHeaderMedalsContext.Provider value={shownWorkspace ? medals(shownWorkspace, 20) : null}>
           <ChatFooterContext.Provider
-            value={shownAgent && <Stage agent={shownAgent} sentence={sentence} />}
+            value={shownAgent && <Stage agent={shownAgent} sentence={sentence} idleLabel={rawAgent?.hq ? "Ready" : undefined} />}
           >
             {props.detail}
           </ChatFooterContext.Provider>
@@ -79,12 +81,13 @@ export function AgentTileDecor(props: CrewFleet & {
     };
   }, [shownAgent?.model, shownAgent?.state]);
   const medals = (w: CrewWorkspace, size: number) => <Medals workspace={w} pr={workspaceRow(w.key)?.pr} size={size} />;
+  const rawAgent = props.agents.find((a) => a.id === props.agentId);
   return (
     <div className="detail-content crew-detail">
       <ChatDecorContext.Provider value={decor}>
         <ChatHeaderMedalsContext.Provider value={shownWorkspace ? medals(shownWorkspace, 20) : null}>
           <ChatFooterContext.Provider
-            value={shownAgent && <Stage agent={shownAgent} sentence={sentence} />}
+            value={shownAgent && <Stage agent={shownAgent} sentence={sentence} idleLabel={rawAgent?.hq ? "Ready" : undefined} />}
           >
             {props.children}
           </ChatFooterContext.Provider>

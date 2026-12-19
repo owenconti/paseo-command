@@ -16,13 +16,15 @@ export type EditorPlacement = {
   width: number;
   height: number;
   covered: boolean;
+  /** The app mode where this terminal lives ("command" or "hq"). */
+  mode?: "command" | "hq";
   /** The page's things over the pane (`overlays.ts`), in page coordinates: the app cuts them out of the terminal. */
   holes?: { x: number; y: number; width: number; height: number }[];
 };
 let last = "";
 /** Where the editor goes (no terminal: none shows). Sent only when it changes, unless `force`. */
 export function postEditorPlacement(p: EditorPlacement, force = false) {
-  const message = { ...p, mode: "command" };
+  const message = { ...p, mode: p.mode ?? "command" };
   const key = JSON.stringify(message);
   if (key === last && !force) return;
   last = key;

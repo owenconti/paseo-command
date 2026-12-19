@@ -286,6 +286,11 @@ export function createWorkingOnService(now = Date.now, hasWorkspace: (client: Da
     delete entry.error;
   }
   return {
+    /** Read any cached work summary sentence without triggering a helper. */
+    peek(host: string, agentId: string): string | null {
+      const entry = cache.get(`${host}|${agentId}`);
+      return entry?.sentence ?? null;
+    },
     async request(
       client: DaemonClient,
       host: string,

@@ -41,7 +41,7 @@ import { forwarded, setTailnet, tailnetStatus } from "../tailnet";
 import { importClaudeCodeOnce, recordSkillRun, skillUsage } from "../skillUsage";
 import { draftGet } from "./drafts";
 import { presets, savePresets } from "../presets";
-import { appSettings, saveAppSettings } from "../settings";
+import { appSettings, hqConfigs, saveAppSettings } from "../settings";
 import { saveSecret, secretsStatus } from "../secrets";
 import { workspaceUrl } from "../worktreeUrl";
 import { createTerminal, killTerminal, listTerminals } from "./terminals";
@@ -175,6 +175,10 @@ export async function handleApi(
       // Neither parser nor filesystem errors may reflect a submitted key.
       return reply(400, { error: "Couldn't save the API key. Check that secrets.json is readable and writable, and enter a valid key." });
     }
+  }
+  if (url.pathname === "/api/hq" && req.method === "GET") {
+    if (url.search) return reply(400, { error: "Unexpected parameters" });
+    return reply(200, { hq: hqConfigs() });
   }
   if (url.pathname === "/api/presets") {
     if (url.search) return reply(400, { error: "Unexpected parameters" });

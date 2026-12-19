@@ -301,7 +301,9 @@ export const shownStatus = (a: {
     ? "archived"
     : a.subagentsRunning && !isRunning(a.status)
       ? "running"
-      : a.status;
+      : a.status === "closed"
+        ? "idle"
+        : a.status;
 export const isFailed = (status: string) => /error|failed/.test(status);
 /** The status shown for an agent with a reply the user hasn't read. */
 export const UNREAD = "unread";

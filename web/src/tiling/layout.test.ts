@@ -22,6 +22,7 @@ import {
   parseTabId,
   reconcileLayout,
   replaceTab,
+  rosterTabId,
   setSplitRatio,
   subagentTabId,
   toolTabId,
@@ -38,6 +39,7 @@ test("tab ID encoding round-trips agents, forks, subagents, and tools even with 
   assert.deepEqual(parseTabId(toolTabId("files")), { kind: "tool", tool: "files" });
   assert.deepEqual(parseTabId(toolTabId("terminal")), { kind: "tool", tool: "terminal" });
   assert.deepEqual(parseTabId(toolTabId("browser")), { kind: "tool", tool: "browser" });
+  assert.deepEqual(parseTabId(rosterTabId()), { kind: "roster" });
   assert.deepEqual(parseTabId(draftTabId("d:1")), { kind: "draft", draftId: "d:1" });
   assert.equal(parseTabId("garbage"), null);
 });
