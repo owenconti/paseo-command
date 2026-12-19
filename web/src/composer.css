@@ -5,6 +5,93 @@
   flex-direction: column;
   gap: 8px;
 }
+/* The latest prompt stays with the composer while the transcript scrolls. */
+.composer-shell .crew-stage:has(+ .last-message) {
+  margin-bottom: 0;
+}
+.last-message {
+  min-width: 0;
+  border-radius: var(--radius-md);
+}
+.last-message-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: inherit;
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 18px;
+  color: var(--text-3);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.last-message-toggle svg {
+  flex: none;
+}
+.last-message-toggle svg:last-child {
+  margin-left: auto;
+}
+.last-message-label {
+  flex: none;
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-xs);
+}
+.last-message-summary {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+.last-message[data-expanded],
+.last-message-toggle:hover {
+  background: var(--fill);
+  color: var(--text-strong);
+}
+.last-message[data-expanded] .last-message-toggle svg:last-child {
+  transform: rotate(180deg);
+}
+.last-message-body {
+  max-height: min(12rem, 24cqh);
+  padding: 2px 12px 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: var(--text);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.last-message-body:focus-visible {
+  outline-offset: -2px;
+}
+/* In short splits, expand upward over the status strip so the input stays in view. */
+@container panel (max-height: 520px) {
+  .last-message {
+    position: relative;
+  }
+  .last-message-body {
+    position: absolute;
+    inset: auto 0 calc(100% + 4px);
+    z-index: 2;
+    max-height: min(12rem, 36cqh);
+    padding: 10px 12px;
+    background: var(--panel-raised);
+    border: 1px solid var(--line-mid);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+  }
+  .last-message-toggle svg:last-child {
+    transform: rotate(180deg);
+  }
+  .last-message[data-expanded] .last-message-toggle svg:last-child {
+    transform: none;
+  }
+}
 .composer2 {
   position: relative;
   display: flex;

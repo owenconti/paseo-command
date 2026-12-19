@@ -36,6 +36,7 @@ export type AppCommand =
   | "agent-open-paseo"
   | "agent-archive"
   | "agent-mode"
+  | "agent-last-message"
   | "agent-preset"
   | "agent-question-toggle"
   | "page-text-bigger"

@@ -15,6 +15,7 @@ import { agentClientId, daemonAgentId } from "../agentIdentity";
 import { Composer, type Outgoing } from "../Composer";
 import { PermissionCard } from "../PermissionCard";
 import { Timeline } from "../Session";
+import { LastMessage } from "../composer/LastMessage";
 import { useAgentSession } from "../useAgentSession";
 import { enqueue } from "../queue";
 import { soundEvent } from "../soundCues";
@@ -223,6 +224,15 @@ function Conversation({
         <Composer
           {...forkComposer(onNotice, inputId, active)}
           agent={helper}
+          activity={
+            <LastMessage
+              message={s.lastMessage && !s.lastMessage.text.startsWith(FIRST_PROMPT_LEAD)
+                ? s.lastMessage
+                : { text: fork.question }}
+              imageHost={host}
+              active={active}
+            />
+          }
           label="Reply in fork"
           placeholder="Reply in fork…"
           running={s.running}

@@ -10,7 +10,6 @@ import {
   applyUpdate,
   changesCursor,
   emptyHistory,
-  hasOlder as hasOlderRows,
   nextCursor,
   rowsOf,
   ticket,
@@ -125,6 +124,7 @@ export function watchSession<D>(
       items: HistoryItem[],
       unavailable?: string,
       hasOlder?: boolean,
+      cursor?: ReturnType<typeof nextCursor>,
     ) => void;
     /**
      * Read the page before `before` (a daemon sequence) in `epoch`, or the
@@ -146,11 +146,8 @@ export function watchSession<D>(
   /** A reset arriving in parts, applied once whole. */
   let parts: SessionMessage[] = [];
   const emit = () => {
-    options.timeline(
-      rowsOf(history),
-      history.unavailable,
-      hasOlderRows(history),
-    );
+    const cursor = nextCursor(history);
+    options.timeline(rowsOf(history), history.unavailable, !!cursor, cursor);
     void repair();
   };
   // Fallback reads land in the same history as everything else, with the

@@ -130,6 +130,7 @@ import { FILES_ASK_EVENT, askFilesTab, type FilesAsk } from "./code/filesAsks";
 import { useOpenAgentMode } from "./agentModeStore";
 import { CrewMap } from "./crew/CrewMap";
 import { Session } from "./Session";
+import { LastMessageContext } from "./composer/LastMessage";
 import { SubagentSession } from "./Subagents";
 import type { State as FleetState } from "./model/fleet";
 import {
@@ -2357,6 +2358,7 @@ function App() {
       : undefined;
   /** The open agent's own buttons and row actions, for the palette. */
   const openMode = useOpenAgentMode();
+  const [lastMessageOpen, setLastMessageOpen] = useState<boolean | null>(null);
   const { presets } = usePresets();
   const conversationOnlyOn = useConversationOnly();
   const tailnet = useTailnet();
@@ -2368,6 +2370,16 @@ function App() {
       permission && (permission.kind === "question" || permission.questions?.length);
     const live = online && !a.stale;
     return [
+      ...(lastMessageOpen !== null
+        ? [{
+            id: "agent-last-message",
+            group: "Actions",
+            page: "Command" as const,
+            label: lastMessageOpen ? "Collapse your last message" : "Expand your last message",
+            keywords: "show last user prompt latest sent message read full text composer",
+            run: () => runAppCommand("agent-last-message"),
+          }]
+        : []),
       ...(permission && !asking
         ? [
             {
@@ -4272,6 +4284,7 @@ function App() {
     ) : undefined;
 
   return (
+    <LastMessageContext.Provider value={setLastMessageOpen}>
     <MotionConfig reducedMotion="user" transition={spring}>
       <main
         className={`command-app${native ? ` native-command${unity ? " unity-command" : ""}` : ""}`}
@@ -4501,6 +4514,7 @@ function App() {
         <TooltipLayer />
       </main>
     </MotionConfig>
+    </LastMessageContext.Provider>
   );
 }
 /** A background workspace archive: in progress, done, or failed with Retry. */

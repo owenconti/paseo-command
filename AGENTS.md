@@ -209,6 +209,10 @@ and GitHub publication; report the published version and release link.
   Paseo tool handoffs with `paseo-command.handoff=true` count as independent conversations even when the
   daemon records a parent. Dispatch reply opens an editable New agent brief with its own draft.
   Tests include `server/api/hq.test.ts` and `e2e/crew.e2e.ts`.
+- The last user message stays above the input in conversations, HQ and reply forks (`web/src/composer/LastMessage.tsx`).
+  Click the row or use ⌘K to expand or collapse it. The focused pane owns that command. The preview follows sent messages,
+  including pending sends, and leaves drafts and queued messages alone. When the latest turn fills the whole timeline window,
+  `useAgentSession` reads earlier pages for the prompt without inserting them into the transcript. Tests in `e2e/last-message.e2e.ts`.
 - Workspace tiling (`web/src/tiling/layout.ts`, `store.ts`, `WorkspaceBar.tsx`, `TilingWorkspace.tsx`, `tiling.css`):
   On Command and HQ, every open agent renders inside its workspace's customizable binary-split tiling canvas (`tiling:workspaces`
   in localStorage, per workspace, LRU 200). All available workspace tabs — every workspace agent, their reply forks

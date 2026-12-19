@@ -392,6 +392,7 @@ test("the fork's question and replies use the standard chat input", async () => 
   // The prompt that started it isn't repeated: the pane's header asks it.
   assert.equal(await pane(page).getByText(/short side conversation/).count(), 0);
   await pane(page).locator(".msg.user", { hasText: "And the CI?" }).waitFor();
+  assert.equal(await pane(page).locator(".last-message-summary").innerText(), "And the CI?");
   const reply = pane(page).locator(".composer2 textarea");
   assert.equal(await reply.getAttribute("aria-label"), "Reply in fork");
   await reply.fill("And the CI?");

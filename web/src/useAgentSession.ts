@@ -21,6 +21,7 @@ import { api, errorMessage, retainSnapshot, writeStore } from "./api";
 import { watchSession } from "./sessionPoll";
 import { liveConnection } from "./live";
 import type { HistoryPage } from "./history";
+import { earlierUserMessage, lastUserMessage, type PromptCursor, type UserMessage } from "./lastMessage";
 import { newMessageId, onQueueSent } from "./queue";
 import {
   fromTimeline,
@@ -49,7 +50,7 @@ export type Pending = {
   messageId?: string;
 };
 export type Source =
-  | { source: "timeline"; items: TimelineItem[] }
+  | { source: "timeline"; items: TimelineItem[]; cursor?: PromptCursor }
   | { source: "logs"; lines: string[]; assistant?: string[] };
 const sameMessage = (logged: string, sent: string) => {
   const a = logged.trim().slice(0, 60),
@@ -67,6 +68,10 @@ export type SessionTarget = {
   archived?: boolean;
   archivedAt?: string | null;
 };
+
+function historyPath(id: string, host?: string) {
+  return `agents/${id}/timeline${hostQuery(host)}${host ? "&" : "?"}limit=300`;
+}
 
 export function useAgentSession(
   agent: SessionTarget,
@@ -98,6 +103,7 @@ export function useAgentSession(
   const [conversationError, setConversationError] = useState("");
   const error = conversationError || detailError;
   const [pending, setPending] = useState<Pending[]>([]);
+  const [olderPrompt, setOlderPrompt] = useState<{ epoch: string; message: UserMessage }>();
   const [busy, setBusy] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   // How many commands have succeeded: a view given this session (rather than calling the hook) follows them by it.
@@ -117,6 +123,7 @@ export function useAgentSession(
     setDetailError("");
     setConversationError("");
     setPending([]);
+    setOlderPrompt(undefined);
   }, [agent.id]);
 
   // Read when a fallback poll is scheduled, so a status change doesn't
@@ -139,6 +146,7 @@ export function useAgentSession(
       items: TimelineItem[];
       unavailable?: string;
       hasOlder?: boolean;
+      cursor?: PromptCursor;
     }) => {
       setEarlier((e) =>
         e.more === Boolean(t.hasOlder)
@@ -149,6 +157,7 @@ export function useAgentSession(
         retainSnapshot(previous, {
           source: "timeline",
           items: t.items,
+          cursor: t.cursor,
         } as Source),
       );
       setUnavailable(t.unavailable || "");
@@ -183,7 +192,7 @@ export function useAgentSession(
         conversation: {
           fetch: (signal) =>
             api<{ items: TimelineItem[]; unavailable?: string }>(
-              `agents/${agent.id}/timeline${hostQuery(host)}${host ? "&" : "?"}limit=300`,
+              historyPath(agent.id, host),
               undefined,
               signal,
             ),
@@ -194,16 +203,17 @@ export function useAgentSession(
       {
         subscribe: (h) => liveConnection().watch(agent.id, host, h),
         // The daemon's timeline rows, held as they arrived.
-        timeline: (items, unavailable, hasOlder) =>
+        timeline: (items, unavailable, hasOlder, cursor) =>
           showTimeline({
             items: items as TimelineItem[],
             unavailable,
             hasOlder,
+            cursor: cursor?.gap ? undefined : cursor,
           }),
         // An older page, or the changes after a sequence (repair).
         older: ({ epoch, before, after, until }) =>
           api<HistoryPage>(
-            `agents/${agent.id}/timeline${hostQuery(host)}${host ? "&" : "?"}limit=300&epoch=${encodeURIComponent(epoch)}&${after !== undefined ? `after=${after}&until=${until}` : `before=${before}`}`,
+            `${historyPath(agent.id, host)}&epoch=${encodeURIComponent(epoch)}&${after !== undefined ? `after=${after}&until=${until}` : `before=${before}`}`,
             undefined,
             controller.signal,
           ),
@@ -256,6 +266,29 @@ export function useAgentSession(
       ),
     [entries],
   );
+  const recent = pending.at(-1) ?? lastUserMessage(userEntries);
+  const cursor = !recent && source?.source === "timeline" && !unavailable ? source.cursor : undefined;
+  const epoch = cursor?.epoch;
+  const before = cursor?.before;
+  useEffect(() => {
+    if (!epoch || !before || olderPrompt?.epoch === epoch) return;
+    const controller = new AbortController();
+    void earlierUserMessage({ epoch, before }, (page) =>
+      api<HistoryPage>(
+        `${historyPath(agent.id, host)}&epoch=${encodeURIComponent(page.epoch)}&before=${page.before}`,
+        undefined,
+        controller.signal,
+      ),
+    ).then((message) => {
+      if (!message || controller.signal.aborted) return;
+      const text = agent.hq ? withoutProjectStatus(message.text) : message.text;
+      setOlderPrompt({ epoch, message: { ...message, text } });
+    }).catch(() => {
+      // A failed background read leaves the timeline's normal Load earlier action available.
+    });
+    return () => controller.abort();
+  }, [agent.id, agent.hq, host, epoch, before, olderPrompt?.epoch]);
+  const lastMessage = recent ?? (olderPrompt?.epoch === epoch ? olderPrompt?.message : undefined);
   const userTexts = useMemo(() => userEntries.map((e) => e.text), [userEntries]);
   const userTextsRef = useRef(userTexts);
   userTextsRef.current = userTexts;
@@ -392,6 +425,7 @@ export function useAgentSession(
     send,
     respond,
     promptHistory,
+    lastMessage,
   };
 }
 

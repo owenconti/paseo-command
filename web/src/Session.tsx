@@ -56,6 +56,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { Composer } from "./Composer";
+import { LastMessage } from "./composer/LastMessage";
+import { UserText } from "./UserText";
 import {
   useAgentSession,
   type AgentSession,
@@ -63,7 +65,6 @@ import {
   type Pending,
 } from "./useAgentSession";
 import { PermissionCard, type PermissionDecision } from "./PermissionCard";
-import { loadSent, sendBody, type SentAttachments } from "./sent";
 import {
   api,
   errorMessage,
@@ -75,11 +76,9 @@ import { Markdown } from "./Markdown";
 import { watchSession } from "./sessionPoll";
 import { liveConnection } from "./live";
 import type { HistoryPage } from "./history";
-import { MarkdownImage } from "./Images";
-import { extractImages } from "./imageSource";
 import { urlRuns } from "./urlRuns";
-import { autolinkRuns, canAutolink, fileTitle, type AutolinkContext, type AutolinkRun } from "./autolink";
-import { Autolinks, useAutolinkContext, useAutolinks } from "./autolinkStore";
+import type { AutolinkContext } from "./autolink";
+import { Autolinks, useAutolinks } from "./autolinkStore";
 import { enqueue, newMessageId, onQueueSent, toOutgoing } from "./queue";
 import {
   eventBody,
@@ -895,6 +894,12 @@ export function SessionView({
                       : "Summarizing current work…")}
                 </p>
               )}
+              <LastMessage
+                message={session.lastMessage}
+                imageHost={agent.host}
+                active={active && !forks.shown}
+                links={autolinks}
+              />
             </>
           }
           key={agent.id}
@@ -1155,7 +1160,7 @@ export const Timeline = memo(function Timeline({
             </p>
           )
         )}
-<Autolinks.Provider value={links}>
+        <Autolinks.Provider value={links}>
           {blocks.map((block, i) => (
             <TimelineBlock
               key={block.key}
@@ -1167,20 +1172,7 @@ export const Timeline = memo(function Timeline({
           ))}
           {pending.map((p) => (
             <div className="msg user pending" key={p.at}>
-              {p.images.length > 0 && (
-                <div className="msg-images">
-                  {p.images.map((src, i) => (
-                    <button
-                      key={i}
-                      data-tip="Open the attached image in a new tab"
-                      onClick={() => window.open(src, "_blank")}
-                    >
-                      <img src={src} alt="Attached" />
-                    </button>
-                  ))}
-                </div>
-              )}
-              <UserText text={p.text} />
+              <UserText text={p.text} pendingImages={p.images} />
               <small>Sending…</small>
             </div>
           ))}
@@ -1214,135 +1206,6 @@ export const Timeline = memo(function Timeline({
     </div>
   );
 });
-
-function SentExtras({ sent }: { sent: SentAttachments }) {
-  return (
-    <>
-      {sent.images.length > 0 && (
-        <div className="msg-images">
-          {sent.images.map((src, i) => (
-            <button
-              key={i}
-              data-tip="Open the attached image in a new tab"
-              onClick={() => window.open(src, "_blank")}
-            >
-              <img src={src} alt="Attached" />
-            </button>
-          ))}
-        </div>
-      )}
-      {(sent.files.length > 0 || sent.github.length > 0) && (
-        <div className="msg-attachments">
-          {sent.files.map((f, i) => (
-            <span key={`f${i}`} className="chip">
-              <FileText size={12} />
-              <span>{f.name}</span>
-            </span>
-          ))}
-          {sent.github.map((g) => (
-            <a
-              key={g.url}
-              className="chip"
-              href={g.url}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              <GitBranch size={12} />
-              <span>
-                #{g.number} {g.title}
-              </span>
-            </a>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-function UserText({
-  text,
-  imageHost,
-  messageId,
-}: {
-  text: string;
-  imageHost?: string;
-  messageId?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const sent = useMemo(() => loadSent(messageId), [messageId]);
-  // Images the daemon stored for this prompt appear as Markdown links to local files.
-  const { images, text: rest } = useMemo(() => extractImages(text), [text]);
-  const clean = rest.replace(/\n{3,}/g, "\n\n").trim();
-  const links = useAutolinkContext();
-  const runs = useMemo(
-    () =>
-      urlRuns(clean).flatMap((run): AutolinkRun[] =>
-        run.href || !canAutolink(links) ? [run] : autolinkRuns(run.text, links),
-      ),
-    [clean, links],
-  );
-  const long = clean.length > 700 || clean.split("\n").length > 12;
-  return (
-    <>
-      {sent && <SentExtras sent={sent} />}
-      {images.length > 0 && (
-        <div className="msg-images">
-          {images.map((image, i) => (
-            <MarkdownImage
-              key={i}
-              src={image.src}
-              alt={image.alt}
-              host={imageHost}
-            />
-          ))}
-        </div>
-      )}
-      {clean && (
-        <div className={`user-text ${long && !open ? "clamped" : ""}`}>
-          {runs.map((run, i) =>
-            run.file ? (
-              <a
-                key={i}
-                href={run.href}
-                className="file-link"
-                title={fileTitle(run.file)}
-                data-file-path={run.file.path}
-                {...(run.file.reveal ? { "data-file-reveal": "true" } : {})}
-                {...(imageHost ? { "data-file-host": imageHost } : {})}
-                {...(run.file.line ? { "data-file-line": String(run.file.line) } : {})}
-                {...(run.file.endLine ? { "data-file-end": String(run.file.endLine) } : {})}
-              >
-                {run.text}
-              </a>
-            ) : run.href ? (
-              <a
-                key={i}
-                href={run.href}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {run.text}
-              </a>
-            ) : (
-              run.text
-            ),
-          )}
-        </div>
-      )}
-      {long && (
-        <button
-          aria-description={
-            open ? "Show less of this message" : "Show all of this message"
-          }
-          className="link-btn"
-          onClick={() => setOpen(!open)}
-        >
-          {open ? "Show less" : "Show more"}
-        </button>
-      )}
-    </>
-  );
-}
 
 const TimelineBlock = memo(function TimelineBlock({
   block,
