@@ -125,7 +125,7 @@ export function GitHubView({
   onOpenInAgent,
 }: {
   onNotice: (message: string) => void;
-  /** The Paseo workspaces with a PR's branch checked out, and opening one's agent (the open PR's Open Paseo agent). */
+  /** Shared by list indicators and the open PR's Open Paseo agent action. */
   paseoFor?: (pr: PrHead) => PaseoMatch[];
   onOpenPaseo?: (m: PaseoMatch) => void;
   /** Open New agent on a pull request (its host chosen there). */
@@ -525,7 +525,7 @@ export function GitHubView({
   const listTitle = from?.kind === "prs" ? SCOPE_TITLE[from.scope] : from?.kind === "repo" ? from.repo : SCOPE_TITLE.review;
 
   let main: ReactNode;
-  if (place.kind === "prs") main = <PrList scope={place.scope} onOpen={(row) => openRow(row.repo, row.number)} keys={listKeys} />;
+  if (place.kind === "prs") main = <PrList scope={place.scope} paseoFor={paseoFor} onOpen={(row) => openRow(row.repo, row.number)} keys={listKeys} />;
   else if (place.kind === "repo") {
     const repo = place.repo;
     const f = filters ?? checkFilters({});
@@ -534,6 +534,7 @@ export function GitHubView({
       <PrList
         key={repo.toLowerCase()}
         repo={repo}
+        paseoFor={paseoFor}
         filters={f}
         title={<span>{repo}</span>}
         tools={

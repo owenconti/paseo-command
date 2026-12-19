@@ -1,6 +1,6 @@
 import { lastActive } from "../fleetView";
 import { hostText, placeText } from "../names";
-import { isWorking, type Agent, type Host, type Workspace } from "../types";
+import { isArchived, isWorking, type Agent, type Host, type Workspace } from "../types";
 import { prPlaceOf } from "./place";
 
 /** What a PR says about where its branch lives: its repository, number, head branch and head repository. */
@@ -16,6 +16,8 @@ export type PrHead = {
 export type PaseoMatch = {
   workspace: Workspace;
   agent?: Agent;
+  /** Only last-known session data is available from this host. */
+  offline?: boolean;
   /** Paseo names this PR as the workspace's, or the branch and remote match. */
   by: "pr" | "branch";
   /** How the chooser names it: host · project · workspace. */
@@ -53,9 +55,11 @@ export function paseoMatches(pr: PrHead, workspaces: Workspace[], agentsOf: (w: 
       if (repo && same(repo, head)) by = "branch";
     }
     if (!by) continue;
-    const agents = agentsOf(workspace).filter((a) => !a.archived && !a.child);
+    const agents = agentsOf(workspace).filter((a) => !isArchived(a) && !a.child);
     const agent = agents.reduce<Agent | undefined>((best, a) => (!best || activeAt(a, now) > activeAt(best, now) ? a : best), undefined);
-    out.push({ workspace, by, label: matchLabel(workspace, hosts), ...(agent ? { agent } : {}) });
+    const host = hosts.find((h) => workspace.host ? h.serverId === workspace.host : h.local);
+    const offline = workspace.stale || agent?.stale || host?.state === "offline" || host?.state === "stale" || host?.status === "offline";
+    out.push({ workspace, by, label: matchLabel(workspace, hosts), ...(agent ? { agent } : {}), ...(offline ? { offline } : {}) });
   }
   const at = (m: PaseoMatch) => (m.agent ? activeAt(m.agent, now) : -Infinity);
   return out.sort((a, b) => (a.by !== b.by ? (a.by === "pr" ? -1 : 1) : at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1));

@@ -93,6 +93,7 @@ const AUTHOR = "author { login avatarUrl ... on User { name } }";
 const ROW = `
   id number title url isDraft state createdAt updatedAt headRefName baseRefName additions deletions changedFiles
   repository { nameWithOwner }
+  headRepository { nameWithOwner }
   ${AUTHOR}
   comments { totalCount }
   reviewDecision
@@ -133,6 +134,7 @@ export function reviewStateOf(v: unknown): YourReview | null {
 export function rowOf(v: unknown): PrRow | null {
   const p = rec(v);
   const repo = str(rec(p.repository).nameWithOwner);
+  const headRepo = str(rec(p.headRepository).nameWithOwner);
   const number = num(p.number);
   const url = https(p.url);
   if (!str(p.id) || !REPO.test(repo) || !Number.isSafeInteger(number) || number <= 0 || !url) return null;
@@ -148,6 +150,7 @@ export function rowOf(v: unknown): PrRow | null {
     createdAt: str(p.createdAt),
     updatedAt: str(p.updatedAt),
     headRef: clip(str(p.headRefName), 300),
+    headRepo: REPO.test(headRepo) ? headRepo : null,
     baseRef: clip(str(p.baseRefName), 300),
     additions: num(p.additions),
     deletions: num(p.deletions),
@@ -624,7 +627,7 @@ export const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!, $
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     ${ROW}
     allLabels: labels(first: 100) { nodes { name color } }
-    body bodyHTML headRefOid mergeable viewerDidAuthor headRepository { nameWithOwner }
+    body bodyHTML headRefOid mergeable viewerDidAuthor
     ${FILES}
     timelineComments: comments(last: 100) { nodes { id ${AUTHOR} body bodyHTML createdAt url } }
     reviews(last: 100) { nodes { id ${AUTHOR} state body bodyHTML submittedAt createdAt url comments { totalCount } } }
@@ -966,7 +969,6 @@ export function detailOf(p: Raw, extraFiles: Raw[] = [], rules?: BranchRules, ex
     body: clip(str(p.body), BODY_MAX),
     ...htmlOf(p),
     headSha: /^[0-9a-f]{40}$/.test(sha) ? sha : "",
-    headRepo: REPO.test(str(rec(p.headRepository).nameWithOwner)) ? str(rec(p.headRepository).nameWithOwner) : null,
     mergeable: MERGEABLE[str(p.mergeable)] ?? "unknown",
     viewerIsAuthor: p.viewerDidAuthor === true,
     files: [...nodes(p.files), ...extraFiles].map(fileOf).filter((f): f is PrFile => f !== null),

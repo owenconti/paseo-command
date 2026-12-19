@@ -42,12 +42,14 @@ test("lists come newest first, shaped, and skip what isn't a PR", async () => {
   assert.deepEqual(r.body.rows.map((p: { repo: string; number: number }) => `${p.repo}#${p.number}`), ["owen/lib#8", "owen/app#7"]);
   const row = r.body.rows[1];
   assert.equal(row.state, "open");
+  assert.equal(row.headRepo, "owen/app");
   assert.equal(row.checks, "passing");
   assert.equal(row.reviewDecision, "review");
   assert.deepEqual(row.author, { login: "ada", name: "Ada", avatarUrl: "https://avatars.githubusercontent.com/u/1?v=4" });
   assert.equal(r.body.viewer.login, "me");
   const graphql = fake.calls.find((c) => c.path === "graphql")!;
   assert.equal((graphql.body as { variables: { q: string } }).variables.q, SCOPE_QUERY.review);
+  assert.match((graphql.body as { query: string }).query, /headRepository \{ nameWithOwner \}/);
   assert.equal(graphql.authorization, `Bearer ${FAKE_GITHUB_TOKEN}`);
   // Cached: asked again only with fresh=1.
   const before = fake.calls.length;
@@ -55,6 +57,12 @@ test("lists come newest first, shaped, and skip what isn't a PR", async () => {
   assert.equal(fake.calls.length, before);
   await ask("/api/github/q/prs?scope=review&fresh=1");
   assert.equal(fake.calls.length, before + 1);
+});
+
+test("list rows identify the head repository for fork branches and deleted forks", () => {
+  const fork = fakePr({ number: 9, headRepository: { nameWithOwner: "alice/app" } });
+  assert.equal(rowOf(fork)?.headRepo, "alice/app");
+  assert.equal(rowOf({ ...fork, headRepository: null })?.headRepo, null);
 });
 
 test("a PR's detail: files, conversation, threads, commits, checks and reviewers", async () => {

@@ -38,6 +38,7 @@ const row = (number: number, title: string, extra: Partial<PrRow> = {}): PrRow =
   createdAt: ago(600),
   updatedAt: ago(number),
   headRef: `feature-${number}`,
+  headRepo: extra.repo ?? "acme/atlas",
   baseRef: "main",
   additions: 2,
   deletions: 1,
@@ -102,7 +103,6 @@ const detail = (r: PrRow): PrDetail => ({
   ...r,
   body: "This adds **the GitHub tab** to the app.",
   headSha: SHA,
-  headRepo: r.repo,
   mergeable: "mergeable",
   viewerIsAuthor: false,
   files: DIFF.files.map((f) => ({ path: f.path, additions: 2, deletions: 1, changeType: "modified", viewed: "unviewed" })),
@@ -1158,6 +1158,14 @@ test("A PR whose branch a Paseo workspace has checked out opens its most recent 
     await showGithub(page);
     const view = page.locator(".github-view");
 
+    // Branch matches and explicit PR links are visible in the queue before opening either PR.
+    const markers = view.locator(".gh-paseo-session");
+    await markers.nth(1).waitFor();
+    assert.match((await markers.first().getAttribute("aria-label"))!, /local · atlas · Map polish[\s\S]*macmini · infra · Deploy \(offline\)/);
+    assert.equal(await markers.first().getAttribute("data-offline"), null);
+    await markers.nth(1).hover();
+    await page.locator(".tooltip.shown", { hasText: "local · atlas · Labels" }).waitFor();
+
     // #13: Paseo's own link to it; one workspace, so the button opens its agent at once.
     await view.locator(".gh-row", { hasText: "Fix the shoreline" }).click();
     await view.locator(".gh-pr-title", { hasText: "Fix the shoreline" }).waitFor();
@@ -1186,6 +1194,8 @@ test("A PR whose branch a Paseo workspace has checked out opens its most recent 
 
     // #20: nobody has its branch, so nothing new shows, nor in ⌘K.
     await view.locator(".gh-nav-item", { hasText: "Your pull requests" }).click();
+    await view.locator(".gh-row", { hasText: "My own change" }).waitFor();
+    assert.equal(await markers.count(), 0);
     await view.locator(".gh-row", { hasText: "My own change" }).click();
     await view.locator(".gh-pr-title", { hasText: "My own change" }).waitFor();
     assert.equal(await view.getByRole("button", { name: "Open Paseo agent" }).count(), 0);
@@ -1194,6 +1204,46 @@ test("A PR whose branch a Paseo workspace has checked out opens its most recent 
     await palette.getByRole("option").first().waitFor();
     assert.equal(await palette.getByRole("option", { name: /for this pull request/ }).count(), 0);
     await page.keyboard.press("Escape");
+  } finally {
+    await context.close();
+  }
+});
+
+test("PR lists track live Paseo sessions across hosts, skipping empty checkouts and subagents", async () => {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  const workspaces = small.workspaces.map((w) => ({
+    ...w,
+    branch: w.workspaceId === "wks_d" ? "feature-12" : "feature-13",
+    repo: "https://github.com/acme/atlas",
+  }));
+  const agents = small.agents.filter((a) => a.id === "a-offline");
+  const { asked } = await setUp(page, { workspaces, agents });
+  try {
+    await page.goto(app.url);
+    await page.locator(".crew-board").waitFor({ state: "attached" });
+    await showGithub(page);
+    const view = page.locator(".github-view");
+    const marker = view.locator(".gh-paseo-session");
+    await marker.waitFor();
+    assert.equal(await marker.getAttribute("data-offline"), "true");
+    assert.match((await marker.getAttribute("aria-label"))!, /macmini · infra · Deploy \(offline\)/);
+    // The other PR has checkouts but no independent conversation.
+    const idle = small.agents.find((a) => a.id === "a-idle")!;
+    const child = { ...idle, id: "child", child: true };
+    agents.push(child);
+    agents.push(idle);
+    const second = view.locator(".gh-row", { hasText: "Fix the shoreline" }).locator(".gh-paseo-session");
+    await second.waitFor();
+    assert.match((await second.getAttribute("aria-label"))!, /local · atlas · Map polish/);
+    await view.locator(".gh-repo-row .gh-nav-label", { hasText: "atlas" }).click();
+    await view.locator(".gh-head", { hasText: "acme/atlas" }).waitFor();
+    await second.waitFor();
+    assert.equal(await marker.count(), 2);
+    agents.pop();
+    await second.waitFor({ state: "detached" });
+    assert.equal(await marker.count(), 1);
+    assert.ok(!asked.some((a) => a.path.endsWith("/q/pr")), "list indicators need no detail requests");
   } finally {
     await context.close();
   }

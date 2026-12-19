@@ -423,7 +423,7 @@ export const DUNGEON_GITHUB_QUEUES = Object.fromEntries((["review","assigned"] a
     id:`HUD_${scope}_${i}`,repo:"diagonal/app",number:(scope === "review" ? 201 : 301)+i,
     title:scope === "review" ? `Requested review ${i+1}` : `Assigned PR ${i+1}`,
     url:`https://github.com/diagonal/app/pull/${(scope === "review" ? 201 : 301)+i}`,
-    author:{login:"teammate"},state:"open",createdAt:"2026-11-08T12:00:00Z",updatedAt:"2026-11-08T12:00:00Z",headRef:`work-${scope}-${i}`,baseRef:"main",additions:1,deletions:0,changedFiles:1,comments:0,checks:i ? "passing" : "pending",reviewDecision:"review",yourReview:null,labels:[],
+    author:{login:"teammate"},state:"open",createdAt:"2026-11-08T12:00:00Z",updatedAt:"2026-11-08T12:00:00Z",headRef:`work-${scope}-${i}`,headRepo:"diagonal/app",baseRef:"main",additions:1,deletions:0,changedFiles:1,comments:0,checks:i ? "passing" : "pending",reviewDecision:"review",yourReview:null,labels:[],
   })),
 }])) as Record<"review"|"assigned", import("../src/github/types").PrList>;
 export const DUNGEON_LINEAR_INBOX: import("../src/activity/types").ActivityFeed = {

@@ -88,6 +88,8 @@ export type PrRow = {
   createdAt: string;
   updatedAt: string;
   headRef: string;
+  /** The repository its branch is in (`owner/name`; a fork's for a PR from one); null when GitHub has none (a deleted fork). */
+  headRepo: string | null;
   baseRef: string;
   additions: number;
   deletions: number;
@@ -251,8 +253,6 @@ export type PrDetail = PrRow & {
   body: string;
   html?: string;
   headSha: string;
-  /** The repository its branch is in (`owner/name`; a fork's for a PR from one); null when GitHub has none (a deleted fork). */
-  headRepo: string | null;
   mergeable: "mergeable" | "conflicting" | "unknown";
   viewerIsAuthor: boolean;
   files: PrFile[];

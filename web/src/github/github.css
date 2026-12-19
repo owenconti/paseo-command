@@ -765,6 +765,23 @@
   gap: var(--space-3);
 }
 
+.gh-paseo-session {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+.gh-paseo-session[data-offline] {
+  color: var(--text-3);
+}
+@container (max-width: 640px) {
+  .gh-paseo-session > span {
+    display: none;
+  }
+}
+
 /* A pull request */
 .gh-pr-title {
   padding: var(--space-1) var(--space-4) var(--space-2);

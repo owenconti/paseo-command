@@ -547,9 +547,12 @@ and GitHub publication; report the published version and release link.
   kept as the people are; a personal repository's `readPeople` instead, `org: false`). ↑/↓ pick, Enter or Tab put `@login `
   in, a click too, Esc closes only the list. A workspace's Changes comments have no repository, so no list. Tests:
   `src/github/mentions.test.ts`, `server/github/github.test.ts`, `e2e/github.e2e.ts`.
-  Its header shows Open Paseo agent while a Paseo workspace, on any host, has the PR's branch checked out (`paseo.ts`, `paseoMatches`,
+  Every PR list (`PrList.tsx`) marks rows with an existing Paseo session beside the checks. Hovering shows the matching
+  hosts, projects and workspaces. A crossed-out cloud means all matches are offline. Empty workspaces, archived agents
+  and subagents don't count. The list query includes the head repository so fork branches match without a PR detail read.
+  The PR header shows Open Paseo agent while a Paseo workspace, on any host, has the PR's branch checked out (`paseo.ts`, `paseoMatches`,
   over the page's fleet: the PR Paseo names for the workspace, else the workspace's branch and remote against the PR's head ref and
-  head repository, `headRepo` in `q/pr`, a fork's for a PR from one, never the base's; a workspace Paseo names another PR for doesn't
+  head repository, `headRepo` in `q/prs` and `q/pr`, a fork's for a PR from one, never the base's; a workspace Paseo names another PR for doesn't
   match by branch). It selects the workspace's most recent agent (a working one counts as now; listed subagents and archived ones
   aside; the workspace itself without one) and switches to Command (`postAppMenu("command")`); with several, a menu chooses
   (host · project · workspace, `OpenPaseo.tsx`). Without a match nothing shows. ⌘K "Open the Paseo agent for this pull request"

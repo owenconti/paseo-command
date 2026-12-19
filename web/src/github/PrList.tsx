@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, RefreshCw } from "lucide-react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { Bot, CircleAlert, CloudOff, RefreshCw } from "lucide-react";
 import { usePageTitleTip } from "../pageHead";
 import { usePageRefresh } from "../pageRefresh";
 import { readPath, useGithubRead } from "./api";
 import { Avatar, ChecksIcon, Churn, CommentCount, Decision, PrStateIcon, Time, YOUR_REVIEW_LABEL } from "./bits";
 import { SCOPE_TITLE } from "./names";
 import { filterParams, filtersSet, type RepoFilters } from "./filters";
+import type { PaseoMatch, PrHead } from "./paseo";
 import type { PrList as PrListData, PrRow, PrScope } from "./types";
 
 const SCOPE_EMPTY: Record<PrScope, string> = {
@@ -25,6 +26,27 @@ const lastSelected = new Map<string, string>();
 const repoEmpty = (filters: RepoFilters) =>
   filtersSet({ ...filters, state: "open" }) ? "No pull requests match these filters." : `No ${filters.state} pull requests.`;
 
+type PaseoFor = (pr: PrHead) => PaseoMatch[];
+
+/** A checkout alone is enough to open a workspace from the detail view, but
+ * this marker promises an existing conversation. Keep row navigation intact. */
+const PaseoIndicator = memo(function PaseoIndicator({ row, paseoFor }: { row: PrRow; paseoFor: PaseoFor }) {
+  const matches = paseoFor(row).filter((match) => match.agent);
+  if (!matches.length) return null;
+  const offline = matches.every((match) => match.offline);
+  const tip = [
+    matches.length === 1 ? "Paseo session" : "Paseo sessions",
+    ...matches.map((match) => match.label + (match.offline ? " (offline)" : "")),
+  ].join("\n");
+  return (
+    <span className="gh-paseo-session" role="img" aria-label={tip} data-summary data-tip={tip} data-offline={offline || undefined}>
+      <Bot size={15} aria-hidden="true" />
+      <span>Paseo</span>
+      {offline && <CloudOff size={12} aria-hidden="true" />}
+    </span>
+  );
+});
+
 /**
  * Pull requests in one of the sidebar's lists (open ones), or a repository's
  * with its filters (`tools` beside the head, `below` it: the filter's
@@ -39,6 +61,7 @@ export function PrList({
   title,
   tools,
   below,
+  paseoFor,
   onOpen,
   keys,
 }: {
@@ -48,6 +71,7 @@ export function PrList({
   title?: ReactNode;
   tools?: ReactNode;
   below?: ReactNode;
+  paseoFor?: PaseoFor;
   onOpen: (row: PrRow) => void;
   /** The view hands its keys here while the list shows. */
   keys: React.MutableRefObject<((e: KeyboardEvent | React.KeyboardEvent) => boolean) | null>;
@@ -163,6 +187,7 @@ export function PrList({
                 </span>
               </span>
               <span className="gh-row-facts">
+                {paseoFor && <PaseoIndicator row={row} paseoFor={paseoFor} />}
                 <ChecksIcon state={row.checks} />
                 <Decision decision={row.reviewDecision} />
                 <CommentCount count={row.comments} />

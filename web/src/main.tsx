@@ -516,14 +516,20 @@ function App() {
     },
     [projects, workspaceOf],
   );
-  const agentsAt = useCallback(
-    (key: string) =>
-      active.filter((a) => {
-        const ws = workspaceOf(a);
-        return ws && workspaceKey(ws) === key;
-      }),
-    [active, workspaceOf],
-  );
+  // Resolve membership once per fleet update. A GitHub list can match many
+  // workspaces, including identically named checkouts on different hosts.
+  const agentsAt = useMemo(() => {
+    const groups = new Map<string, Agent[]>();
+    for (const agent of active) {
+      const workspace = workspaceOf(agent);
+      if (!workspace) continue;
+      const key = workspaceKey(workspace);
+      const group = groups.get(key);
+      if (group) group.push(agent);
+      else groups.set(key, [agent]);
+    }
+    return (key: string) => groups.get(key) ?? [];
+  }, [active, workspaceOf]);
 
   // The fleet is pushed (src/live.ts); reads only fill in until the first
   // reset, back it up while the stream is down, and confirm a command.
@@ -1721,16 +1727,10 @@ function App() {
   }, [selection, agents, workspaceOf, workspace, realWorkspaceIds]);
   // What the macOS app hears of the map’s place: the fleet is in, and where the place is.
   useMapBridge(!loading, worldFrame);
-  // The Paseo workspaces with a PR's branch checked out (the PR view's Open Paseo agent).
+  // PR list indicators and Open Paseo agent both use the fleet's registered workspaces.
   const paseoFor = useCallback(
-    (pr: PrHead) =>
-      paseoMatches(
-        pr,
-        listedWorkspaces.filter((w) => realWorkspaceIds.has(workspaceKey(w))),
-        (w) => agentsAt(workspaceKey(w)),
-        hosts,
-      ),
-    [listedWorkspaces, realWorkspaceIds, agentsAt, hosts],
+    (pr: PrHead) => paseoMatches(pr, workspaces, (w) => agentsAt(workspaceKey(w)), hosts),
+    [workspaces, agentsAt, hosts],
   );
   // Its most recent agent (else the workspace) in the panel, on the map.
   const openPaseo = useCallback(
