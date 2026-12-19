@@ -1559,13 +1559,28 @@ button.agent-report-name:hover {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  color: var(--text-3);
-  opacity: 0.34;
-  mask-image: radial-gradient(ellipse 86% 78% at 50% 48%, #000 32%, transparent 94%);
+  contain: strict;
+  transform: translateZ(0);
+  --dot-ink: color-mix(in srgb, var(--text-3) 24%, transparent);
+  background-image:
+    radial-gradient(ellipse 88% 82% at 50% 48%, transparent 34%, var(--panel-2) 96%),
+    radial-gradient(ellipse 26% 30% at 32% 18%, color-mix(in srgb, var(--panel-2) 82%, transparent), transparent 72%),
+    radial-gradient(ellipse 28% 34% at 64% 72%, color-mix(in srgb, var(--panel-2) 82%, transparent), transparent 72%),
+    radial-gradient(ellipse 22% 28% at 14% 76%, color-mix(in srgb, var(--panel-2) 78%, transparent), transparent 70%),
+    radial-gradient(ellipse 24% 26% at 86% 24%, color-mix(in srgb, var(--panel-2) 72%, transparent), transparent 70%),
+    radial-gradient(circle, var(--dot-ink) 1.05px, transparent 1.15px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    7px 7px;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
 }
 :root[data-theme="light"] .new-agent-dots,
 :root[data-theme="lake-country"] .new-agent-dots {
-  opacity: 0.2;
+  --dot-ink: color-mix(in srgb, var(--text-3) 18%, transparent);
 }
 .new-agent-center {
   position: relative;

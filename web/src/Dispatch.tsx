@@ -204,52 +204,9 @@ function Pick({
   );
 }
 
-/** Subtle dot-matrix halftone backdrop behind the centered New agent canvas. */
+/** Subtle GPU-composited dot-matrix backdrop behind the centered New agent canvas. */
 function DotMatrixBackdrop() {
-  return (
-    <svg
-      className="new-agent-dots"
-      aria-hidden="true"
-      viewBox="0 0 1200 720"
-      preserveAspectRatio="xMidYMid slice"
-    >
-      <defs>
-        <pattern id="dispatch-dot-grid" width="7" height="7" patternUnits="userSpaceOnUse">
-          <rect x="2.5" y="2.5" width="2" height="2" rx="0.35" fill="currentColor" />
-        </pattern>
-        <filter id="dispatch-dot-blur" x="-10%" y="-10%" width="120%" height="120%">
-          <feGaussianBlur stdDeviation="16" />
-        </filter>
-        <mask id="dispatch-dot-clusters">
-          <rect width="1200" height="720" fill="black" />
-          <g fill="white" filter="url(#dispatch-dot-blur)">
-            <ellipse cx="140" cy="210" rx="155" ry="95" />
-            <ellipse cx="265" cy="265" rx="95" ry="70" />
-            <ellipse cx="220" cy="495" rx="85" ry="125" />
-            <ellipse cx="520" cy="180" rx="145" ry="95" />
-            <ellipse cx="645" cy="410" rx="120" ry="80" />
-            <ellipse cx="890" cy="220" rx="195" ry="110" />
-            <ellipse cx="990" cy="470" rx="135" ry="85" />
-            <ellipse cx="760" cy="605" rx="115" ry="55" />
-          </g>
-        </mask>
-      </defs>
-      <rect width="1200" height="720" fill="url(#dispatch-dot-grid)" opacity="0.04" />
-      <rect
-        width="1200"
-        height="720"
-        fill="url(#dispatch-dot-grid)"
-        mask="url(#dispatch-dot-clusters)"
-        opacity="0.82"
-      />
-      <g fill="currentColor" opacity="0.58">
-        <path d="M240 538h2v6h-2zm-2 2h6v2h-6z" />
-        <path d="M620 554h2v6h-2zm-2 2h6v2h-6z" />
-        <path d="M1060 534h2v6h-2zm-2 2h6v2h-6z" />
-        <path d="M980 120h2v6h-2zm-2 2h6v2h-6z" />
-      </g>
-    </svg>
-  );
+  return <div className="new-agent-dots" aria-hidden="true" />;
 }
 
 /**

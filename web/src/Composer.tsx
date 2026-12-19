@@ -208,10 +208,35 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Empty drafts and queues are removed, not stored, for every agent ever opened.
+  // Debounce non-empty draft writes so fast typing never stalls on synchronous localStorage IPC,
+  // flushing synchronously on blur, unmount, key change, or pagehide.
+  const pendingDraft = useRef<{ key: string; value: string } | null>(null);
+  const flushDraft = useCallback(() => {
+    const p = pendingDraft.current;
+    if (!p) return;
+    pendingDraft.current = null;
+    if (p.value) writeStore(p.key, p.value);
+    else removeStore(p.key);
+  }, []);
   useEffect(() => {
-    if (text) writeStore(draftKey, text);
-    else removeStore(draftKey);
-  }, [draftKey, text]);
+    if (!text) {
+      pendingDraft.current = null;
+      removeStore(draftKey);
+      return;
+    }
+    pendingDraft.current = { key: draftKey, value: text };
+    const timer = window.setTimeout(flushDraft, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [draftKey, text, flushDraft]);
+  useEffect(() => {
+    window.addEventListener("pagehide", flushDraft);
+    return () => {
+      window.removeEventListener("pagehide", flushDraft);
+      flushDraft();
+    };
+  }, [draftKey, flushDraft]);
   useEffect(() => {
     if (answers.length) writeStore(answersKey, answers);
     else removeStore(answersKey);
@@ -236,11 +261,43 @@ export function Composer({
     if (at !== null) placeCaret(at);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
+  // Avoid setting height="auto" on every keystroke: single-line typing and forward
+  // multi-line typing that doesn't wrap need zero DOM style mutations or flex reflows.
+  const grown = useRef(false);
+  const prevSizedText = useRef("");
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
+    const prev = prevSizedText.current;
+    prevSizedText.current = text;
+    if (!text) {
+      if (grown.current || el.style.height) {
+        el.style.height = "";
+        grown.current = false;
+      }
+      return;
+    }
+    if (!grown.current) {
+      if (el.scrollHeight > el.clientHeight + 1) {
+        el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+        grown.current = true;
+      }
+      return;
+    }
+    // Forward append on an already-grown textarea can only stay the same height or grow.
+    if (text.length >= prev.length && text.startsWith(prev)) {
+      if (el.scrollHeight > el.clientHeight + 1) {
+        el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+      }
+      return;
+    }
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    if (el.scrollHeight <= el.clientHeight + 1) {
+      el.style.height = "";
+      grown.current = false;
+    } else {
+      el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    }
   }, [text]);
 
   // ── Attachments ──
@@ -346,6 +403,7 @@ export function Composer({
         noteSkill(value);
         // Cleared in storage now, as well as below: a composer that closes as it queues (the dialogue box's) can be
         // gone before its own effects would.
+        pendingDraft.current = null;
         removeStore(draftKey);
         removeStore(answersKey);
         soundEvent("sent");
@@ -365,6 +423,8 @@ export function Composer({
       return;
     }
     setSending(true);
+    pendingDraft.current = null;
+    removeStore(draftKey);
     setText("");
     setAnswers([]);
     setAttachments([]);
@@ -657,7 +717,10 @@ export function Composer({
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onBlur={() => {
+            flushDraft();
+            setFocused(false);
+          }}
           onPaste={onPaste}
           onKeyDown={onKeyDown}
         />
