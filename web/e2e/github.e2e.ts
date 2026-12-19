@@ -179,6 +179,8 @@ const LABELS: RepoLabels = {
     { name: "bug", color: "d73a4a", description: "Something isn't working" },
     { name: "map", color: "1d76db" },
     { name: "needs review", color: "fbca04", description: "Waiting on a reviewer" },
+    { name: "infrastructure", color: "128421", description: "Infrastructure, CI, Docker, and deployment changes" },
+    { name: "run-integration-tests-on-preview", color: "5319e7", description: "Start the preview integration test suite" },
   ],
 };
 /** #12's checks: one failing, one running, seven passing and a skipped one. */
@@ -1067,6 +1069,20 @@ test("A PR's labels are added and removed in place, rolled back if GitHub refuse
     await side.getByRole("button", { name: "Edit labels…" }).click();
     const picker = page.getByRole("listbox", { name: "Labels" });
     await picker.getByRole("option", { name: /^bug/ }).waitFor();
+    // Even a long description must leave the full name visible inside the picker.
+    const clipped = await picker.getByRole("option").evaluateAll((rows) =>
+      rows.filter((row) => {
+        const name = row.querySelector<HTMLElement>(".linear-picker-text")!;
+        const description = row.querySelector("small");
+        return !name.clientWidth || name.scrollWidth > name.clientWidth || row.scrollWidth > row.clientWidth ||
+          (description && description.getBoundingClientRect().top < name.getBoundingClientRect().bottom);
+      }).map((row) => row.textContent),
+    );
+    assert.deepEqual(clipped, []);
+    const filter = page.getByRole("combobox", { name: "Filter labels" });
+    await filter.fill("Docker");
+    assert.deepEqual(await picker.locator(".linear-picker-text").allTextContents(), ["infrastructure"]);
+    await filter.fill("");
     assert.equal(await picker.getByRole("option", { name: /^map/ }).getAttribute("aria-selected"), "true");
     await picker.getByRole("option", { name: /^bug/ }).click();
     await waitFor(names, (n) => n.join() === "map,bug", "the label shown at once");

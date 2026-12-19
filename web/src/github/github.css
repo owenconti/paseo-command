@@ -459,6 +459,22 @@
   border-radius: 50%;
   background: var(--label);
 }
+/* Align the checkbox and colour with the name. Give descriptions their own line. */
+.linear-picker-option:has(.gh-label-dot) {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  row-gap: 2px;
+  padding-block: 6px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.linear-picker-option:has(.gh-label-dot) .linear-picker-text {
+  white-space: normal;
+  font-weight: var(--fw-medium);
+}
+.linear-picker-option:has(.gh-label-dot) small {
+  grid-column: 3;
+}
 .gh-repo {
   flex-shrink: 0;
   font-family: var(--font-mono);
