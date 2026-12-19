@@ -44,7 +44,8 @@ export const useShownForkAnywhere = () => useSyncExternalStore(subscribe, () => 
 /** A fork's agent, as the fork record names it: its host (none: this Mac's) and daemon id. */
 export const forkAgentKey = (host: string | null | undefined, agentId: string) => `${host || ""}|${agentId}`;
 
-let byAgent = new Map<string, ForkRow[]>();
+// A session can populate its own forks before the first workspace-wide list arrives.
+let allForks = { byAgent: new Map<string, ForkRow[]>(), loaded: false };
 let watchers = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -59,7 +60,7 @@ function group(rows: ForkRow[]) {
 function poll() {
   listAllForks()
     .then((r) => {
-      byAgent = group(Array.isArray(r?.forks) ? r.forks : []);
+      allForks = { byAgent: group(Array.isArray(r?.forks) ? r.forks : []), loaded: true };
       notify();
     })
     .catch(() => {
@@ -71,24 +72,25 @@ function poll() {
 }
 
 /** Every agent's forks, newest first, by `forkAgentKey`; read while something uses it. */
-export function useAllForks(): Map<string, ForkRow[]> {
+export function useAllForks() {
   useEffect(() => {
     if (++watchers === 1) poll();
     return () => {
       if (--watchers === 0) clearTimeout(timer);
     };
   }, []);
-  return useSyncExternalStore(subscribe, () => byAgent);
+  return useSyncExternalStore(subscribe, () => allForks);
 }
 
 /** A fork changed in its conversation (asked, closed, reopened, sent back): the tree follows at once. */
 export function patchFork(fork: ForkRow) {
   const key = forkAgentKey(fork.host, fork.agentId);
-  const list = byAgent.get(key) ?? [];
+  const list = allForks.byAgent.get(key) ?? [];
   const at = list.findIndex((f) => f.id === fork.id);
   const row = { ...list[at], ...fork } as ForkRow;
   if (fork.closedAt === undefined) delete row.closedAt;
-  byAgent = new Map(byAgent).set(key, at < 0 ? [row, ...list] : list.map((f, i) => (i === at ? row : f)));
+  const rows = at < 0 ? [row, ...list] : list.map((f, i) => (i === at ? row : f));
+  allForks = { ...allForks, byAgent: new Map(allForks.byAgent).set(key, rows) };
   notify();
 }
 
@@ -96,7 +98,7 @@ export function patchFork(fork: ForkRow) {
 export function setAgentForks(host: string | null | undefined, agentId: string, rows: ForkRow[]) {
   const key = forkAgentKey(host, agentId);
   const sorted = [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const prev = byAgent.get(key);
+  const prev = allForks.byAgent.get(key);
   if (
     prev &&
     prev.length === sorted.length &&
@@ -113,7 +115,7 @@ export function setAgentForks(host: string | null | undefined, agentId: string, 
   ) {
     return;
   }
-  byAgent = new Map(byAgent).set(key, sorted);
+  allForks = { ...allForks, byAgent: new Map(allForks.byAgent).set(key, sorted) };
   notify();
 }
 
@@ -121,7 +123,7 @@ const EMPTY_FORKS: ForkRow[] = [];
 /** Live forks for one agent from the shared store (kept in sync with both polling and tiled ForkPane actions). */
 export function useForksForAgent(host: string | null | undefined, agentId: string): ForkRow[] {
   const key = forkAgentKey(host, agentId);
-  return useSyncExternalStore(subscribe, () => byAgent.get(key) ?? EMPTY_FORKS);
+  return useSyncExternalStore(subscribe, () => allForks.byAgent.get(key) ?? EMPTY_FORKS);
 }
 
 // ── Per-agent pending fork drafts (shared between Session and tiled ForkPane) ──

@@ -7,14 +7,17 @@
  * any tile's edge to split left/right/top/bottom, onto a tile's center or tab
  * bar to stack/reorder, or ⌥-click a tab to split it to the right. Closed tabs
  * remain available from any tile's + menu alongside New agent and Reset layout.
+ * Right-click a tab to manage the tabs in that pane or split it off.
  *
  * Panes render in a flat list sorted by stable `pane.id` (`computeGeometry`) so
  * splitting or collapsing a sibling pane NEVER unmounts surviving panes —
  * keeping scroll positions, CodeMirror/LSP state, and native overlays intact.
  */
 import {
+  Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,7 +26,10 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { Maximize2, MessageSquarePlus, Minimize2, Plus, RotateCcw, X } from "lucide-react";
+import { menuKeys } from "../menuKeys";
+import { tabActions } from "./tabActions";
 import {
   activateTab,
   allOpenTabs,
@@ -58,6 +64,14 @@ const ZONE_LABEL: Record<DropZone, string> = {
   right: "Split right",
   top: "Split top",
   bottom: "Split bottom",
+};
+
+type MenuState = {
+  paneId: string;
+  left: number;
+  top: number;
+  trigger: HTMLElement;
+  tabId?: TabId;
 };
 
 type DragTarget =
@@ -119,7 +133,8 @@ export function TilingWorkspace({
   const pendingRef = useRef<PendingDrag | null>(null);
   const suppressClickRef = useRef(false);
   const [drag, setDrag] = useState<ActiveDrag | null>(null);
-  const [menuState, setMenuState] = useState<{ paneId: string; left: number; top: number } | null>(null);
+  const [menuState, setMenuState] = useState<MenuState | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<ActiveDrag | null>(null);
   dragRef.current = drag;
 
@@ -140,28 +155,65 @@ export function TilingWorkspace({
     activeEl?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [focusedPaneId, focusedPaneActive]);
 
-  // Close the pane + menu on outside pointerdown or Escape, and refresh native overlay cutouts immediately.
+  // Both menus float above scrolling tab strips and native browser/terminal overlays.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menuState || !menu) return;
+    const place = () => {
+      const box = menu.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, Math.min(menuState.left, window.innerWidth - box.width - 8))}px`;
+      menu.style.top = `${Math.max(8, Math.min(menuState.top, window.innerHeight - box.height - 8))}px`;
+      notifyTileLayout();
+    };
+    place();
+    if (menuState.tabId) {
+      const first = menu.querySelector<HTMLElement>("button:not(:disabled)");
+      (first ?? menu).focus({ preventScroll: true });
+    }
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [menuState]);
+
   useEffect(() => {
-    notifyTileLayout();
     if (!menuState) return;
+    const close = () => setMenuState(null);
     const onDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.(".wt-add-wrap, .wt-add-menu")) return;
-      setMenuState(null);
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target)) return;
+      if (!menuState.tabId && menuState.trigger.contains(target)) return;
+      close();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        setMenuState(null);
+        close();
+        menuState.trigger.focus({ preventScroll: true });
       }
     };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", close);
     return () => {
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", close);
+      notifyTileLayout();
     };
   }, [menuState]);
+
+  useEffect(() => {
+    if (!menuState) return;
+    const pane = findPane(layout.root, menuState.paneId);
+    if (!menuState.trigger.isConnected || !pane || (menuState.tabId && !pane.tabs.includes(menuState.tabId))) {
+      setMenuState(null);
+    }
+  }, [menuState, layout.root]);
 
   /** Hit-tests all visible tile headers and bodies under viewport point `(x, y)`. */
   const hitTest = useCallback((x: number, y: number, tabId: TabId, sourcePaneId: string | null): DragTarget | null => {
@@ -286,7 +338,7 @@ export function TilingWorkspace({
   }, [endDrag, hitTest]);
 
   const startDrag = useCallback((e: ReactPointerEvent<HTMLElement>, tabId: TabId, sourcePaneId: string | null) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.ctrlKey) return;
     // Do not start dragging when pressing the tab's close button.
     if ((e.target as HTMLElement | null)?.closest?.(".wt-tab-close")) return;
     pendingRef.current = {
@@ -304,7 +356,7 @@ export function TilingWorkspace({
     const isHidden = !!maximizedPane && !isMax;
     const canClose = tabCount > 1;
     const canMaximize = panes.length > 1 || isMax;
-    const menuOpen = menuState?.paneId === pane.id;
+    const menuOpen = menuState?.paneId === pane.id && !menuState.tabId;
     const bodyTarget = !isHidden && drag?.target?.kind === "body" && drag.target.paneId === pane.id ? drag.target : null;
     const tabbarTarget = !isHidden && drag?.target?.kind === "tabbar" && drag.target.paneId === pane.id ? drag.target : null;
 
@@ -328,7 +380,8 @@ export function TilingWorkspace({
         data-active-tab={pane.active}
         data-hidden={isHidden ? "true" : undefined}
         style={style}
-        onPointerDownCapture={() => {
+        onPointerDownCapture={(e) => {
+          if ((e.button === 2 || e.ctrlKey) && (e.target as Element).closest(".wt-tab")) return;
           if (layout.focusedPane !== pane.id) {
             onLayoutChange(focusPane(layout, pane.id));
           }
@@ -353,6 +406,22 @@ export function TilingWorkspace({
                     data-tone={meta.forkTone}
                     data-selected={selected || undefined}
                     data-dragging={draggingThis || undefined}
+                    data-menu={menuState?.tabId === tabId || undefined}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      pendingRef.current = null;
+                      const trigger = e.currentTarget.querySelector<HTMLButtonElement>(".wt-tab-btn")!;
+                      const rect = trigger.getBoundingClientRect();
+                      const atPointer = e.clientX !== 0 || e.clientY !== 0;
+                      setMenuState({
+                        paneId: pane.id,
+                        tabId,
+                        trigger,
+                        left: atPointer ? e.clientX : rect.left,
+                        top: atPointer ? e.clientY : rect.bottom,
+                      });
+                    }}
                     onPointerDown={(e) => {
                       if (e.button === 1 && canClose) {
                         e.preventDefault();
@@ -367,6 +436,8 @@ export function TilingWorkspace({
                       role="tab"
                       className="wt-tab-btn"
                       aria-selected={selected}
+                      aria-haspopup="menu"
+                      aria-expanded={menuState?.tabId === tabId}
                       title={`${meta.tooltip ?? meta.label} — drag to tile, ⌥-click to split right`}
                       onClick={(e) => {
                         if (suppressClickRef.current) return;
@@ -414,9 +485,7 @@ export function TilingWorkspace({
                     return;
                   }
                   const rect = e.currentTarget.getBoundingClientRect();
-                  const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
-                  const left = Math.max(8, Math.min(rect.left, vw - 240));
-                  setMenuState({ paneId: pane.id, left, top: rect.bottom + 4 });
+                  setMenuState({ paneId: pane.id, trigger: e.currentTarget, left: rect.left, top: rect.bottom + 4 });
                 }}
               >
                 <Plus size={14} aria-hidden="true" />
@@ -477,12 +546,46 @@ export function TilingWorkspace({
             />
           ))}
       </div>
-      {menuState && (
+      {menuState?.tabId && createPortal(
         <div
+          ref={menuRef}
+          className="wt-tab-menu popover-menu"
+          role="menu"
+          aria-label="Tab actions"
+          tabIndex={-1}
+          onKeyDown={(e) => menuKeys(e, () => setMenuState(null))}
+          onMouseDown={(e) => e.preventDefault()}
+          onBlur={(e) => {
+            if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuState(null);
+          }}
+        >
+          {tabActions(layout, menuState.tabId).map((action) => (
+            <Fragment key={action.id}>
+              {(action.id === "reopen" || action.id === "split-right") && <div className="wt-add-sep" role="separator" />}
+              <button
+                type="button"
+                role="menuitem"
+                className="wt-add-item"
+                tabIndex={-1}
+                disabled={!action.enabled}
+                onClick={() => {
+                  setMenuState(null);
+                  onLayoutChange(action.apply());
+                }}
+              >
+                {action.label}
+              </button>
+            </Fragment>
+          ))}
+        </div>,
+        menuState.trigger.closest("main.command-app") ?? document.body,
+      )}
+      {menuState && !menuState.tabId && createPortal(
+        <div
+          ref={menuRef}
           className="wt-add-menu popover-menu"
           role="menu"
           aria-label="Workspace tabs and actions"
-          style={{ left: `${Math.round(menuState.left)}px`, top: `${Math.round(menuState.top)}px` }}
         >
           {closedItems.length > 0 && (
             <>
@@ -553,7 +656,8 @@ export function TilingWorkspace({
               <span className="wt-add-label">Reset workspace layout</span>
             </button>
           )}
-        </div>
+        </div>,
+        menuState.trigger.closest("main.command-app") ?? document.body,
       )}
       {drag && ghostItem && (
         <div

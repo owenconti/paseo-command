@@ -252,6 +252,102 @@ test("a subagent link reuses the parent tab, survives reload, and leaves no tab 
   assert.equal(new URL(page.url()).searchParams.has("sub"), false);
   await parent.locator(".wt-pane-add").click();
   assert.equal(await page.locator('[data-tab-id^="subagent:"]').count(), 0);
+  await page.getByRole("menuitem", { name: "Files", exact: true }).click();
+  await page.locator('.wt-tab[data-tab-id="agent:a-api-0"] .wt-tab-btn').click();
+  await parent.locator(".subagents-trigger").click();
+  await parent.locator(".subagent-row").first().click();
+  await parent.locator(".subagent-session").waitFor();
+  await parent.locator('.wt-tab[data-tab-id="tool:files"]').click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Close other tabs" }).click();
+  await page.locator('.wt-pane[data-active-tab="tool:files"] .files-view').waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("sub"), false);
+  await page.reload();
+  await page.locator('.wt-pane[data-active-tab="tool:files"] .files-view').waitFor();
+  assert.equal(await page.locator('.wt-tab[data-kind="agent"]').count(), 0);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("right-click manages the targeted tab, supports keyboard dismissal, and reopens from the palette", async () => {
+  const { page, errors, close } = await openWorkspace({ mac: true });
+  const tab = (id: string) => page.locator(`.wt-tab[data-tab-id="${id}"] .wt-tab-btn`);
+  const context = page.getByRole("menu", { name: "Tab actions" });
+  const item = (name: string) => context.getByRole("menuitem", { name, exact: true });
+  const first = tab("agent:a-api-0");
+  const second = tab("agent:a-api-1");
+  await page.locator('.wt-tab[data-kind="fork"]').waitFor();
+
+  await first.click({ button: "right" });
+  assert.ok(await item("Close tabs to the left").isDisabled());
+  assert.ok(await item("Reopen closed tab").isDisabled());
+  await page.keyboard.press("End");
+  assert.ok(await item("Split down").evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Escape");
+  await context.waitFor({ state: "hidden" });
+  assert.ok(await first.evaluate((el) => el === document.activeElement));
+
+  await second.click({ button: "right" });
+  assert.equal(await first.getAttribute("aria-selected"), "true", "right-click doesn't switch tabs");
+  await item("Close tabs to the right").click();
+  assert.equal(await page.locator(".wt-tab").count(), 3);
+  assert.equal(await first.getAttribute("aria-selected"), "true");
+
+  await second.click({ button: "right" });
+  await item("Close other tabs").click();
+  assert.equal(await page.locator(".wt-tab").count(), 1);
+  assert.equal(await second.getAttribute("aria-selected"), "true");
+  await second.click({ button: "right" });
+  assert.ok(await item("Close tab").isDisabled());
+  assert.ok(await item("Split right").isDisabled());
+  await page.locator(".wt-pane-head").click({ position: { x: 4, y: 4 } });
+  await context.waitFor({ state: "hidden" });
+
+  // Forks load separately from agents. Keep their place in the closed list while they arrive.
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/forks", async (route) => {
+    await delayed;
+    await route.fallback();
+  });
+  await page.reload();
+  await second.waitFor();
+  release();
+  await page.locator(".wt-pane-add").click();
+  await page.getByRole("menuitem", { name: "Why cache the token?" }).waitFor({ timeout: 4000 });
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".wt-tab").count(), 1);
+
+  await page.keyboard.press("Meta+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("combobox").fill("Reopen closed tab");
+  await palette.getByRole("option", { name: /Reopen closed tab/ }).click();
+  await page.locator('.wt-pane[data-active-tab^="fork:"]').waitFor();
+  assert.equal(await page.locator(".wt-tab").count(), 2);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("tab menu splits and closes within one pane, including when maximized", async () => {
+  const { page, errors, close } = await openWorkspace({ mac: true });
+  const manage = async (id: string, name: string) => {
+    await page.locator(`.wt-tab[data-tab-id="${id}"] .wt-tab-label`).click({ button: "right" });
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  await manage("agent:a-api-1", "Split right");
+  await page.getByRole("separator", { name: "Resize split columns" }).waitFor();
+  const left = page.locator('.wt-pane[data-active-tab="agent:a-api-0"]');
+  await left.getByRole("button", { name: "Maximize this tile" }).click();
+  await manage("agent:a-api-2", "Split down");
+  await page.getByRole("separator", { name: "Resize split rows" }).waitFor();
+  assert.equal(await page.locator(".wt-pane:visible").count(), 3);
+  await manage("agent:a-api-0", "Close other tabs");
+  assert.equal(await left.locator(".wt-tab").count(), 1);
+  assert.equal(await page.locator(".wt-tab").count(), 3);
+  await manage("agent:a-api-2", "Close tab");
+  assert.equal(await page.locator(".wt-pane").count(), 2);
+  await manage("agent:a-api-0", "Reopen closed tab");
+  await page.locator('.wt-pane[data-active-tab="agent:a-api-2"] #composer').waitFor();
+  assert.equal(await page.locator(".wt-pane").count(), 2);
   assert.deepEqual(errors, []);
   await close();
 });

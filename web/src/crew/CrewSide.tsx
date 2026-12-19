@@ -130,7 +130,7 @@ export function CrewSide(props: Props) {
   useEffect(() => () => onOrder?.(null), [onOrder]);
   const now = Date.now();
   // Each card's forks and subagents (SideTree.tsx), and which of them is open.
-  const allForks = useAllForks();
+  const { byAgent: allForks } = useAllForks();
   const shownFork = useShownForkAnywhere();
 
   const card = (item: SideCard) => {

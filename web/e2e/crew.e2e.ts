@@ -1325,6 +1325,25 @@ test("HQ spawns multiple conversations per project, clears/restarts in one click
   assert.equal(await page.locator(".hq-row").count(), 1);
   assert.equal(await page.getByRole("button", { name: "Archive HQ thread" }).count(), 0);
 
+  // A lead's subagents stay inside its tab. Managing roster/tool tabs never changes the HQ threads.
+  const leadTab = page.locator('.hq-chat .wt-tab[data-tab-id="agent:a-hq-1"]');
+  await page.locator(".hq-chat .subagents-trigger").click();
+  await page.locator(".hq-chat .subagent-row").first().click();
+  await page.locator(".hq-chat .subagent-session").waitFor();
+  assert.equal(await page.locator('.hq-chat .wt-tab[data-kind="subagent"]').count(), 0);
+  await page.locator(".hq-chat .subagent-back").click();
+  await leadTab.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Close other tabs" }).click();
+  assert.equal(await page.locator(".hq-chat .wt-tab").count(), 1);
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("Reopen closed tab");
+  await palette(page).getByRole("option", { name: /Reopen closed tab.*HQ/ }).waitFor();
+  await page.keyboard.press("Escape");
+  await palette(page).waitFor({ state: "hidden" });
+  await page.locator(".hq-chat .wt-pane-add").click();
+  await page.getByRole("menuitem", { name: "Reset workspace layout" }).click();
+  assert.equal(requests.length, 0);
+
   // 1-click spawn a second HQ conversation from the header toolbar.
   await page.getByRole("button", { name: "New HQ conversation", exact: true }).click();
   await waitFor(() => Promise.resolve(requests.length), (n) => n === 1, "spawned thread");

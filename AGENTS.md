@@ -216,7 +216,9 @@ and GitHub publication; report the published version and release link.
   tab bar. Subagents open inside their parent's tab from the crew list or conversation and never get tabs of their own.
   Clicking switches tabs in a pane (`⌥`-click splits right; tool shortcuts and fork markers
   split beside a single pane); pointer-dragging any tab splits left/right/top/bottom, stacks in a pane's center, or reorders
-  in a pane's tab bar. Closed tabs (`layout.closed`) remain re-openable/draggable from any pane's `+` menu alongside New agent
+  in a pane's tab bar. Right-click a tab or use ⌘K on the focused tab (`tiling/tabActions.ts`) to close it, close other
+  tabs or tabs to either side in that pane, reopen the last closed tab, or split right or down. Bulk closes leave New agent
+  drafts open. Closed tabs (`layout.closed`) can also be reopened or dragged from any pane's `+` menu alongside New agent
   and Reset layout. Panes render flat from `computeGeometry` sorted by `pane.id` so splits/collapses never unmount surviving
   panes (preserving scroll, CodeMirror/LSP and overlays). `TILING_DRAG_EVENT` covers native `WorkspaceTerminal`/`BoardBrowser`
   overlays while dragging; `TILE_LAYOUT_EVENT` re-measures them on split resizes. Only the focused tile owns `#composer`

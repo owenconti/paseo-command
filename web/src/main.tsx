@@ -168,6 +168,7 @@ import {
   useWorkspaceLayout,
 } from "./tiling/store";
 import { TilingWorkspace } from "./tiling/TilingWorkspace";
+import { tabActions } from "./tiling/tabActions";
 import type { WorkspaceTabItem } from "./tiling/WorkspaceBar";
 import {
   api,
@@ -903,7 +904,7 @@ function App() {
   );
   const tilingWsKey = agent ? wsKeyOfAgent(agent) : undefined;
   const primaryTabId = agent ? agentTabId(agent.id) : undefined;
-  const allForks = useAllForks();
+  const { byAgent: allForks, loaded: forksLoaded } = useAllForks();
   const storedLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
   const maximizedPaneId = useMaximizedPane(tilingWsKey);
 
@@ -1193,13 +1194,16 @@ function App() {
     if (!rawLayout || !primaryTabId) return null;
     const keepOpen = new Set<TabId>(pendingDispatched);
     const wsAgentIds = new Set(wsAgents.map((a) => a.id));
-    for (const tab of allOpenTabs(rawLayout.root)) {
+    // Don't drop dismissed forks from the reopen history while their list is still loading.
+    const savedTabs = allOpenTabs(rawLayout.root);
+    if (!forksLoaded) for (const tab of rawLayout.closed ?? []) savedTabs.add(tab);
+    for (const tab of savedTabs) {
       const parsed = parseTabId(tab);
       if (parsed?.kind === "draft") keepOpen.add(tab);
       else if (parsed?.kind === "fork" && wsAgentIds.has(parsed.agentId)) keepOpen.add(tab);
     }
     return reconcileLayout(rawLayout, workspaceTabIds, primaryTabId, keepOpen);
-  }, [rawLayout, primaryTabId, workspaceTabIds, wsAgents, pendingDispatched]);
+  }, [rawLayout, primaryTabId, workspaceTabIds, wsAgents, pendingDispatched, forksLoaded]);
 
   // Persist reconciliation when a stored layout was pruned or had newly-arrived workspace tabs surfaced.
   useEffect(() => {
@@ -1365,16 +1369,27 @@ function App() {
   const toggleCode = () =>
     tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "files", workspaceTabIds);
 
-  const syncSelectionForTab = useCallback((tabId: TabId) => {
-    const tab = parseTabId(tabId);
-    if (tab?.kind !== "agent" && tab?.kind !== "fork") return;
+  const syncSelectionForTab = useCallback((layout: WorkspaceLayout) => {
+    const tab = parseTabId(activeTabInFocusedPane(layout));
     const cur = selected.current;
-    if (cur?.type === "agent" && cur.id === tab.agentId && !cur.subagent) return;
-    if (routing.current.hqShown) {
-      setHQSelection({ id: tab.agentId, subagent: undefined });
-      writeStore("hq:selected", tab.agentId);
+    let id: string;
+    if (tab?.kind === "agent" || tab?.kind === "fork") {
+      id = tab.agentId;
+      if (cur?.type === "agent" && cur.id === id && !cur.subagent) return;
     } else {
-      setSelection({ type: "agent", id: tab.agentId });
+      // A tool can replace a subagent view. Clear its deep link without reopening the parent tab.
+      if (cur?.type !== "agent" || !cur.subagent) return;
+      id = cur.id;
+      const parent = agentTabId(id);
+      if (findPaneWithTab(layout.root, parent)?.active === parent) return;
+      const key = tilingRef.current.wsKey;
+      if (key) lastSyncedByWsRef.current.set(key, `${id}|`);
+    }
+    if (routing.current.hqShown) {
+      setHQSelection({ id, subagent: undefined });
+      writeStore("hq:selected", id);
+    } else {
+      setSelection({ type: "agent", id });
     }
   }, []);
 
@@ -1412,7 +1427,7 @@ function App() {
       if (!now.tiled || !now.wsKey || !now.primaryTab || modalOpen()) return;
       const next = cycleWorkspaceTab(now.wsKey, now.primaryTab, delta, now.initialTabs);
       const active = activeTabInFocusedPane(next);
-      syncSelectionForTab(active);
+      syncSelectionForTab(next);
       // If rotation focused an already-mounted split Terminal/Browser pane, give it the keyboard.
       if (active === toolTabId("terminal") && now.terminalShown) focusEditor();
       if (active === toolTabId("browser") && now.browserShown) browserDo("focus");
@@ -2584,6 +2599,15 @@ function App() {
   })();
   const filesSide = (side: "uncommitted" | "branch" | "tree") => () =>
     void import("./code/store").then((m) => githubWorkspace && m.setSide(m.filesOf({ id: githubWorkspace.id, ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}), name: githubWorkspace.name }), side));
+  const changeWorkspaceLayout = (next: WorkspaceLayout, activated = false) => {
+    if (!tilingWsKey) return;
+    if (maximizedPaneId && next.focusedPane !== maximizedPaneId) setMaximizedPane(tilingWsKey, null);
+    setWorkspaceLayout(tilingWsKey, next);
+    // Resizing or closing a background tab mustn't dismiss the subagent being read.
+    const active = activeTabInFocusedPane(next);
+    if (!activated && subagent && active === primaryTabId && visibleTabs.has(active)) return;
+    syncSelectionForTab(next);
+  };
   const tiledPage = tiledHQ ? ("HQ" as const) : ("Command" as const);
   const browserEntries =
     agent && tiledActive
@@ -2968,6 +2992,16 @@ function App() {
               ),
           },
         ]
+      : []),
+    ...(tiledActive && activeLayout && focusedTabId
+      ? tabActions(activeLayout, focusedTabId).filter((action) => action.enabled).map((action) => ({
+          id: `workspace-tab-${action.id}`,
+          group: "Actions",
+          page: tiledPage,
+          label: action.label,
+          keywords: "workspace tab tile pane manage",
+          run: () => changeWorkspaceLayout(action.apply()),
+        }))
       : []),
     // The open agent's workspace tools and tiling layout actions on Command.
     ...(tiledCommand ? browserEntries : []),
@@ -3991,13 +4025,7 @@ function App() {
         items={workspaceTabs}
         layout={activeLayout}
         maximizedPaneId={maximizedPaneId}
-        onLayoutChange={(next, activated) => {
-          setWorkspaceLayout(tilingWsKey, next);
-          // Resizing or closing a background tab mustn't dismiss the subagent being read.
-          const active = activeTabInFocusedPane(next);
-          if (!activated && subagentView && active === primaryTabId && visibleTabs.has(active)) return;
-          syncSelectionForTab(active);
-        }}
+        onLayoutChange={changeWorkspaceLayout}
         onToggleMaximize={(paneId) => setMaximizedPane(tilingWsKey, paneId)}
         onResetLayout={() => resetWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds)}
         onNewAgent={(paneId, splitRight) =>

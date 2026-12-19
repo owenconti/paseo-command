@@ -191,13 +191,16 @@ body[data-tiling-drag="true"] * {
   background: transparent;
   color: var(--text-3);
   cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
   transition:
     background-color var(--dur-1) var(--ease-out),
     border-color var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out),
     opacity var(--dur-1) var(--ease-out);
 }
-.wt-tab:hover {
+.wt-tab:hover,
+.wt-tab[data-menu] {
   color: var(--text);
   background: var(--row-hover);
 }
@@ -348,7 +351,7 @@ body[data-tiling-drag="true"] * {
   display: inline-flex;
   align-items: center;
 }
-.wt-add-menu,
+.wt-tab-menu.popover-menu,
 .wt-add-menu.popover-menu {
   position: fixed;
   bottom: auto;
@@ -357,8 +360,8 @@ body[data-tiling-drag="true"] * {
   max-height: min(360px, calc(100vh - 24px));
   overflow-y: auto;
   z-index: 60;
-  min-width: 220px;
-  max-width: 280px;
+  min-width: min(220px, calc(100vw - 16px));
+  max-width: min(280px, calc(100vw - 16px));
   padding: 4px;
   border: 1px solid var(--line-mid);
   border-radius: var(--radius-lg);
@@ -376,7 +379,7 @@ body[data-tiling-drag="true"] * {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
-.wt-add-menu.popover-menu > button.wt-add-item,
+:is(.wt-add-menu, .wt-tab-menu).popover-menu > button.wt-add-item,
 .wt-add-item {
   display: flex;
   align-items: center;
@@ -393,10 +396,12 @@ body[data-tiling-drag="true"] * {
   text-align: left;
   cursor: pointer;
 }
-.wt-add-menu.popover-menu > button.wt-add-item:hover,
-.wt-add-menu.popover-menu > button.wt-add-item:focus-visible,
-.wt-add-item:hover,
-.wt-add-item:focus-visible {
+.wt-tab-menu.popover-menu > button.wt-add-item:disabled {
+  color: var(--text-4);
+  cursor: default;
+  background: transparent;
+}
+:is(.wt-add-menu, .wt-tab-menu).popover-menu > button.wt-add-item:enabled:is(:hover, :focus-visible) {
   background: var(--fill-strong);
   color: var(--text-strong);
   outline: none;
@@ -425,6 +430,7 @@ body[data-tiling-drag="true"] * {
   min-width: 0;
 }
 .wt-add-sep {
+  flex: none;
   height: 1px;
   margin: 4px 4px;
   background: var(--line);
