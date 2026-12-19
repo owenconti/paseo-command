@@ -11,6 +11,15 @@
         ],
         "createdAt": "2026-11-21T21:18:01.297Z",
         "reason": "Agent: the existing animated gradient marks actively running agents through the working text shimmer."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "web/src/github/github.css"
+        ],
+        "createdAt": "2026-12-19T21:42:39.422Z",
+        "reason": "Agent: .gh-html .markdown-alert uses the existing GitHub Markdown alert border to identify notes, tips, warnings and cautions in pull request content. The GitHub rendering tests preserve these alerts."
       }
     ]
   }
