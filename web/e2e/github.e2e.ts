@@ -1558,7 +1558,7 @@ test("Open in agent opens New agent on the PR's branch, in a checkout of its rep
     assert.equal(await form.locator("select[name=host]").inputValue(), "local");
     assert.equal(await form.locator("select[name=target]").inputValue(), "p:prj_atlas");
     assert.equal(await form.getByRole("radio", { name: "Worktree" }).getAttribute("aria-checked"), "true");
-    assert.match((await form.locator(".form-hint").textContent()) ?? "", /pull request #12’s branch “feature-12”/);
+    await form.getByText(/pull request #12’s branch “feature-12”/).waitFor();
     await form.locator("#composer").fill("Review this change");
     await form.getByRole("button", { name: "Send message" }).click();
     await waitFor(() => Promise.resolve(posts.length), (n) => n === 1, "the dispatch");
