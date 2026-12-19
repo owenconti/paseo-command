@@ -102,6 +102,7 @@ export function Composer({
   pullRequest,
   usage,
   active: isActive = true,
+  canArchivePinned = false,
 }: {
   /** Current-work summary, kept with the sticky input. */
   activity?: ReactNode;
@@ -150,6 +151,8 @@ export function Composer({
   usage?: Usage;
   /** Whether this composer is in the active/focused tile and owns ⌘L and ⌘K presets. */
   active?: boolean;
+  /** Whether /archive is available on a pinned (HQ) agent (true when sibling HQ threads exist). */
+  canArchivePinned?: boolean;
 }) {
   // A new agent's draft is kept as the dispatch draft always was.
   const owner = agent ? `${agent.id}${draftScope}` : draftOwner;
@@ -330,6 +333,7 @@ export function Composer({
   // ── Autocomplete: /commands and @files at the start of any word ──
   const suggestions = useAutocomplete({
     pinned: agent?.hq,
+    canArchivePinned,
     agentId: agent?.id,
     draft: draft?.source,
     host,

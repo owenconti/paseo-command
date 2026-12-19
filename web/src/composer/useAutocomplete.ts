@@ -32,6 +32,27 @@ const CLIENT_COMMANDS: Command[] = [
   },
 ];
 
+const HQ_CLIENT_COMMANDS: Command[] = [
+  {
+    name: "clear",
+    description: "Clear this HQ conversation and start fresh with the same settings",
+    argumentHint: "",
+    kind: "client",
+  },
+  {
+    name: "new",
+    description: "Start a new HQ conversation for this project",
+    argumentHint: "",
+    kind: "client",
+  },
+  {
+    name: "archive",
+    description: "Archive this HQ conversation",
+    argumentHint: "",
+    kind: "client",
+  },
+];
+
 /** An agent not yet dispatched: its folder and settings. */
 export type DraftSource = {
   cwd: string;
@@ -45,6 +66,7 @@ export type DraftSource = {
  * agent (`agentId`) or for a dispatch still being written (`draft`). */
 export function useAutocomplete({
   pinned,
+  canArchivePinned,
   agentId,
   draft,
   host,
@@ -52,6 +74,7 @@ export function useAutocomplete({
   focused,
 }: {
   pinned?: boolean;
+  canArchivePinned?: boolean;
   agentId?: string;
   draft?: DraftSource;
   host?: string;
@@ -78,8 +101,12 @@ export function useAutocomplete({
     draft
       ? `drafts/files?${new URLSearchParams({ cwd: draft.cwd, q, ...(host ? { host } : {}) })}`
       : `agents/${agentId}/files${hostQuery(host)}${host ? "&" : "?"}q=${encodeURIComponent(q)}`;
-  // App commands (/new, /archive) act on an agent, so a draft has none.
-  const clientCommands = draft || pinned ? [] : CLIENT_COMMANDS;
+  // App commands (/new, /clear, /archive): a draft has none; HQ offers /clear, /new, and /archive when sibling threads exist.
+  const clientCommands = draft
+    ? []
+    : pinned
+      ? HQ_CLIENT_COMMANDS.filter((c) => c.name !== "archive" || canArchivePinned)
+      : CLIENT_COMMANDS;
   // Preset prompts (settings.json) for a conversation already started; New agent has them as buttons.
   const presetList = usePresetList();
   const presets = useMemo(

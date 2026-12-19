@@ -23,7 +23,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Maximize2, Minimize2, Plus, RotateCcw, X } from "lucide-react";
+import { Maximize2, MessageSquarePlus, Minimize2, Plus, RotateCcw, X } from "lucide-react";
 import {
   activateTab,
   allOpenTabs,
@@ -88,6 +88,8 @@ export function TilingWorkspace({
   onToggleMaximize,
   onResetLayout,
   onNewAgent,
+  onNewHQThread,
+  newAgentLabel,
   renderTab,
 }: {
   items: WorkspaceTabItem[];
@@ -97,6 +99,8 @@ export function TilingWorkspace({
   onToggleMaximize: (paneId: string | null) => void;
   onResetLayout: () => void;
   onNewAgent?: (paneId: string, splitRight?: boolean) => void;
+  onNewHQThread?: (paneId: string, splitRight?: boolean) => void;
+  newAgentLabel?: string;
   renderTab: (id: TabId, ctx: { paneId: string; focused: boolean; visible: boolean }) => ReactNode;
 }) {
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -505,6 +509,21 @@ export function TilingWorkspace({
               <div className="wt-add-sep" role="separator" />
             </>
           )}
+          {onNewHQThread && (
+            <button
+              type="button"
+              role="menuitem"
+              className="wt-add-item"
+              onClick={(e) => {
+                const paneId = menuState.paneId;
+                setMenuState(null);
+                onNewHQThread(paneId, e.altKey);
+              }}
+            >
+              <MessageSquarePlus size={13} aria-hidden="true" className="wt-glyph-icon" />
+              <span className="wt-add-label">New HQ conversation</span>
+            </button>
+          )}
           {onNewAgent && (
             <button
               type="button"
@@ -517,7 +536,7 @@ export function TilingWorkspace({
               }}
             >
               <Plus size={13} aria-hidden="true" className="wt-glyph-icon" />
-              <span className="wt-add-label">New agent in workspace</span>
+              <span className="wt-add-label">{newAgentLabel || "New agent in workspace"}</span>
             </button>
           )}
           {canReset && (

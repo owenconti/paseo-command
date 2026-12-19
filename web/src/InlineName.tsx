@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pencil } from "lucide-react";
 import {
   MAX_NAME,
@@ -19,6 +19,7 @@ export function InlineName({
   renameKey,
   shown,
   value,
+  badge,
   disabled,
   onSave,
 }: {
@@ -29,6 +30,8 @@ export function InlineName({
   shown: string;
   /** The name as stored, to edit. */
   value: string;
+  /** Optional inline tag rendered beside the heading text (e.g., HQ badge). */
+  badge?: ReactNode;
   disabled?: boolean;
   onSave: (name: string) => void;
 }) {
@@ -102,7 +105,10 @@ export function InlineName({
     );
   return (
     <div className="inline-name">
-      <h2 onDoubleClick={start}>{shown}</h2>
+      <h2 onDoubleClick={start}>
+        {shown}
+        {badge}
+      </h2>
       {!disabled && (
         <button
           ref={pencil}

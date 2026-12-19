@@ -225,3 +225,90 @@ test("HQ edit renames in-place and links cross-host projects into the HQ prompt 
   assert.match(sentPrompt, /Remote worker/);
   assert.match(sentPrompt, /Linked/);
 });
+
+test("HQ supports spawning multiple conversations per project, quick clear/restart, and archiving individual threads", async () => {
+  const p = "prj_multi";
+  local.addProject({ projectId: p, path: "/multi", name: "Multi" });
+  const first = await post("hq", {
+    projectId: p,
+    provider: "claude",
+    model: "opus",
+    thinking: "high",
+    mode: "plan",
+    name: "Primary",
+    linkedProjects: [`${projectId}@${host}`],
+    instructions: "Keep specs sharp.",
+  });
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  const firstId = first.data.agentId;
+  const firstAgent = local.agents.get(firstId)!;
+  local.touch(firstId, { status: "idle" });
+
+  // Spawn a second HQ conversation in the same project checkout without archiving the first.
+  const spawned = await post("hq", { projectId: p, spawn: true, from: firstId });
+  assert.equal(spawned.status, 200, JSON.stringify(spawned.data));
+  const secondId = spawned.data.agentId;
+  assert.notEqual(secondId, firstId);
+  assert.equal(local.agents.get(firstId)?.archivedAt, null);
+  const secondAgent = local.agents.get(secondId)!;
+  assert.equal(secondAgent.workspaceId, firstAgent.workspaceId);
+  assert.equal(secondAgent.labels[HQ_LABEL], p);
+  assert.equal(secondAgent.provider, "claude");
+  assert.equal(secondAgent.model, "opus");
+  assert.equal(secondAgent.thinkingOptionId, "high");
+  assert.equal(secondAgent.currentModeId, "plan");
+  assert.equal(secondAgent.title, null);
+  const spawnCall = local.callsOf("createAgent").at(-1)!.args[0];
+  assert.match(spawnCall.systemPrompt, /Keep specs sharp/);
+
+  // Quick clear & restart thread #2 keeps settings and leaves thread #1 untouched.
+  local.touch(secondId, { status: "idle", title: "Old release thread" });
+  const cleared = await post("hq", {
+    projectId: p,
+    replace: secondId,
+    confirm: true,
+    quick: true,
+  });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.data));
+  const thirdId = cleared.data.agentId;
+  assert.notEqual(thirdId, secondId);
+  assert.notEqual(thirdId, firstId);
+  assert.ok(local.agents.get(secondId)?.archivedAt);
+  assert.equal(local.agents.get(firstId)?.archivedAt, null);
+  const thirdAgent = local.agents.get(thirdId)!;
+  assert.equal(thirdAgent.workspaceId, firstAgent.workspaceId);
+  assert.equal(thirdAgent.provider, "claude");
+  assert.equal(thirdAgent.model, "opus");
+  assert.equal(thirdAgent.thinkingOptionId, "high");
+  assert.equal(thirdAgent.currentModeId, "plan");
+  assert.equal(thirdAgent.title, null);
+
+  // Archiving thread #3 removes only that thread and preserves project HQ config (linkedProjects & instructions).
+  local.touch(thirdId, { status: "idle" });
+  const archivedOne = await post("hq", {
+    projectId: p,
+    replace: thirdId,
+    remove: true,
+    confirm: true,
+  });
+  assert.equal(archivedOne.status, 200, JSON.stringify(archivedOne.data));
+  assert.equal(archivedOne.data.removed, true);
+  assert.equal(archivedOne.data.remaining, 1);
+  assert.ok(local.agents.get(thirdId)?.archivedAt);
+  assert.equal(local.agents.get(firstId)?.archivedAt, null);
+  const cfgAfterOne = await get("hq");
+  assert.deepEqual(cfgAfterOne.data.hq[p]?.linkedProjects, [`${projectId}@${host}`]);
+  assert.equal(cfgAfterOne.data.hq[p]?.instructions, "Keep specs sharp.");
+
+  // Removing the final thread cleans up settings.json for this HQ project.
+  const archivedLast = await post("hq", {
+    projectId: p,
+    replace: firstId,
+    remove: true,
+    confirm: true,
+  });
+  assert.equal(archivedLast.status, 200, JSON.stringify(archivedLast.data));
+  assert.equal(archivedLast.data.remaining, 0);
+  const cfgAfterLast = await get("hq");
+  assert.equal(cfgAfterLast.data.hq[p], undefined);
+});

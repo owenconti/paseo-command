@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  Archive,
   Building2,
   Laptop,
   Link2,
-  Map,
+  Map as MapIcon,
+  MessageSquarePlus,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -11,6 +13,7 @@ import {
   Search,
   Send,
   Server,
+  SlidersHorizontal,
   Trash2,
   Users,
   X,
@@ -67,11 +70,54 @@ export type HQAction =
   | { kind: "add" }
   | { kind: "edit" | "reset" | "remove"; lead: Lead };
 
+const isDefaultHQName = (agent: Agent, project: Project) => {
+  const projectName = placeText(project.name, "Project").trim().toLowerCase();
+  const raw = agentName(agent).trim();
+  const lower = raw.toLowerCase();
+  return !raw || raw === "-" || lower === "hq" || lower === projectName;
+};
+
+/** Computes clean, non-redundant display labels for an HQ conversation within its project. */
+export function hqThreadLabel(agent: Agent, project: Project, projectThreads: Agent[]) {
+  const projectName = placeText(project.name, "Project");
+  const raw = agentName(agent).trim();
+  const isDefault = isDefaultHQName(agent, project);
+  if (!isDefault) {
+    return {
+      isDefault: false,
+      tabLabel: raw,
+      threadLabel: raw,
+      heading: `${projectName} · ${raw}`,
+      renameValue: raw,
+    };
+  }
+  const unnamed = projectThreads.filter((a) => isDefaultHQName(a, project));
+  const idx = unnamed.findIndex((a) => a.id === agent.id);
+  const nth = idx > 0 ? idx + 1 : 1;
+  return {
+    isDefault: true,
+    tabLabel: nth === 1 ? projectName : `HQ ${nth}`,
+    threadLabel: nth === 1 ? "HQ" : `HQ ${nth}`,
+    heading: nth === 1 ? projectName : `${projectName} · HQ ${nth}`,
+    renameValue: nth === 1 ? raw || "HQ" : `HQ ${nth}`,
+  };
+}
+
+type HQGroup = {
+  key: string;
+  project: Project;
+  hostLabel: string;
+  pulse: HQPulse;
+  threads: Lead[];
+};
+
 export function HQPage({
   leads,
   selected,
   loading,
   add,
+  spawn,
+  spawning,
   open,
   map,
   children,
@@ -81,6 +127,8 @@ export function HQPage({
   selected?: string;
   loading: boolean;
   add?: () => void;
+  spawn?: (lead: Lead) => void;
+  spawning?: string | null;
   open: (agent: Agent) => void;
   map: () => void;
   children: ReactNode;
@@ -93,14 +141,40 @@ export function HQPage({
   });
   const [resizing, setResizing] = useState(false);
 
+  const groups = useMemo<HQGroup[]>(() => {
+    const byKey = new Map<string, HQGroup>();
+    for (const lead of leads) {
+      const k = projectKey(lead.project);
+      let g = byKey.get(k);
+      if (!g) {
+        g = {
+          key: k,
+          project: lead.project,
+          hostLabel: lead.hostLabel,
+          pulse: lead.pulse,
+          threads: [],
+        };
+        byKey.set(k, g);
+      }
+      g.threads.push(lead);
+    }
+    return [...byKey.values()];
+  }, [leads]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return leads;
-    return leads.filter(({ project, agent, hostLabel }) => {
-      const hay = `${project.name} ${agentName(agent)} ${hostLabel} ${modelName(agent.provider)}`.toLowerCase();
+    if (!q) return groups;
+    return groups.filter((g) => {
+      const hay = [
+        g.project.name,
+        g.hostLabel,
+        ...g.threads.map((t) => `${agentName(t.agent)} ${modelName(t.agent.provider)}`),
+      ]
+        .join(" ")
+        .toLowerCase();
       return hay.includes(q);
     });
-  }, [leads, query]);
+  }, [groups, query]);
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -165,68 +239,190 @@ export function HQPage({
               </div>
             )}
             <div className="hq-rows">
-              {filtered.map(({ project, agent, state, statusLabel, hostLabel, pulse }) => {
-                const displayName =
-                  agent.name === "HQ" ? placeText(project.name, "Project") : agentName(agent);
-                const activeLeadState = state !== "idle" && state !== "offline";
+              {filtered.map((group) => {
+                const { key: groupKey, project, hostLabel, pulse, threads } = group;
+                const projectAgents = threads.map((t) => t.agent);
+                const projectName = placeText(project.name, "Project");
+                const isSpawning = spawning === groupKey;
+                if (threads.length === 1) {
+                  const lead = threads[0];
+                  const { agent, state, statusLabel } = lead;
+                  const labels = hqThreadLabel(agent, project, projectAgents);
+                  const displayName = labels.isDefault ? projectName : labels.threadLabel;
+                  const activeLeadState = state !== "idle" && state !== "offline";
+                  const isSelected = selected === agent.id;
+                  return (
+                    <div
+                      key={groupKey}
+                      className="hq-row-wrap"
+                      data-selected={isSelected || undefined}
+                    >
+                      <button
+                        type="button"
+                        className="hq-row"
+                        data-state={state}
+                        aria-current={isSelected ? "true" : undefined}
+                        onClick={() => open(agent)}
+                      >
+                        <span className="hq-row-icon">
+                          <ProviderIcon provider={agent.provider} />
+                          {activeLeadState && (
+                            <i className="hq-row-dot" data-state={state} aria-hidden="true" />
+                          )}
+                        </span>
+                        <span className="hq-row-body">
+                          <span className="hq-row-top">
+                            <b>{displayName}</b>
+                            {state === "done" && <i className="hq-row-unread" aria-hidden="true" />}
+                          </span>
+                          <small className="hq-row-sub">
+                            {!labels.isDefault && <span>{projectName} · </span>}
+                            {hostLabel}
+                          </small>
+                          <small className="hq-row-meta">
+                            <span>{modelName(agent.provider)}</span>
+                            <span className="hq-row-sep">·</span>
+                            <span className="hq-row-status" data-state={state}>
+                              {statusLabel}
+                            </span>
+                          </small>
+                          {pulse.total > 0 && (
+                            <span className="hq-row-pulse">
+                              {pulse.attention > 0 && (
+                                <span className="hq-pulse-item attention">
+                                  {pulse.attention} needs you
+                                </span>
+                              )}
+                              {pulse.working > 0 && (
+                                <span className="hq-pulse-item running">
+                                  {pulse.working} working
+                                </span>
+                              )}
+                              {pulse.attention === 0 && pulse.working === 0 && (
+                                <span className="hq-pulse-item">
+                                  {pulse.total} session{pulse.total === 1 ? "" : "s"}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                      {spawn && (
+                        <button
+                          type="button"
+                          className="icon-btn hq-row-add"
+                          aria-label={`New HQ conversation for ${projectName}`}
+                          data-tip="New HQ conversation"
+                          disabled={isSpawning}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            spawn(lead);
+                          }}
+                        >
+                          <Plus size={13} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
+                const selectedInGroup = threads.find((t) => t.agent.id === selected);
+                const anchorLead = selectedInGroup ?? threads[0];
                 return (
-                  <button
-                    key={agent.id}
-                    className="hq-row"
-                    data-state={state}
-                    aria-current={selected === agent.id ? "true" : undefined}
-                    onClick={() => open(agent)}
+                  <div
+                    key={groupKey}
+                    className="hq-group"
+                    data-active={selectedInGroup ? "true" : undefined}
                   >
-                    <span className="hq-row-icon">
-                      <ProviderIcon provider={agent.provider} />
-                      {activeLeadState && (
-                        <i className="hq-row-dot" data-state={state} aria-hidden="true" />
-                      )}
-                    </span>
-                    <span className="hq-row-body">
-                      <span className="hq-row-top">
-                        <b>{displayName}</b>
-                        {state === "done" && <i className="hq-row-unread" aria-hidden="true" />}
-                      </span>
-                      <small className="hq-row-sub">
-                        {agent.name !== "HQ" && (
-                          <span>{placeText(project.name, "Project")} · </span>
+                    <div className="hq-group-head">
+                      <button
+                        type="button"
+                        className="hq-group-btn"
+                        onClick={() => open(anchorLead.agent)}
+                      >
+                        <span className="hq-group-title-row">
+                          <b>{projectName}</b>
+                          <span className="hq-group-count" aria-label={`${threads.length} HQ conversations`}>
+                            {threads.length}
+                          </span>
+                        </span>
+                        <small className="hq-row-sub">{hostLabel}</small>
+                        {pulse.total > 0 && (
+                          <span className="hq-row-pulse">
+                            {pulse.attention > 0 && (
+                              <span className="hq-pulse-item attention">
+                                {pulse.attention} needs you
+                              </span>
+                            )}
+                            {pulse.working > 0 && (
+                              <span className="hq-pulse-item running">
+                                {pulse.working} working
+                              </span>
+                            )}
+                            {pulse.attention === 0 && pulse.working === 0 && (
+                              <span className="hq-pulse-item">
+                                {pulse.total} session{pulse.total === 1 ? "" : "s"}
+                              </span>
+                            )}
+                          </span>
                         )}
-                        {hostLabel}
-                      </small>
-                      <small className="hq-row-meta">
-                        <span>{modelName(agent.provider)}</span>
-                        <span className="hq-row-sep">·</span>
-                        <span className="hq-row-status" data-state={state}>
-                          {statusLabel}
-                        </span>
-                      </small>
-                      {pulse.total > 0 && (
-                        <span className="hq-row-pulse">
-                          {pulse.attention > 0 && (
-                            <span className="hq-pulse-item attention">
-                              {pulse.attention} needs you
-                            </span>
-                          )}
-                          {pulse.working > 0 && (
-                            <span className="hq-pulse-item running">
-                              {pulse.working} working
-                            </span>
-                          )}
-                          {pulse.attention === 0 && pulse.working === 0 && (
-                            <span className="hq-pulse-item">
-                              {pulse.total} session{pulse.total === 1 ? "" : "s"}
-                            </span>
-                          )}
-                        </span>
+                      </button>
+                      {spawn && (
+                        <button
+                          type="button"
+                          className="icon-btn hq-group-add"
+                          aria-label={`New HQ conversation for ${projectName}`}
+                          data-tip="New HQ conversation"
+                          disabled={isSpawning}
+                          onClick={() => spawn(anchorLead)}
+                        >
+                          <Plus size={13} aria-hidden="true" />
+                        </button>
                       )}
-                    </span>
-                  </button>
+                    </div>
+                    <div className="hq-threads" role="list" aria-label={`${projectName} HQ conversations`}>
+                      {threads.map((lead) => {
+                        const { agent, state, statusLabel } = lead;
+                        const labels = hqThreadLabel(agent, project, projectAgents);
+                        const activeLeadState = state !== "idle" && state !== "offline";
+                        const isSelected = selected === agent.id;
+                        return (
+                          <button
+                            key={agent.id}
+                            type="button"
+                            className="hq-thread-row"
+                            data-state={state}
+                            aria-current={isSelected ? "true" : undefined}
+                            onClick={() => open(agent)}
+                          >
+                            <span className="hq-row-icon">
+                              <ProviderIcon provider={agent.provider} />
+                              {activeLeadState && (
+                                <i className="hq-row-dot" data-state={state} aria-hidden="true" />
+                              )}
+                            </span>
+                            <span className="hq-thread-body">
+                              <span className="hq-row-top">
+                                <b>{labels.threadLabel}</b>
+                                {state === "done" && <i className="hq-row-unread" aria-hidden="true" />}
+                              </span>
+                              <small className="hq-row-meta">
+                                <span>{modelName(agent.provider)}</span>
+                                <span className="hq-row-sep">·</span>
+                                <span className="hq-row-status" data-state={state}>
+                                  {statusLabel}
+                                </span>
+                              </small>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
               })}
             </div>
             <button className="ghost-btn hq-map-btn" onClick={map}>
-              <Map size={15} /> Crew map
+              <MapIcon size={15} /> Crew map
             </button>
             <div
               className="resize-edge"
@@ -249,7 +445,7 @@ export function HQPage({
           </p>
           {!loading && (add ? addButton : <p>{unavailable}</p>)}
           <button className="ghost-btn" onClick={map}>
-            <Map size={15} /> Crew map
+            <MapIcon size={15} /> Crew map
           </button>
         </div>
       )}
@@ -262,10 +458,22 @@ export type HQSession = {
   others: Agent[];
   pulse: HQPulse;
   linkedCount: number;
+  /** Number of active HQ conversations for this project. */
+  threadCount: number;
+  /** Non-redundant labels for this HQ conversation within its project. */
+  labels: ReturnType<typeof hqThreadLabel>;
+  /** True while an HQ thread spawn/clear/archive mutation is in flight. */
+  busy?: boolean;
   status: (a: Agent) => string;
   open: (id: string) => void;
   openRoster?: () => void;
   edit?: () => void;
+  /** Immediately spawn another HQ conversation for this project with the same settings. */
+  spawn?: () => void;
+  /** Immediately clear and restart this HQ conversation with the exact same settings. */
+  clear?: () => void;
+  /** Archive this HQ thread when sibling HQ conversations exist (keeps project HQ config). */
+  archiveThread?: () => void;
   reset?: () => void;
   remove?: () => void;
   dispatch?: (brief?: { key: string; text: string }) => void;
@@ -367,6 +575,39 @@ export function HQMenu({ hq }: { hq: HQSession }) {
       </button>
       {open && (
         <div className="popover-menu hq-menu" role="menu" aria-label="HQ options">
+          {hq.spawn && (
+            <button
+              type="button"
+              role="menuitem"
+              className="hq-menu-item"
+              disabled={hq.busy}
+              onClick={() => {
+                setOpen(false);
+                hq.spawn?.();
+              }}
+            >
+              <MessageSquarePlus size={13} aria-hidden="true" />
+              <span>New HQ conversation</span>
+            </button>
+          )}
+          {hq.clear && (
+            <button
+              type="button"
+              role="menuitem"
+              className="hq-menu-item"
+              disabled={hq.busy}
+              onClick={() => {
+                setOpen(false);
+                hq.clear?.();
+              }}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              <span>Clear &amp; restart</span>
+            </button>
+          )}
+          {(hq.spawn || hq.clear) && (hq.edit || hq.openRoster) && (
+            <div className="hq-menu-sep" role="separator" />
+          )}
           {hq.edit && (
             <button
               type="button"
@@ -395,7 +636,7 @@ export function HQMenu({ hq }: { hq: HQSession }) {
               <span>Open project roster</span>
             </button>
           )}
-          {(hq.reset || hq.remove) && <div className="hq-menu-sep" role="separator" />}
+          {(hq.reset || hq.archiveThread || hq.remove) && <div className="hq-menu-sep" role="separator" />}
           {hq.reset && (
             <button
               type="button"
@@ -406,23 +647,39 @@ export function HQMenu({ hq }: { hq: HQSession }) {
                 hq.reset?.();
               }}
             >
-              <RotateCcw size={13} aria-hidden="true" />
+              <SlidersHorizontal size={13} aria-hidden="true" />
               <span>Reset HQ…</span>
             </button>
           )}
-          {hq.remove && (
+          {hq.archiveThread ? (
             <button
               type="button"
               role="menuitem"
               className="hq-menu-item danger"
+              disabled={hq.busy}
               onClick={() => {
                 setOpen(false);
-                hq.remove?.();
+                hq.archiveThread?.();
               }}
             >
-              <Trash2 size={13} aria-hidden="true" />
-              <span>Remove from HQ…</span>
+              <Archive size={13} aria-hidden="true" />
+              <span>Archive this thread</span>
             </button>
+          ) : (
+            hq.remove && (
+              <button
+                type="button"
+                role="menuitem"
+                className="hq-menu-item danger"
+                onClick={() => {
+                  setOpen(false);
+                  hq.remove?.();
+                }}
+              >
+                <Trash2 size={13} aria-hidden="true" />
+                <span>Remove from HQ…</span>
+              </button>
+            )
           )}
         </div>
       )}

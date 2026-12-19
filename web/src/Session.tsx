@@ -45,9 +45,11 @@ import {
   ImagePlus,
   Laptop,
   LoaderCircle,
+  MessageSquarePlus,
   MessageSquareText,
   Plug,
   Plus,
+  RotateCcw,
   Send,
   Server,
   Terminal,
@@ -587,16 +589,15 @@ export function SessionView({
           <div className="session-title">
             <div>
               {hq ? (
-                <h2>
-                  {agent.name === "HQ" ? (
-                    <>
-                      {placeText(hq.project.name, "Project")}
-                      <span className="hq-title-tag">HQ</span>
-                    </>
-                  ) : (
-                    `${placeText(hq.project.name, "Project")} · ${agentName(agent)}`
-                  )}
-                </h2>
+                <InlineName
+                  kind={renameTarget.kind}
+                  renameKey={renameTarget.key}
+                  shown={hq.labels.heading}
+                  value={hq.labels.renameValue}
+                  badge={hq.labels.isDefault ? <span className="hq-title-tag">HQ</span> : undefined}
+                  disabled={archived || !online}
+                  onSave={(name) => void rename(renameTarget, name, onNotice)}
+                />
               ) : (
                 <InlineName
                   kind={renameTarget.kind}
@@ -612,17 +613,62 @@ export function SessionView({
           </div>
           <span className="session-tools">
             <ConversationOnlyButton />
-            {!agent.hq && (
-              <button
-                className="icon-btn"
-                data-tip="New agent in this workspace (D)"
-                aria-label="New agent in this workspace"
-                aria-keyshortcuts="D"
-                disabled={!online}
-                onClick={onNewAgent}
-              >
-                <Plus size={14} />
-              </button>
+            {hq ? (
+              <>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  data-tip="New HQ conversation"
+                  aria-label="New HQ conversation"
+                  disabled={!online || !!hq.busy || !hq.spawn}
+                  onClick={() => hq.spawn?.()}
+                >
+                  <MessageSquarePlus size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  data-tip={
+                    running || waiting
+                      ? "Stop HQ before clearing"
+                      : "Clear & restart conversation (same settings)"
+                  }
+                  aria-label="Clear & restart conversation"
+                  disabled={!online || !!hq.busy || running || waiting || !hq.clear}
+                  onClick={() => hq.clear?.()}
+                >
+                  <RotateCcw size={14} />
+                </button>
+                {hq.threadCount > 1 && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    data-tip={
+                      running || waiting
+                        ? "Stop HQ before archiving"
+                        : "Archive this HQ thread"
+                    }
+                    aria-label="Archive HQ thread"
+                    disabled={!online || !!hq.busy || running || waiting || !hq.archiveThread}
+                    onClick={() => hq.archiveThread?.()}
+                  >
+                    <Archive size={14} />
+                  </button>
+                )}
+              </>
+            ) : (
+              !agent.hq && (
+                <button
+                  className="icon-btn"
+                  data-tip="New agent in this workspace (D)"
+                  aria-label="New agent in this workspace"
+                  aria-keyshortcuts="D"
+                  disabled={!online}
+                  onClick={onNewAgent}
+                >
+                  <Plus size={14} />
+                </button>
+              )
             )}
             <CopyButton value={daemonAgentId(agent)} label="Copy agent ID" />
             <button
@@ -879,17 +925,28 @@ export function SessionView({
           }}
           onNotice={onNotice}
           onArchive={() =>
-            running
-              ? onNotice("Stop the agent before archiving it.")
-              : askConfirm("archive")
+            hq
+              ? running || waiting
+                ? onNotice("Stop HQ before archiving it.")
+                : hq.archiveThread?.()
+              : running
+                ? onNotice("Stop the agent before archiving it.")
+                : askConfirm("archive")
           }
           onFreshDraft={(keepSettings) =>
-            running
-              ? onNotice("Stop the agent before archiving it.")
-              : keepSettings
-                ? void archiveNow("clear")
-                : askConfirm("fresh")
+            hq
+              ? keepSettings
+                ? running || waiting
+                  ? onNotice("Stop HQ before clearing it.")
+                  : hq.clear?.()
+                : hq.spawn?.()
+              : running
+                ? onNotice("Stop the agent before archiving it.")
+                : keepSettings
+                  ? void archiveNow("clear")
+                  : askConfirm("fresh")
           }
+          canArchivePinned={Boolean(hq && hq.threadCount > 1)}
           promptHistory={promptHistory}
           dropFiles={drop}
           answerQuote={answerQuote}

@@ -70,15 +70,15 @@ export function taskTitle(reply: string | null) {
     throw Error("Invalid task title");
   return title;
 }
-const eligible = (a: AgentRecord) =>
+const eligibleTitle = (a: AgentRecord) =>
   !a.archivedAt &&
   !a.archived &&
   !a.internal &&
   !/closed|error|failed/.test(a.status ?? "") &&
-  !a.labels?.[HQ_LABEL] &&
   !a.labels?.[SUMMARY_LABEL] &&
   !a.labels?.[FORK_LABEL] &&
   !a.labels?.["paseo.parent-agent-id"];
+const eligible = (a: AgentRecord) => eligibleTitle(a) && !a.labels?.[HQ_LABEL];
 
 /** Branch/PR association wins. An agent title identifies a worktree only when
  * its agents agree, so unrelated tasks cannot rename the shared main checkout. */
@@ -144,9 +144,10 @@ export function createAutomaticNames(
     entries: AgentEntry[],
     workspaces: WorkspaceRecord[],
   ) {
-    const agents = [
+    const allEligible = [
       ...new Map(entries.map((e) => [e.agent.id, e.agent])).values(),
-    ].filter(eligible);
+    ].filter(eligibleTitle);
+    const agents = allEligible.filter((a) => !a.labels?.[HQ_LABEL]);
     for (const w of workspaces) {
       const issue = workspaceIssue(w, agents);
       if (!issue || w.archivedAt) continue;
@@ -176,7 +177,7 @@ export function createAutomaticNames(
       await client.setWorkspaceTitle(w.id, title);
       save(key, { issue, title });
     }
-    for (const source of agents) {
+    for (const source of allEligible) {
       const key = JSON.stringify([host, source.id]);
       const name = clean(source.title);
       if (
@@ -211,7 +212,9 @@ export function createAutomaticNames(
       )
         continue;
       const generated = taskTitle(await generate(client, source, prompt.text));
-      const workspace = workspaces.find((w) => w.id === source.workspaceId);
+      const workspace = !source.labels?.[HQ_LABEL]
+        ? workspaces.find((w) => w.id === source.workspaceId)
+        : undefined;
       const issue =
         (workspace && workspaceIssue(workspace, agents)) ??
         linearKey({ agentTitle: source.title });

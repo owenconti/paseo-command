@@ -53,7 +53,7 @@ import {
   RotateCw,
   X,
 } from "lucide-react";
-import { HQDialog, HQPage, type HQSession, type HQAction, type HQPulse, type Lead } from "./ProjectHQ";
+import { HQDialog, HQPage, hqThreadLabel, type HQSession, type HQAction, type HQPulse, type Lead } from "./ProjectHQ";
 import { HQRoster, type RosterWorker } from "./HQRoster";
 import { monitoredProjects } from "./hqConfig";
 import { getHQConfig, useHQConfigs } from "./hqConfigStore";
@@ -639,7 +639,12 @@ function App() {
     if (!agent.hq) return [];
     const project = projectOf(agent);
     return project ? [{ agent, project }] : [];
-  }).sort((a, b) => a.project.name.localeCompare(b.project.name)), [active, projectOf]);
+  }).sort((a, b) =>
+    a.project.name.localeCompare(b.project.name) ||
+    projectKey(a.project).localeCompare(projectKey(b.project)) ||
+    (a.agent.createdAt || "").localeCompare(b.agent.createdAt || "") ||
+    a.agent.id.localeCompare(b.agent.id),
+  ), [active, projectOf]);
   const currentRawHQ = rawLeads.find((l) => l.agent.id === hqSelection.id) ?? rawLeads[0];
   const currentHQId = currentRawHQ?.agent.id;
   const selection = useMemo<Selection>(() => {
@@ -903,14 +908,22 @@ function App() {
   const storedLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
   const maximizedPaneId = useMaximizedPane(tilingWsKey);
 
-  // All workspace agents in Command; on HQ, only the HQ lead itself (workers live in the Project Roster tab).
+  // All workspace agents in Command; on HQ, all active HQ conversations for this project (workers live in the Project Roster tab).
   const wsAgents = useMemo(() => {
     if (!agent) return [];
-    if (agent.hq) return [agent];
+    if (agent.hq) {
+      const p = projectOf(agent);
+      if (!p) return [agent];
+      const pk = projectKey(p);
+      const list = rawLeads
+        .filter((l) => projectKey(l.project) === pk)
+        .map((l) => l.agent);
+      return list.some((a) => a.id === agent.id) ? list : [agent, ...list];
+    }
     if (!agentWorkspace) return [agent];
     const list = agentsAt(workspaceKey(agentWorkspace)).filter((a) => !a.hq);
     return list.some((a) => a.id === agent.id) ? list : [agent, ...list];
-  }, [agent, agentWorkspace, agentsAt]);
+  }, [agent, agentWorkspace, agentsAt, projectOf, rawLeads]);
 
   const storedOpenTabsKey = storedLayout ? [...allOpenTabs(storedLayout.root)].sort().join("\0") : "";
   const storedOpenTabs = useMemo(
@@ -1062,27 +1075,38 @@ function App() {
   const workspaceTabs = useMemo<WorkspaceTabItem[]>(() => {
     if (!agent) return [];
     const items: WorkspaceTabItem[] = [];
-    for (const a of wsAgents) {
-      const name =
-        a.hq && hqProject && a.name === "HQ"
-          ? placeText(hqProject.name, "Project")
-          : agentName(a, agentWorkspace?.branch);
-      const aTab = agentTabId(a.id);
-      items.push({
-        id: aTab,
-        kind: "agent",
-        label: name,
-        tooltip: a.hq && hqProject ? `${placeText(hqProject.name, "Project")} HQ` : name,
-        state: stateOfAgent(a),
-        provider: a.provider,
-      });
-      if (a.hq && tiledHQ) {
+    if (tiledHQ) {
+      for (const a of wsAgents) {
+        const hqLabels = a.hq && hqProject ? hqThreadLabel(a, hqProject, wsAgents) : null;
+        const name = hqLabels ? hqLabels.tabLabel : agentName(a, agentWorkspace?.branch);
         items.push({
-          id: rosterTabId(),
-          kind: "roster",
-          label: "Roster",
-          tooltip: "Live project roster across monitored projects and hosts",
-          ...(hqWorkers.length ? { badge: hqWorkers.length } : {}),
+          id: agentTabId(a.id),
+          kind: "agent",
+          label: name,
+          tooltip: hqLabels ? hqLabels.heading : name,
+          state: stateOfAgent(a),
+          provider: a.provider,
+        });
+      }
+      items.push({
+        id: rosterTabId(),
+        kind: "roster",
+        label: "Roster",
+        tooltip: "Live project roster across monitored projects and hosts",
+        ...(hqWorkers.length ? { badge: hqWorkers.length } : {}),
+      });
+    }
+    for (const a of wsAgents) {
+      const hqLabels = a.hq && hqProject ? hqThreadLabel(a, hqProject, wsAgents) : null;
+      const name = hqLabels ? hqLabels.tabLabel : agentName(a, agentWorkspace?.branch);
+      if (!tiledHQ) {
+        items.push({
+          id: agentTabId(a.id),
+          kind: "agent",
+          label: name,
+          tooltip: hqLabels ? hqLabels.heading : name,
+          state: stateOfAgent(a),
+          provider: a.provider,
         });
       }
       const forks = allForks.get(forkAgentKey(a.host, daemonAgentId(a))) ?? [];
@@ -1248,6 +1272,7 @@ function App() {
   const lastSyncedByWsRef = useRef<Map<string, string>>(new Map());
   useEffect(() => {
     if (!tiledActive || !tilingWsKey || !primaryTabId || !selId) return;
+    if (tiledHQ && hqSelection.id && hqSelection.id !== selId && pendingDispatched.includes(agentTabId(hqSelection.id))) return;
     const navSel = `${selId}|${selSub ?? ""}`;
     const prevSel = lastSyncedByWsRef.current.get(tilingWsKey);
     if (prevSel === navSel) return;
@@ -1268,7 +1293,7 @@ function App() {
     if (focused !== desired) {
       openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", tabs);
     }
-  }, [tiledActive, tilingWsKey, primaryTabId, selId, selSub]);
+  }, [tiledActive, tiledHQ, tilingWsKey, primaryTabId, selId, selSub, hqSelection.id, pendingDispatched]);
 
   // Open a fork tab in its agent's workspace layout (reopening it on the server if closed).
   const openForkTab = useCallback(
@@ -1343,6 +1368,7 @@ function App() {
     shownTool,
     hasWorkspace: agentHasRealWorkspace,
   });
+  const hqCmdRef = useRef<{ spawn?: () => void; clear?: () => void }>({});
 
   // A file link, or ⇧⌘G's branch changes, for a workspace: opens/focuses the Files tile in the workspace layout (Command or HQ).
   useEffect(() => {
@@ -1434,6 +1460,12 @@ function App() {
       if (!now.tiledHQ || !now.wsKey || !now.primaryTab) return;
       openWorkspaceTab(now.wsKey, now.primaryTab, rosterTabId(), "active", now.initialTabs);
     });
+    const offHQNew = onAppCommand("hq-new", () => {
+      hqCmdRef.current.spawn?.();
+    });
+    const offHQClear = onAppCommand("hq-clear", () => {
+      hqCmdRef.current.clear?.();
+    });
     const offComposer = onAppCommand("focus-composer", () => {
       const now = tilingRef.current;
       if (macApp() && now.agentOpen && !routing.current.hqShown) postAppMenu("command");
@@ -1466,6 +1498,8 @@ function App() {
       offNextTab();
       offPrevTab();
       offHQRoster();
+      offHQNew();
+      offHQClear();
       offComposer();
       window.removeEventListener("keydown", key);
     };
@@ -2117,6 +2151,130 @@ function App() {
     showMode("crew");
   };
   const hqLead = agent && hqProject ? leads.find((l) => l.agent.id === agent.id) : undefined;
+  const [hqBusy, setHQBusy] = useState<string | null>(null);
+  const openLeadFromRail = useCallback(
+    (a: Agent) => {
+      openLead(a.id);
+      const p = projectOf(a);
+      if (p) {
+        const wsKey = `hq:${projectKey(p)}`;
+        if (wsKey === tilingWsKey) {
+          const tab = agentTabId(a.id);
+          openWorkspaceTab(wsKey, tab, tab, "active", workspaceTabIdsRef.current);
+        }
+      }
+    },
+    [openLead, projectOf, tilingWsKey],
+  );
+  const spawnHQThread = useCallback(
+    async (lead: Lead, paneId?: string, splitRight = false) => {
+      if (!online || hqBusy) return;
+      const pk = projectKey(lead.project);
+      setHQBusy(pk);
+      try {
+        const res = await api<{ agentId?: string; warning?: string }>("hq", {
+          projectId: lead.project.projectId,
+          ...(lead.project.host ? { host: lead.project.host } : {}),
+          spawn: true,
+          from: daemonAgentId(lead.agent),
+        });
+        const nextId = res.agentId ? agentClientId(res.agentId, lead.project.host) : undefined;
+        if (nextId) {
+          const wsKey = `hq:${pk}`;
+          const nextTab = agentTabId(nextId);
+          setPendingDispatched((prev) => (prev.includes(nextTab) ? prev : [...prev, nextTab]));
+          openLead(nextId);
+          if (wsKey === tilingWsKey) {
+            const tabs = [...workspaceTabIdsRef.current, nextTab];
+            if (paneId) {
+              openWorkspaceTabInPane(wsKey, agentTabId(lead.agent.id), paneId, nextTab, splitRight ? "right" : "center", tabs);
+            } else {
+              openWorkspaceTab(wsKey, agentTabId(lead.agent.id), nextTab, splitRight ? "side" : "active", tabs);
+            }
+          }
+          await refresh();
+          requestAnimationFrame(() => requestAnimationFrame(() => focusComposer()));
+        }
+        if (res.warning) setNotice(res.warning);
+        else setNotice("Started a new HQ conversation");
+      } catch (e) {
+        soundEvent("actionFailed");
+        setNotice(errorMessage(e) || "Couldn’t start a new HQ conversation.");
+      } finally {
+        setHQBusy(null);
+      }
+    },
+    [online, hqBusy, tilingWsKey, openLead, refresh],
+  );
+  const clearHQThread = useCallback(
+    async (lead: Lead) => {
+      if (!online || hqBusy) return;
+      const pk = projectKey(lead.project);
+      setHQBusy(lead.agent.id);
+      try {
+        const res = await api<{ agentId?: string; warning?: string }>("hq", {
+          projectId: lead.project.projectId,
+          ...(lead.project.host ? { host: lead.project.host } : {}),
+          replace: daemonAgentId(lead.agent),
+          confirm: true,
+          quick: true,
+        });
+        const nextId = res.agentId ? agentClientId(res.agentId, lead.project.host) : undefined;
+        if (nextId) {
+          const wsKey = `hq:${pk}`;
+          const oldTab = agentTabId(lead.agent.id);
+          const nextTab = agentTabId(nextId);
+          setPendingDispatched((prev) => (prev.includes(nextTab) ? prev : [...prev, nextTab]));
+          openLead(nextId);
+          replaceWorkspaceTab(wsKey, oldTab, oldTab, nextTab, [...workspaceTabIdsRef.current, nextTab]);
+          await refresh();
+          requestAnimationFrame(() => requestAnimationFrame(() => focusComposer()));
+        }
+        if (res.warning) setNotice(res.warning);
+        else setNotice("HQ conversation cleared and restarted");
+      } catch (e) {
+        soundEvent("actionFailed");
+        setNotice(errorMessage(e) || "Couldn’t clear HQ conversation.");
+      } finally {
+        setHQBusy(null);
+      }
+    },
+    [online, hqBusy, openLead, refresh],
+  );
+  const archiveHQThread = useCallback(
+    async (lead: Lead) => {
+      if (!online || hqBusy) return;
+      const pk = projectKey(lead.project);
+      const siblings = leads.filter((l) => projectKey(l.project) === pk && l.agent.id !== lead.agent.id);
+      if (siblings.length === 0) {
+        setHQAction({ kind: "remove", lead });
+        return;
+      }
+      setHQBusy(lead.agent.id);
+      try {
+        await api<{ removed?: boolean }>("hq", {
+          projectId: lead.project.projectId,
+          ...(lead.project.host ? { host: lead.project.host } : {}),
+          replace: daemonAgentId(lead.agent),
+          remove: true,
+          confirm: true,
+        });
+        const wsKey = `hq:${pk}`;
+        const nextLead = siblings[0];
+        const nextTab = agentTabId(nextLead.agent.id);
+        closeWorkspaceTab(wsKey, nextTab, agentTabId(lead.agent.id), workspaceTabIdsRef.current);
+        if (hqSelection.id === lead.agent.id) openLead(nextLead.agent.id);
+        await refresh();
+        setNotice("Archived HQ conversation");
+      } catch (e) {
+        soundEvent("actionFailed");
+        setNotice(errorMessage(e) || "Couldn’t archive HQ conversation.");
+      } finally {
+        setHQBusy(null);
+      }
+    },
+    [online, hqBusy, leads, hqSelection.id, openLead, refresh],
+  );
   const hqDefaultDispatchTarget = useCallback(
     (brief?: { key: string; text: string }): DispatchTarget | undefined => {
       if (!hqProject) return undefined;
@@ -2145,35 +2303,73 @@ function App() {
     },
     [hqDefaultDispatchTarget, tiledHQ, openWorkspaceDraft, openDispatch],
   );
+  const hqSessionFor = useCallback(
+    (targetAgent: Agent): HQSession | undefined => {
+      if (!targetAgent.hq) return undefined;
+      const lead = leads.find((l) => l.agent.id === targetAgent.id);
+      if (!lead) return undefined;
+      const pk = projectKey(lead.project);
+      const projectThreads = leads.filter((l) => projectKey(l.project) === pk).map((l) => l.agent);
+      const labels = hqThreadLabel(targetAgent, lead.project, projectThreads);
+      const canMutate = online && !targetAgent.stale;
+      const idle = canMutate && !isWorking(targetAgent) && !permissionAgents.has(targetAgent.id);
+      const busy = hqBusy === pk || hqBusy === targetAgent.id;
+      const wsKey = `hq:${pk}`;
+      const pTab = agentTabId(targetAgent.id);
+      return {
+        project: lead.project,
+        others: hqWorkers,
+        pulse: lead.pulse,
+        linkedCount: Math.max(0, hqMonitoredList.length - 1),
+        threadCount: projectThreads.length,
+        labels,
+        busy,
+        status: sessionStatus,
+        open: (id) => choose({ type: "agent", id }),
+        openRoster: () =>
+          openWorkspaceTab(wsKey, pTab, rosterTabId(), "active", workspaceTabIdsRef.current),
+        edit: canMutate ? () => setHQAction({ kind: "edit", lead }) : undefined,
+        spawn: canMutate ? () => void spawnHQThread(lead) : undefined,
+        reportReply: setHQReply,
+        ...(idle
+          ? {
+              clear: () => void clearHQThread(lead),
+              reset: () => setHQAction({ kind: "reset", lead }),
+              ...(projectThreads.length > 1
+                ? { archiveThread: () => void archiveHQThread(lead) }
+                : { remove: () => setHQAction({ kind: "remove", lead }) }),
+              canDispatchLatest: Boolean(hqReply?.id === targetAgent.id && hqReply.text),
+              dispatch: (brief?: { key: string; text: string }) => {
+                const chosen =
+                  brief ??
+                  (hqReply?.id === targetAgent.id && hqReply.text
+                    ? { key: hqReply.key, text: hqReply.text }
+                    : undefined);
+                openHQDispatch(chosen, true);
+              },
+            }
+          : {}),
+      };
+    },
+    [
+      leads,
+      online,
+      permissionAgents,
+      hqBusy,
+      hqWorkers,
+      hqMonitoredList.length,
+      sessionStatus,
+      choose,
+      spawnHQThread,
+      clearHQThread,
+      archiveHQThread,
+      hqReply,
+      openHQDispatch,
+    ],
+  );
   const hq: HQSession | undefined =
-    agent && hqProject && !subagent && hqLead
-      ? {
-          project: hqProject,
-          others: hqWorkers,
-          pulse: hqLead.pulse,
-          linkedCount: Math.max(0, hqMonitoredList.length - 1),
-          status: sessionStatus,
-          open: (id) => choose({ type: "agent", id }),
-          openRoster: () =>
-            tilingWsKey &&
-            primaryTabId &&
-            openWorkspaceTab(tilingWsKey, primaryTabId, rosterTabId(), "active", workspaceTabIds),
-          edit: online && !agent.stale ? () => setHQAction({ kind: "edit", lead: hqLead }) : undefined,
-          reportReply: setHQReply,
-          ...(online && !agent.stale && !isWorking(agent) && !permissionAgents.has(agent.id)
-            ? {
-                reset: () => setHQAction({ kind: "reset", lead: hqLead }),
-                remove: () => setHQAction({ kind: "remove", lead: hqLead }),
-                canDispatchLatest: Boolean(hqReply?.id === agent.id && hqReply.text),
-                dispatch: (brief?: { key: string; text: string }) => {
-                  const chosen =
-                    brief ?? (hqReply?.id === agent.id && hqReply.text ? { key: hqReply.key, text: hqReply.text } : undefined);
-                  openHQDispatch(chosen, true);
-                },
-              }
-            : {}),
-        }
-      : undefined;
+    agent && hqProject && !subagent ? hqSessionFor(agent) : undefined;
+  hqCmdRef.current = { spawn: hq?.spawn, clear: hq?.clear };
   // The command palette (Cmd+K): what the app's keys and buttons do, for
   // what is open now, then (found by searching) every agent and place.
   const archivable =
@@ -2581,6 +2777,14 @@ function App() {
       id: "add-hq", page: "HQ" as const, group: "Actions", label: "Add HQ agent…",
       keywords: "project lead configure headquarters new", run: addHQ,
     }] : []),
+    ...(hq?.spawn ? [{
+      id: "new-hq-thread", page: "HQ" as const, group: "Actions", label: "New HQ conversation",
+      keywords: "spawn thread conversation another fresh headquarters", run: hq.spawn,
+    }] : []),
+    ...(hq?.clear ? [{
+      id: "clear-hq-thread", page: "HQ" as const, group: "Actions", label: "Clear & restart HQ conversation",
+      keywords: "clear restart fresh wipe reset thread headquarters", run: hq.clear,
+    }] : []),
     ...(hq?.edit ? [{
       id: "edit-hq", page: "HQ" as const, group: "Actions", label: "Edit HQ settings & linked projects…",
       keywords: "project lead rename link hosts cross-host instructions settings headquarters", run: hq.edit,
@@ -2588,6 +2792,10 @@ function App() {
     ...(hq?.openRoster ? [{
       id: "hq-roster", page: "HQ" as const, group: "Navigate", label: "Show the HQ project roster",
       keywords: "project roster sessions workers active agents headquarters", run: hq.openRoster,
+    }] : []),
+    ...(hq?.archiveThread ? [{
+      id: "archive-hq-thread", page: "HQ" as const, group: "Actions", label: "Archive this HQ thread",
+      keywords: "archive close remove thread conversation headquarters", run: hq.archiveThread,
     }] : []),
     ...(hq?.remove ? [{
       id: "remove-hq", page: "HQ" as const, group: "Actions", label: "Remove from HQ…",
@@ -3618,16 +3826,21 @@ function App() {
       searchOnly: true,
       run: () => choose({ type: "workspace", id: workspaceKey(w) }),
     })),
-    ...leads.map(({ agent, project }) => ({
-      id: `hq:${agent.id}`,
-      group: "Agents",
-      page: "HQ" as const,
-      label: `Open HQ for ${placeText(project.name, "Project")}`,
-      detail: [agentName(agent), project.host ? hostText(project) : "local"].join(" · "),
-      keywords: "project lead headquarters",
-      searchOnly: true,
-      run: () => openLead(agent.id),
-    })),
+    ...leads.map(({ agent, project }) => {
+      const pk = projectKey(project);
+      const siblings = leads.filter((l) => projectKey(l.project) === pk).map((l) => l.agent);
+      const labels = hqThreadLabel(agent, project, siblings);
+      return {
+        id: `hq:${agent.id}`,
+        group: "Agents",
+        page: "HQ" as const,
+        label: siblings.length > 1 ? `Open HQ: ${labels.heading}` : `Open HQ for ${placeText(project.name, "Project")}`,
+        detail: [labels.threadLabel, project.host ? hostText(project) : "local"].join(" · "),
+        keywords: "project lead headquarters thread conversation",
+        searchOnly: true,
+        run: () => openLeadFromRail(agent),
+      };
+    }),
     ...projects.map((p) => ({
       id: `project:${projectKey(p)}`,
       group: "Projects",
@@ -3815,8 +4028,12 @@ function App() {
           setWorkspaceLayout(tilingWsKey, next);
           const nextTab = parseTabId(activeTabInFocusedPane(next));
           const applySel = (id: string, sub?: string) => {
-            if (tiledHQ) setHQSelection({ id, subagent: sub });
-            else setSelection({ type: "agent", id, ...(sub ? { subagent: sub } : {}) });
+            if (tiledHQ) {
+              setHQSelection({ id, subagent: sub });
+              writeStore("hq:selected", id);
+            } else {
+              setSelection({ type: "agent", id, ...(sub ? { subagent: sub } : {}) });
+            }
           };
           if (nextTab?.kind === "agent") {
             if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent) {
@@ -3837,6 +4054,12 @@ function App() {
         onNewAgent={(paneId, splitRight) =>
           openWorkspaceDraft(paneId, splitRight, tiledHQ ? hqDefaultDispatchTarget() : undefined)
         }
+        onNewHQThread={
+          tiledHQ && hqLead && online
+            ? (paneId, splitRight) => void spawnHQThread(hqLead, paneId, splitRight)
+            : undefined
+        }
+        newAgentLabel={tiledHQ ? "Dispatch worker" : undefined}
         renderTab={(tabId, { paneId, focused, visible }) => {
           const parsed = parseTabId(tabId);
           if (!parsed) return null;
@@ -3949,7 +4172,7 @@ function App() {
                 <PeersContext.Provider value={peers}>
                   <Session
                     active={focused}
-                    hq={tiledHQ && tabAgent.hq ? hq : undefined}
+                    hq={tiledHQ && tabAgent.hq ? hqSessionFor(tabAgent) : undefined}
                     onOpenFork={(forkId) => openForkTab(tabAgent.id, forkId)}
                     workingOn={workingOn[tabAgent.id]}
                     asks={asks[tabAgent.id]}
@@ -4107,8 +4330,10 @@ function App() {
           <div className="native-world-frame" ref={worldFrame}>
             {hqShown && (
               <HQPage leads={leads} selected={currentHQ?.agent.id} loading={loading} add={addHQ}
+                spawn={online ? (lead) => void spawnHQThread(lead) : undefined}
+                spawning={hqBusy}
                 unavailable={!online ? "Paseo is offline." : !projects.length ? "Add a project in ⌘K to get started." : "No other online projects are available."}
-                open={(a) => openLead(a.id)} map={showMap}>
+                open={openLeadFromRail} map={showMap}>
                 {tiledWorkspaceNode ?? (
                   <CrewDetail hosts={hosts} projects={projects} workspaces={workspaces} agents={active}
                     permissions={permissionAgents} questions={questionAgents} asking={asking} unread={unread}
@@ -4276,7 +4501,15 @@ function App() {
             close={() => setHQAction(null)}
             done={(id, warning) => {
               if (warning) setNotice(warning);
+              const prevAction = hqAction;
               setHQAction(null);
+              if (id && prevAction?.kind === "reset") {
+                const wsKey = `hq:${projectKey(prevAction.lead.project)}`;
+                const oldTab = agentTabId(prevAction.lead.agent.id);
+                const nextTab = agentTabId(id);
+                setPendingDispatched((prev) => (prev.includes(nextTab) ? prev : [...prev, nextTab]));
+                replaceWorkspaceTab(wsKey, oldTab, oldTab, nextTab, [...workspaceTabIdsRef.current, nextTab]);
+              }
               if (id) openLead(id);
               else showMode("hq");
               void refresh();

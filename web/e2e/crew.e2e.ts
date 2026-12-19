@@ -1257,6 +1257,115 @@ test("HQ lists only configured leads, tiles Roster/tools, edits & links cross-ho
   await page.context().close();
 });
 
+test("HQ spawns multiple conversations per project, clears/restarts in one click, supports /clear & /new, and archives individual threads", async () => {
+  const fleet = structuredClone(dungeon);
+  const project = fleet.projects[0];
+  let seq = 1;
+  const hq1 = {
+    ...fleet.agents[0],
+    id: "a-hq-1",
+    projectId: project.projectId,
+    hq: true,
+    // Deliberately match the project name to verify we render "Project [HQ]", never "Project · Project".
+    name: project.name,
+    status: "closed",
+    unread: false,
+    createdAt: "2026-12-18T10:00:00Z",
+  };
+  fleet.agents.push(hq1);
+  const requests: any[] = [];
+  const page = await open({
+    mac: true,
+    fleet,
+    accept: (path, body) => {
+      if (path === "/api/hq") {
+        requests.push(body);
+        const b = body as any;
+        if (b.remove) {
+          fleet.agents = fleet.agents.filter((a) => a.id !== b.replace);
+          return { removed: true, remaining: fleet.agents.filter((a) => a.hq).length };
+        }
+        if (b.spawn) {
+          seq += 1;
+          const next = {
+            ...hq1,
+            id: `a-hq-${seq}`,
+            name: "HQ",
+            createdAt: `2026-12-18T10:0${seq}:00Z`,
+          };
+          fleet.agents.push(next);
+          return { agentId: next.id };
+        }
+        if (b.replace && b.quick) {
+          seq += 1;
+          const old = fleet.agents.find((a) => a.id === b.replace)!;
+          fleet.agents = fleet.agents.filter((a) => a.id !== b.replace);
+          const fresh = {
+            ...old,
+            id: `a-hq-${seq}`,
+            name: "HQ",
+            createdAt: old.createdAt,
+          };
+          fleet.agents.push(fresh);
+          return { agentId: fresh.id };
+        }
+      }
+      return true;
+    },
+  });
+
+  await appEvent(page, "paseo:mode", { mode: "hq" });
+  // Never duplicates "Project · Project" when the agent's name matches the project's name.
+  const heading = page.locator(".hq-chat .session-title h2");
+  await heading.waitFor();
+  assert.doesNotMatch((await heading.textContent()) ?? "", new RegExp(`${project.name}\\s*·\\s*${project.name}`));
+  assert.equal(await page.locator(".hq-row").count(), 1);
+  assert.equal(await page.getByRole("button", { name: "Archive HQ thread" }).count(), 0);
+
+  // 1-click spawn a second HQ conversation from the header toolbar.
+  await page.getByRole("button", { name: "New HQ conversation", exact: true }).click();
+  await waitFor(() => Promise.resolve(requests.length), (n) => n === 1, "spawned thread");
+  assert.equal(requests[0].spawn, true);
+  assert.equal(requests[0].from, "a-hq-1");
+  // Sidebar upgrades to a multi-thread project group with 2 threads; tiling bar has both HQ tabs + ONE Roster tab.
+  await page.locator(".hq-group").waitFor();
+  assert.equal(await page.locator(".hq-thread-row").count(), 2);
+  assert.equal(await page.locator('.hq-chat .wt-tab[data-kind="agent"]').count(), 2);
+  assert.equal(await page.locator('.hq-chat .wt-tab[data-tab-id="roster"]').count(), 1);
+  // Multi-thread HQ surfaces the 1-click Archive HQ thread button.
+  await page.getByRole("button", { name: "Archive HQ thread" }).waitFor();
+
+  // /clear and /new appear in the HQ composer autocomplete menu.
+  const composer = page.locator(".hq-chat #composer");
+  await composer.click();
+  await composer.fill("/");
+  await page.getByRole("option", { name: /\/clear/ }).waitFor();
+  await page.getByRole("option", { name: /\/new/ }).waitFor();
+  await page.getByRole("option", { name: /\/archive/ }).waitFor();
+  await composer.fill("");
+
+  // 1-click Clear & restart replaces the active thread in place (no modal) and preserves the sibling thread.
+  await page.getByRole("button", { name: "Clear & restart conversation" }).click();
+  await waitFor(() => Promise.resolve(requests.length), (n) => n === 2, "cleared thread");
+  assert.equal(requests[1].replace, "a-hq-2");
+  assert.equal(requests[1].confirm, true);
+  assert.equal(requests[1].quick, true);
+  await page.locator('.hq-chat .wt-tab[data-tab-id="agent:a-hq-3"]').waitFor();
+  assert.equal(await page.locator(".hq-thread-row").count(), 2);
+  assert.equal(await page.locator('.hq-chat .wt-tab[data-tab-id="agent:a-hq-1"]').count(), 1);
+
+  // Archiving the extra thread removes only that thread and returns to the remaining HQ conversation.
+  await page.getByRole("button", { name: "Archive HQ thread" }).click();
+  await waitFor(() => Promise.resolve(requests.length), (n) => n === 3, "archived thread");
+  assert.equal(requests[2].replace, "a-hq-3");
+  assert.equal(requests[2].remove, true);
+  assert.equal(requests[2].confirm, true);
+  await page.locator(".hq-row").waitFor();
+  assert.equal(await page.locator(".hq-group").count(), 0);
+  assert.equal(await page.locator('.hq-chat .wt-tab[data-kind="agent"]').count(), 1);
+  await page.context().close();
+});
+
 test("browser tabs preserve Command and only create leads on explicit submission", async () => {
   const calls: string[] = [];
   const page = await open({ accept: (path) => { calls.push(path); return true; } });
