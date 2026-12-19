@@ -77,6 +77,9 @@ export type Project = {
   hostLabel?: string;
   stale?: boolean;
 };
+/** Result of checking the workspace after an ordinary agent archive. */
+export type WorkspaceCleanup = "archived" | "in-use" | "changed" | "dirty" | "unpushed" | "unverified" | "failed";
+
 export type Workspace = {
   workspaceId: string;
   /** Stable owner supplied by Paseo; display names are not unique. */

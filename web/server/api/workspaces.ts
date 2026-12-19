@@ -8,7 +8,7 @@ import {
   linearIssue,
   type PullRequest,
 } from "../links";
-import { redactText } from "../redact";
+import { archiveOnDaemon } from "./workspaceArchive";
 import { affectedKeys, type Mark } from "./commands";
 import { resolveHost, sdk, timed, type DaemonClient } from "./hosts";
 import { aggregate, currentWorkspaces, labelCatalog } from "./reads";
@@ -49,13 +49,7 @@ export async function archiveWorkspace(rawId: string, body: Body, mark: Mark) {
   // Every agent record on the host goes: the feed may not know yet
   // every agent the daemon had in the workspace (they're 1s caches).
   mark({ host, keys: affectedKeys("workspace-archive", cwd) });
-  const r = await timed(client.archiveWorkspace(target), TUNING.writeMs);
-  if (r?.error) throw new Error(redactText(String(r.error)));
-  return {
-    workspaceId: target,
-    status: "archived",
-    archivedAt: r?.archivedAt ?? null,
-  };
+  return archiveOnDaemon(client, target);
 }
 
 /** `POST /api/workspaces/:id/labels`: assign or remove a label. */

@@ -343,6 +343,10 @@ export function validateAgentPost(action: string, body: Body) {
     case "archive":
       if (body.confirm !== true)
         throw new Error("Archive requires confirmation");
+      if (body.archiveEmptyWorkspace === true) {
+        id(body.workspaceId);
+        text(body.expectedCwd, "workspace directory");
+      }
       return;
     case "mode":
       id(body.mode);

@@ -29,6 +29,7 @@ import {
   type Remote,
 } from "./hosts";
 import { currentWorkspaces, projectsOf, providers } from "./reads";
+import { archiveEmptyWorkspace, withWorkspaceMutation } from "./workspaceArchive";
 import {
   MAX_PROMPT,
   dispatchPlan,
@@ -87,6 +88,7 @@ async function agentPost(
   agentId: string,
   host: Remote | undefined,
   body: Body,
+  mark: Mark,
 ) {
   const client = await sdk(host);
   const snapshot = await agentSnapshot(client, agentId, host);
@@ -211,7 +213,12 @@ async function agentPost(
       if (refused) throw new Error(redactText(String(refused)));
       feedOf(hostKey(host))?.exclude(agentId);
       await archiveForkHelpers(client, forkHost(body.host), agentId);
-      return { agentId, status: "archived", archivedAt: r?.archivedAt ?? null };
+      const workspaceCleanup = body.archiveEmptyWorkspace === true
+        ? await archiveEmptyWorkspace(client, host, agent, body, () =>
+            mark({ host, keys: affectedKeys("workspace-archive") }),
+          )
+        : undefined;
+      return { agentId, status: "archived", archivedAt: r?.archivedAt ?? null, workspaceCleanup };
     }
     case "mode": {
       const mode = id(body.mode);
@@ -300,7 +307,7 @@ export async function agentCommand(
   validateAgentPost(action, body);
   const host = await resolveHost(body.host, "write");
   mark({ host, keys: affectedKeys(action, agentId) });
-  return agentPost(action, agentId, host, body);
+  return agentPost(action, agentId, host, body, mark);
 }
 /**
  * `POST /api/agents/:id/open`: Paseo Desktop runs on this machine; --server
@@ -425,15 +432,18 @@ async function dispatch(plan: DispatchPlan, host?: Remote) {
 /** `POST /api/dispatch`: a new agent, in a new or an existing workspace. */
 export async function dispatchRoute(body: Body, mark: Mark) {
   const host = await resolveHost(body.host, "write");
-  const [projects, available, activeWorkspaces] = await Promise.all([
-    projectsOf(host),
-    providers(host),
-    // Revalidate workspaces against the daemon when dispatching into one.
-    present(body.workspaceId) ? currentWorkspaces(host) : Promise.resolve([]),
-  ]);
-  const plan = dispatchPlan(body, projects, available, activeWorkspaces);
-  mark({ host, keys: affectedKeys("dispatch") });
-  return dispatch(plan, host);
+  const run = async () => {
+    const [projects, available, activeWorkspaces] = await Promise.all([
+      projectsOf(host),
+      providers(host),
+      // Revalidate workspaces against the daemon when dispatching into one.
+      present(body.workspaceId) ? currentWorkspaces(host) : Promise.resolve([]),
+    ]);
+    const plan = dispatchPlan(body, projects, available, activeWorkspaces);
+    mark({ host, keys: affectedKeys("dispatch") });
+    return dispatch(plan, host);
+  };
+  return present(body.workspaceId) ? withWorkspaceMutation(host, id(body.workspaceId), run) : run();
 }
 
 /**

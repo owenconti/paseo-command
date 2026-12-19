@@ -2523,7 +2523,7 @@ function App() {
                     group: "Actions",
                     page: "Command" as const,
                     label: `Archive “${name}”…`,
-                    keywords: "remove delete agent",
+                    keywords: "remove delete agent session clean up empty workspace worktree",
                     // Its conversation asks.
                     run: () => runAppCommand("agent-archive"),
                   },

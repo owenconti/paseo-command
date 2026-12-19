@@ -96,6 +96,7 @@ import type { Agent, Detail, Mode, Permission, Workspace } from "./types";
 import {
   hostQuery,
   isArchived,
+  sameHost,
   shownStatus,
   isRunning,
   providerName,
@@ -492,6 +493,17 @@ export function SessionView({
     [forks.forks, hq?.dispatch, running, agent.id],
   );
 
+  // A session can be displayed under a synthetic workspace or one matched by directory alone.
+  // Only offer cleanup for the actual workspace on this agent's host.
+  const archiveTarget = workspace && agent.workspaceId === workspace.workspaceId && sameHost(agent, workspace)
+    ? workspace
+    : undefined;
+  const archiveImpact = !archiveTarget
+    ? "Archive this agent?"
+    : archiveTarget.isolation === "worktree"
+      ? "Archive this agent? After the last session, Paseo archives the workspace, closes its terminals and may remove its worktree. Uncommitted changes or unpushed commits keep it open."
+      : "Archive this agent? If it’s the last session, Paseo will also archive the workspace and close its terminals. Your project folder stays on disk.";
+
   /** "clear" is "fresh" keeping the agent's settings, without asking. */
   const archiveNow = async (next: Confirm | "clear") => {
     // Read before archiving: the detail may change once it is archived.
@@ -503,7 +515,9 @@ export function SessionView({
     };
     const ok = await command(
       "archive",
-      { confirm: true },
+      next === "archive" && archiveTarget
+        ? { confirm: true, archiveEmptyWorkspace: true, workspaceId: archiveTarget.workspaceId, expectedCwd: archiveTarget.cwd }
+        : { confirm: true },
       `Archived “${agentName(agent, workspace?.branch)}”`,
     );
     if (ok && next === "fresh") onFreshDraft(agent);
@@ -775,7 +789,7 @@ export function SessionView({
               <p>
                 {confirm === "fresh"
                   ? "Archive this agent and start a fresh draft in the same workspace?"
-                  : "Archive this agent? It leaves the active fleet; its workspace and files are untouched."}
+                  : archiveImpact}
               </p>
               <div>
                 <button
@@ -790,7 +804,7 @@ export function SessionView({
                   aria-description={
                     confirm === "fresh"
                       ? "Archive this agent, then start a new draft in its workspace"
-                      : "Archive this agent; its workspace and files are kept"
+                      : archiveImpact
                   }
                   className="danger"
                   disabled={!!busy}

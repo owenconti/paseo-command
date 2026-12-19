@@ -29,7 +29,7 @@ import {
   type Entry,
   type TimelineItem,
 } from "./transcript";
-import type { Detail, Permission } from "./types";
+import type { Detail, Permission, WorkspaceCleanup } from "./types";
 import { hostQuery, isArchived, isRunning, providerName } from "./types";
 import { soundEvent } from "./soundCues";
 import {
@@ -38,6 +38,16 @@ import {
   archiveAgent,
   onAgentArchived,
 } from "./activeAgents";
+
+const cleanupNotices: Record<WorkspaceCleanup, string> = {
+  archived: " and its workspace.",
+  "in-use": ". Other sessions are still in this workspace.",
+  changed: ". The workspace changed, so it was left alone.",
+  dirty: ". Kept the workspace because the worktree has uncommitted changes.",
+  unpushed: ". Kept the workspace because the branch has unpushed commits.",
+  unverified: ". Couldn’t check the worktree for changes, so the workspace was kept.",
+  failed: ". Couldn’t confirm workspace cleanup. Check the workspace before retrying.",
+};
 
 export type Earlier = { more: boolean; loading: boolean; error: string };
 /** `seen`: how many matching prompts the timeline already had when this one was sent.
@@ -319,13 +329,14 @@ export function useAgentSession(
     async (action: string, body: Record<string, unknown>, success: string) => {
       setBusy(action);
       try {
-        await api(
+        const result = await api<{ workspaceCleanup?: WorkspaceCleanup }>(
           `agents/${agent.id}/${action}`,
           host ? { ...body, host } : body,
         );
         if (action === "archive") archiveAgent(agent.id, host);
         if (action === "send") soundEvent("sent");
-        if (success) onNotice(success);
+        const cleanup = action === "archive" && result?.workspaceCleanup;
+        if (success) onNotice(cleanup ? success + cleanupNotices[cleanup] : success);
         onCommandRef.current?.();
         setCommands((n) => n + 1);
         await onChanged?.();

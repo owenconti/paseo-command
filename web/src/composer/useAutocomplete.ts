@@ -13,7 +13,7 @@ export type Match =
 const CLIENT_COMMANDS: Command[] = [
   {
     name: "archive",
-    description: "Archive the current agent",
+    description: "Archive this agent and clean up its workspace if empty",
     argumentHint: "",
     kind: "client",
   },

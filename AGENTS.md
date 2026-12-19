@@ -213,6 +213,13 @@ and GitHub publication; report the published version and release link.
   Click the row or use ⌘K to expand or collapse it. The focused pane owns that command. The preview follows sent messages,
   including pending sends, and leaves drafts and queued messages alone. When the latest turn fills the whole timeline window,
   `useAgentSession` reads earlier pages for the prompt without inserting them into the transcript. Tests in `e2e/last-message.e2e.ts`.
+- Archive agent (including /archive and ⌘K) requests cleanup only for the agent's own workspace on that host.
+  After archiving the agent and its reply fork helpers, `web/server/api/workspaceArchive.ts` checks the current workspace
+  ID and path and reads the daemon's unarchived sessions. Even idle sessions and pinned HQ keep a workspace open.
+  Paseo archives an empty workspace and its terminals, handling worktree removal itself. Worktrees with uncommitted
+  changes, known unpushed commits or unverifiable checkout status stay open. The agent archive still succeeds if cleanup
+  fails. /new and /clear keep the workspace for the next session. Tests in `server/api/workspaceArchive.test.ts` and
+  `e2e/archive-agent.e2e.ts`.
 - Workspace tiling (`web/src/tiling/layout.ts`, `store.ts`, `WorkspaceBar.tsx`, `TilingWorkspace.tsx`, `tiling.css`):
   On Command and HQ, every open agent renders inside its workspace's customizable binary-split tiling canvas (`tiling:workspaces`
   in localStorage, per workspace, LRU 200). All available workspace tabs — every workspace agent, their reply forks
