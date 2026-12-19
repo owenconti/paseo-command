@@ -1,4 +1,5 @@
 import { TUNING, fromHost, remember, scopeOf, upstream, view } from "../fleet";
+import { readAgyUsage } from "../agyUsage";
 import { automaticNames } from "../automaticNames";
 import {
   allWorkspaces,
@@ -128,11 +129,32 @@ function stripIcons(value: unknown): unknown {
 // Usage is collected from provider accounts and changes slowly. Once there is an
 // answer, serve it and refresh in the background; a failed refresh keeps it.
 let usageRows: unknown | undefined;
+export function mergeUsageReports(paseoReports: unknown[], agyReport: unknown | null): unknown[] {
+  const enabled = paseoReports.filter(
+    (row) => !(row && typeof row === "object" && (row as { defaultEnabled?: unknown }).defaultEnabled === false),
+  );
+  if (!agyReport) return enabled;
+  const hasAgy = enabled.some((row) => {
+    if (!row || typeof row !== "object") return false;
+    const sid = (row as { sourceId?: unknown }).sourceId;
+    return typeof sid === "string" && /^(antigravity|agy)$/i.test(sid);
+  });
+  return hasAgy ? enabled : [...enabled, agyReport];
+}
 export function usage() {
   const refresh = remember("local|usage", 300000, async () => {
-    const client = await localClient();
-    const r = await timed(client.listUsageReports(), undefined, client);
-    return Array.isArray(r?.reports) ? r.reports : [];
+    const [paseoRes, agyRes] = await Promise.allSettled([
+      (async () => {
+        const client = await localClient();
+        const r = await timed(client.listUsageReports(), undefined, client);
+        return Array.isArray(r?.reports) ? r.reports : [];
+      })(),
+      readAgyUsage(),
+    ]);
+    const paseoReports = paseoRes.status === "fulfilled" ? paseoRes.value : [];
+    const agyReport = agyRes.status === "fulfilled" ? agyRes.value : null;
+    if (paseoRes.status === "rejected" && !agyReport) throw paseoRes.reason;
+    return mergeUsageReports(paseoReports, agyReport);
   }).then((rows) => {
     usageRows = stripIcons(rows);
     return usageRows;

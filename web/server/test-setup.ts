@@ -20,6 +20,8 @@ process.env.PASEO_COMMAND_SETTINGS = join(root, "data", "settings.json");
 process.env.PASEO_COMMAND_AUTOMATIC_NAMES = "off";
 // Skill usage's one-time import reads Claude Code's transcripts from here (none), never this Mac's.
 process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
+// Tests never shell out to the user's real `agy` CLI unless a test injects its own runner.
+process.env.PASEO_COMMAND_AGY_USAGE = "off";
 process.on("exit", () => rmSync(root, { recursive: true, force: true }));
 // Tests never reach Linear's API, whatever the shell exports.
 delete process.env.LINEAR_API_KEY;

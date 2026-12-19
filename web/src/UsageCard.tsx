@@ -7,10 +7,31 @@ import { onAppBar, postAppBarState, type BarRect } from "./worldBridge";
 type Limit = {
   key: string;
   label: string;
+  summary?: boolean;
   pct?: number;
   amount?: string;
   reset?: string;
 };
+type UsageWindow = NonNullable<NonNullable<UsageReport["report"]>["windows"]>[number];
+
+/** Drops redundant non-summary windows that mirror a summary window's exact usage,
+ *  billing reset timestamp, and duration (such as Cursor's "Total" and "Cursor" when
+ *  there is no separate API usage pool). */
+export function dedupeWindows(windows: UsageWindow[]): UsageWindow[] {
+  const valid = windows.filter((w) => Number.isFinite(w.usedPct));
+  const summaries = valid.filter((w) => w.summary);
+  if (!summaries.length) return valid;
+  return valid.filter((w) => {
+    if (w.summary) return true;
+    return !summaries.some(
+      (s) =>
+        Boolean(s.resetsAt) &&
+        s.resetsAt === w.resetsAt &&
+        Math.abs(s.usedPct - w.usedPct) < 0.01 &&
+        (s.durationSeconds ?? 0) === (w.durationSeconds ?? 0),
+    );
+  });
+}
 const percent = (used: number) => Math.max(0, Math.min(100, used));
 const tone = (used: number) => (used > 85 ? "red" : used > 60 ? "amber" : "");
 const number = (value: number, unit?: string) =>
@@ -59,21 +80,22 @@ export function UsageCard({ reports, hosted = false }: { reports: UsageReport[];
     undefined,
   );
   const panelId = useId();
+  // Hide outdated/secondary accounts that Paseo marks disabled by default.
+  const visibleReports = reports.filter((r) => r.defaultEnabled !== false);
   // Accounts are named by the address's first part, unless two share it ("owen" at two companies).
-  const localParts = reports.map((r) => r.account?.label?.split("@")[0]);
-  const groups = reports.map((source, index) => {
+  const localParts = visibleReports.map((r) => r.account?.label?.split("@")[0]);
+  const groups = visibleReports.map((source, index) => {
     const report = source.report;
     const limits: Limit[] =
       report?.status === "available"
         ? [
-            ...(report.windows ?? [])
-              .filter((w) => Number.isFinite(w.usedPct))
-              .map((w) => ({
-                key: w.id,
-                label: w.label,
-                pct: w.usedPct,
-                reset: w.resetsAt,
-              })),
+            ...dedupeWindows(report.windows ?? []).map((w) => ({
+              key: w.id,
+              label: w.label,
+              summary: w.summary,
+              pct: w.usedPct,
+              reset: w.resetsAt,
+            })),
             ...(report.balances ?? []).map((b) => ({
               key: b.id,
               label: b.label,
@@ -103,12 +125,22 @@ export function UsageCard({ reports, hosted = false }: { reports: UsageReport[];
   });
   // Accounts with usage first; those that couldn't be read after them.
   groups.sort((a, b) => Number(!a.limits.length) - Number(!b.limits.length));
-  const meters = groups
-    .flatMap((g) =>
-      g.limits.map((limit) => ({ ...limit, key: `${g.key}:${limit.key}` })),
-    )
-    .filter((limit) => limit.pct !== undefined && Number.isFinite(limit.pct))
-    .slice(0, 4);
+  // Show each account's primary limit in the top bar first so no single multi-window
+  // provider crowds others out of the four compact meters, then fill remaining slots.
+  const primaryMeters: (Limit & { key: string })[] = [];
+  const secondaryMeters: (Limit & { key: string })[] = [];
+  for (const g of groups) {
+    const pctLimits = g.limits
+      .filter((limit) => limit.pct !== undefined && Number.isFinite(limit.pct))
+      .map((limit) => ({ ...limit, key: `${g.key}:${limit.key}` }));
+    if (!pctLimits.length) continue;
+    const primary = pctLimits.find((l) => l.summary) ?? pctLimits[0];
+    primaryMeters.push(primary);
+    for (const l of pctLimits) {
+      if (l !== primary) secondaryMeters.push(l);
+    }
+  }
+  const meters = [...primaryMeters, ...secondaryMeters].slice(0, 4);
   const reveal = () => {
     clearTimeout(closeTimer.current);
     setOpen(true);
@@ -122,13 +154,13 @@ export function UsageCard({ reports, hosted = false }: { reports: UsageReport[];
   useEffect(() => {
     if (!hosted) return;
     postAppBarState({
-      usage: reports.length
+      usage: visibleReports.length
         ? (meters.length ? meters : [{ pct: 0 }]).map((m) => ({ pct: percent(m.pct ?? 0), tone: tone(m.pct ?? 0) }))
         : [],
     });
     // The meters' values, not their array, decide when the bar is told again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hosted, meterKey, reports.length]);
+  }, [hosted, meterKey, visibleReports.length]);
   const reveal_ = useRef(reveal);
   reveal_.current = reveal;
   const leave_ = useRef(leave);
@@ -199,6 +231,7 @@ export function UsageCard({ reports, hosted = false }: { reports: UsageReport[];
       window.removeEventListener("scroll", scroll, true);
     };
   }, [open]);
+  if (!hosted && !visibleReports.length) return null;
   return (
     <>
       {!hosted && <button

@@ -210,6 +210,8 @@ export type UsageReport = {
   sourceId: string;
   sourceLabel: string;
   account?: { label?: string };
+  /** Paseo sets `defaultEnabled: false` on outdated/secondary harness logins hidden by default. */
+  defaultEnabled?: boolean;
   /** Each harness whose saved login for this account failed, and how. */
   loginErrors?: { harness?: string; report?: { problem?: UsageProblem } }[];
   report?: {
@@ -220,8 +222,10 @@ export type UsageReport = {
     windows?: {
       id: string;
       label: string;
+      summary?: boolean;
       usedPct: number;
       resetsAt?: string;
+      durationSeconds?: number;
       tone?: string;
     }[];
     balances?: {
