@@ -1,7 +1,7 @@
 /**
  * Customizable drag-and-drop workspace tiling (src/tiling/):
  *  - Single unified tab bar per tile listing every agent in the workspace, their
- *    forks and subagents, plus Files, Terminal and Browser (no duplicate top bar).
+ *    forks, plus Files, Terminal and Browser (no duplicate top bar).
  *  - Dragging tabs directly from any tile's tab bar to split left/right/top/bottom,
  *    stack in the center, or reorder in a pane's tab bar.
  *  - Multi-agent side-by-side rendering with independent stage bars and focused
@@ -44,7 +44,7 @@ const FORKS = [
   },
 ];
 
-async function openWorkspace(opts: { mac?: boolean; agent?: string } = {}) {
+async function openWorkspace(opts: { mac?: boolean; agent?: string; sub?: string } = {}) {
   const context = await newContext(browser);
   const page = await context.newPage();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -84,7 +84,9 @@ async function openWorkspace(opts: { mac?: boolean; agent?: string } = {}) {
   await page.route("**/api/changes?**", (route) =>
     route.fulfill({ json: { cwd: "/work/core-platform/api", branch: "api", baseRef: "main", mode: "all", tooLarge: false, files: [] } }),
   );
-  await page.goto(`${app.url}?agent=${opts.agent ?? "a-api-0"}`);
+  const query = new URLSearchParams({ agent: opts.agent ?? "a-api-0" });
+  if (opts.sub) query.set("sub", opts.sub);
+  await page.goto(`${app.url}?${query}`);
   await page.locator(".wt-workspace .wt-pane").first().waitFor();
   return { page, errors, close: () => context.close() };
 }
@@ -109,10 +111,10 @@ async function pointerDrag(
   await page.mouse.up();
 }
 
-test("single unified tab bar lists every agent, fork, subagent and tool; drag/drop builds custom split grids and + reopens closed tabs", async () => {
+test("single unified tab bar lists agents, forks and tools without subagents; drag/drop builds custom split grids and + reopens closed tabs", async () => {
   const { page, errors, close } = await openWorkspace({ mac: true });
 
-  // Single unified tab bar (no duplicate top workspace bar): all 3 agents, open fork, 2 subagents, plus Files/Terminal/Browser.
+  // Single unified tab bar (no duplicate top workspace bar): all 3 agents, open fork, plus Files/Terminal/Browser.
   assert.equal(await page.locator(".wt-pane").count(), 1);
   assert.equal(await page.locator(".wt-pane-head").count(), 1, "exactly one tab bar in single-pane view");
   await page.locator('.wt-tab[data-kind="fork"]', { hasText: "Why cache the token?" }).waitFor();
@@ -120,7 +122,7 @@ test("single unified tab bar lists every agent, fork, subagent and tool; drag/dr
     await page.locator('.wt-tab[data-kind="agent"] .wt-tab-label').allInnerTexts(),
     ["api agent 1", "api agent 2", "api agent 3"],
   );
-  assert.equal(await page.locator('.wt-tab[data-kind="subagent"]').count(), 2);
+  assert.equal(await page.locator('.wt-tab[data-kind="subagent"]').count(), 0);
   assert.deepEqual(
     await page.locator('.wt-tab[data-kind="tool"] .wt-tab-label').allInnerTexts(),
     ["Files", "Terminal", "Browser"],
@@ -232,6 +234,24 @@ test("single unified tab bar lists every agent, fork, subagent and tool; drag/dr
   await menu.getByRole("menuitem", { name: "Why cache the token?" }).click();
   await page.locator('.wt-pane[data-active-tab^="fork:"]').waitFor();
 
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+test("a subagent link reuses the parent tab, survives reload, and leaves no tab behind", async () => {
+  const { page, errors, close } = await openWorkspace({ sub: "a-api-0-sub-0" });
+  const parent = page.locator('.wt-pane[data-active-tab="agent:a-api-0"]');
+  const child = parent.locator('.subagent-session[data-subagent="a-api-0-sub-0"]');
+  await child.waitFor();
+  await parent.locator('.wt-tab[data-tab-id="tool:files"] .wt-tab-close').click();
+  assert.ok(await child.isVisible(), "closing another tab keeps the subagent open");
+  await page.reload();
+  await child.waitFor();
+  await parent.locator('.wt-tab[data-selected] .wt-tab-btn').click();
+  await parent.locator("#composer").waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("sub"), false);
+  await parent.locator(".wt-pane-add").click();
+  assert.equal(await page.locator('[data-tab-id^="subagent:"]').count(), 0);
   assert.deepEqual(errors, []);
   await close();
 });

@@ -130,7 +130,7 @@ import { FILES_ASK_EVENT, askFilesTab, type FilesAsk } from "./code/filesAsks";
 import { useOpenAgentMode } from "./agentModeStore";
 import { CrewMap } from "./crew/CrewMap";
 import { Session } from "./Session";
-import { SubagentSession, subagentOrder, subagentStatus, subagentWorking } from "./Subagents";
+import { SubagentSession } from "./Subagents";
 import type { State as FleetState } from "./model/fleet";
 import {
   activeTabInFocusedPane,
@@ -145,7 +145,6 @@ import {
   parseTabId,
   reconcileLayout,
   rosterTabId,
-  subagentTabId,
   toolTabId,
   totalTabs,
   type TabId,
@@ -931,7 +930,7 @@ function App() {
     [storedOpenTabsKey],
   );
 
-  // Build every available tab for this workspace (agents, forks, subagents, Roster on HQ, plus Files, Terminal, Browser).
+  // Build every available tab for this workspace (agents, forks, Roster on HQ, plus Files, Terminal, Browser).
   const agentBrowser = agent
     ? boardBrowsers.browsers[browserKey(agent.host, daemonAgentId(agent))]
     : undefined;
@@ -1134,25 +1133,6 @@ function App() {
           forkTone: st.tone,
         });
       }
-      const subs = subagentOrder(a.subagents ?? []);
-      let finishedShown = 0;
-      for (const s of subs) {
-        const sTab = subagentTabId(a.id, s.id);
-        const working = subagentWorking(s);
-        const isOpen = storedOpenTabs.has(sTab);
-        if (!working && !isOpen) {
-          if (finishedShown >= 3) continue;
-          finishedShown++;
-        }
-        const st = subagentStatus(s);
-        items.push({
-          id: sTab,
-          kind: "subagent",
-          label: s.name,
-          tooltip: `Subagent of ${name}`,
-          state: working ? "running" : st === "failed" ? "failed" : "idle",
-        });
-      }
     }
     if (agentHasRealWorkspace) {
       items.push({
@@ -1235,13 +1215,6 @@ function App() {
     tiledActive && focusedParsed?.kind === "fork"
       ? { agent: focusedParsed.agentId, id: focusedParsed.forkId }
       : null;
-  const effectiveShownSubagent =
-    tiledActive && focusedParsed?.kind === "subagent"
-      ? focusedParsed.subagentId
-      : selection?.type === "agent"
-        ? selection.subagent
-        : undefined;
-
   // Which tools are currently visible in any rendered tile (drives ⌘K entries and shortcuts).
   const visibleTabs = useMemo(() => {
     if (!tiledActive || !activeLayout) return new Set<TabId>();
@@ -1262,7 +1235,7 @@ function App() {
         ? "browser"
         : null;
 
-  // When selection switches via CrewSide / CrewMap / HQ rail / J-K / ⌘K, focus or open that agent/subagent tab in its workspace layout.
+  // When selection switches via CrewSide / CrewMap / HQ rail / J-K / ⌘K, show the parent tab even for subagent conversations.
   // Only react to actual navigation changes (never workspaceTabIds updates or mode toggles), so clicking Roster / Files / Terminal / Browser
   // or any other tab in a pane stays on that tab just like an agent tab.
   const selId = selection?.type === "agent" ? selection.id : undefined;
@@ -1279,7 +1252,7 @@ function App() {
     const firstSync = prevSel === undefined;
     lastSyncedByWsRef.current.set(tilingWsKey, navSel);
     const tabs = workspaceTabIdsRef.current;
-    const desired = selSub ? subagentTabId(selId, selSub) : agentTabId(selId);
+    const desired = agentTabId(selId);
     const current = getWorkspaceLayout(tilingWsKey, primaryTabId, tabs);
     const focused = activeTabInFocusedPane(current);
     const focusedP = parseTabId(focused);
@@ -1392,6 +1365,19 @@ function App() {
   const toggleCode = () =>
     tilingWsKey && primaryTabId && toggleWorkspaceTool(tilingWsKey, primaryTabId, "files", workspaceTabIds);
 
+  const syncSelectionForTab = useCallback((tabId: TabId) => {
+    const tab = parseTabId(tabId);
+    if (tab?.kind !== "agent" && tab?.kind !== "fork") return;
+    const cur = selected.current;
+    if (cur?.type === "agent" && cur.id === tab.agentId && !cur.subagent) return;
+    if (routing.current.hqShown) {
+      setHQSelection({ id: tab.agentId, subagent: undefined });
+      writeStore("hq:selected", tab.agentId);
+    } else {
+      setSelection({ type: "agent", id: tab.agentId });
+    }
+  }, []);
+
   // ⇧⌘F, ⇧⌘T, ⇧⌘B, ⌥⌘B, ⌘E/⇧⌘E, and ⇧⌘D (from anywhere, including the macOS app's View menu).
   useEffect(() => {
     const show = (tool: ToolKind) => {
@@ -1421,28 +1407,6 @@ function App() {
       if (macApp() && !routing.current.hqShown) postAppMenu("command");
       toggleWorkspaceTools(now.wsKey, now.primaryTab, now.initialTabs);
     });
-    const syncSelectionForTab = (tabId: TabId) => {
-      const nextTab = parseTabId(tabId);
-      const cur = selected.current;
-      const inHQ = routing.current.hqShown;
-      const applySel = (next: { id: string; subagent?: string }) => {
-        if (inHQ) setHQSelection({ id: next.id, subagent: next.subagent });
-        else setSelection({ type: "agent", id: next.id, ...(next.subagent ? { subagent: next.subagent } : {}) });
-      };
-      if (nextTab?.kind === "agent") {
-        if (cur?.type !== "agent" || cur.id !== nextTab.agentId || cur.subagent) {
-          applySel({ id: nextTab.agentId });
-        }
-      } else if (nextTab?.kind === "subagent") {
-        if (cur?.type !== "agent" || cur.id !== nextTab.agentId || cur.subagent !== nextTab.subagentId) {
-          applySel({ id: nextTab.agentId, subagent: nextTab.subagentId });
-        }
-      } else if (nextTab?.kind === "fork") {
-        if (cur?.type !== "agent" || cur.id !== nextTab.agentId || cur.subagent) {
-          applySel({ id: nextTab.agentId });
-        }
-      }
-    };
     const cycleTab = (delta: 1 | -1) => {
       const now = tilingRef.current;
       if (!now.tiled || !now.wsKey || !now.primaryTab || modalOpen()) return;
@@ -1503,7 +1467,7 @@ function App() {
       offComposer();
       window.removeEventListener("keydown", key);
     };
-  }, []);
+  }, [syncSelectionForTab]);
   // B and F, outside a text field: toggle Browser or Files in the workspace layout (Command and HQ).
   const boardKeys = useRef({ tiled: tiledActive, mac: macApp(), hasWorkspace: agentHasRealWorkspace, toggleBrowser, toggleCode });
   Object.assign(boardKeys.current, { tiled: tiledActive, mac: macApp(), hasWorkspace: agentHasRealWorkspace, toggleBrowser, toggleCode });
@@ -3860,6 +3824,20 @@ function App() {
     .sort((a, b) => tabEntries.indexOf(a.id) - tabEntries.indexOf(b.id))
     .forEach((c, n) => (paletteCommands[tabSlots[n]] = c));
 
+  // A subagent is a read-only view inside its parent's conversation, including in split layouts.
+  const subagentView = agent && subagent ? (
+    <SubagentSession
+      key={`${agent.id}:${subagent.id}`}
+      agent={agent}
+      subagent={subagent}
+      parentName={agentName(agent, agentWorkspace?.branch)}
+      hostName={hostLabelOf(agentWorkspace ?? agent)}
+      onParent={() => choose({ type: "agent", id: agent.id })}
+      onOpen={(id) => choose({ type: "agent", id: agent.id, subagent: id })}
+      onNotice={setNotice}
+    />
+  ) : null;
+
   // What the panel's detail shows (a conversation, New agent, a workspace or project, Add project), or, on Crew,
   // its conversation side (one copy at a time: the panel's is empty while Crew shows).
   const detailView = (
@@ -3902,19 +3880,8 @@ function App() {
                         if (id) setSelection({ type: "agent", id });
                       }}
                     />
-                  ) : agent && subagent ? (
-                    <SubagentSession
-                      key={`${agent.id}:${subagent.id}`}
-                      agent={agent}
-                      subagent={subagent}
-                      parentName={agentName(agent, workspaceOf(agent)?.branch)}
-                      hostName={hostLabelOf(workspaceOf(agent) ?? agent)}
-                      onParent={() => choose({ type: "agent", id: agent.id })}
-                      onOpen={(id) =>
-                        choose({ type: "agent", id: agent.id, subagent: id })
-                      }
-                      onNotice={setNotice}
-                    />
+                  ) : subagentView ? (
+                    subagentView
                   ) : agent ? (
                     <PeersContext.Provider value={peers}>
                       <Session
@@ -4017,37 +3984,19 @@ function App() {
     </>
   );
 
-  // Customizable tiling workspace shared by Command and HQ (agents, Roster on HQ, forks, subagents, Files, Terminal, Browser, and inline New agent drafts).
+  // Customizable tiling workspace shared by Command and HQ (agents, Roster on HQ, forks, Files, Terminal, Browser, and inline New agent drafts).
   const tiledWorkspaceNode =
     tiledActive && tilingWsKey && primaryTabId && activeLayout && agent ? (
       <TilingWorkspace
         items={workspaceTabs}
         layout={activeLayout}
         maximizedPaneId={maximizedPaneId}
-        onLayoutChange={(next) => {
+        onLayoutChange={(next, activated) => {
           setWorkspaceLayout(tilingWsKey, next);
-          const nextTab = parseTabId(activeTabInFocusedPane(next));
-          const applySel = (id: string, sub?: string) => {
-            if (tiledHQ) {
-              setHQSelection({ id, subagent: sub });
-              writeStore("hq:selected", id);
-            } else {
-              setSelection({ type: "agent", id, ...(sub ? { subagent: sub } : {}) });
-            }
-          };
-          if (nextTab?.kind === "agent") {
-            if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent) {
-              applySel(nextTab.agentId);
-            }
-          } else if (nextTab?.kind === "subagent") {
-            if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent !== nextTab.subagentId) {
-              applySel(nextTab.agentId, nextTab.subagentId);
-            }
-          } else if (nextTab?.kind === "fork") {
-            if (selection?.type !== "agent" || selection.id !== nextTab.agentId || selection.subagent) {
-              applySel(nextTab.agentId);
-            }
-          }
+          // Resizing or closing a background tab mustn't dismiss the subagent being read.
+          const active = activeTabInFocusedPane(next);
+          if (!activated && subagentView && active === primaryTabId && visibleTabs.has(active)) return;
+          syncSelectionForTab(active);
         }}
         onToggleMaximize={(paneId) => setMaximizedPane(tilingWsKey, paneId)}
         onResetLayout={() => resetWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds)}
@@ -4153,6 +4102,7 @@ function App() {
             );
           }
           if (parsed.kind === "agent") {
+            if (subagentView && parsed.agentId === agent.id) return subagentView;
             const tabAgent = wsAgents.find((a) => a.id === parsed.agentId) ?? agents.find((a) => a.id === parsed.agentId);
             if (!tabAgent) return null;
             const tabWs = workspaceOf(tabAgent);
@@ -4202,11 +4152,7 @@ function App() {
                       });
                     }}
                     onNewAgent={() => openWorkspaceDraft(paneId, false, tiledHQ ? hqDefaultDispatchTarget() : undefined)}
-                    onOpenSubagent={(subId) => {
-                      openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active", workspaceTabIds);
-                      if (tiledHQ) openLead(tabAgent.id, subId);
-                      else choose({ type: "agent", id: tabAgent.id, subagent: subId });
-                    }}
+                    onOpenSubagent={(subId) => choose({ type: "agent", id: tabAgent.id, subagent: subId })}
                   />
                 </PeersContext.Provider>
               </AgentTileDecor>
@@ -4233,29 +4179,6 @@ function App() {
                 onClosed={(closedId) =>
                   closeWorkspaceTab(tilingWsKey, primaryTabId, forkTabId(tabAgent.id, closedId), workspaceTabIds)
                 }
-                onNotice={setNotice}
-              />
-            );
-          }
-          if (parsed.kind === "subagent") {
-            const tabAgent = wsAgents.find((a) => a.id === parsed.agentId) ?? agents.find((a) => a.id === parsed.agentId);
-            const sub = tabAgent?.subagents?.find((s) => s.id === parsed.subagentId);
-            if (!tabAgent || !sub) return null;
-            return (
-              <SubagentSession
-                key={`${tabAgent.id}:${sub.id}`}
-                agent={tabAgent}
-                subagent={sub}
-                parentName={agentName(tabAgent, workspaceOf(tabAgent)?.branch)}
-                hostName={hostLabelOf(workspaceOf(tabAgent) ?? tabAgent)}
-                onParent={() => {
-                  openWorkspaceTab(tilingWsKey, primaryTabId, agentTabId(tabAgent.id), "active", workspaceTabIds);
-                  choose({ type: "agent", id: tabAgent.id });
-                }}
-                onOpen={(subId) => {
-                  openWorkspaceTab(tilingWsKey, primaryTabId, subagentTabId(tabAgent.id, subId), "active", workspaceTabIds);
-                  choose({ type: "agent", id: tabAgent.id, subagent: subId });
-                }}
                 onNotice={setNotice}
               />
             );
@@ -4351,11 +4274,7 @@ function App() {
                 questions={questionAgents}
                 asking={asking}
                 unread={unread}
-                selection={
-                  selection?.type === "agent" && effectiveShownSubagent
-                    ? { ...selection, subagent: effectiveShownSubagent }
-                    : selection
-                }
+                selection={selection}
                 select={choose}
                 workingOn={workingOn}
                 detail={detailView}

@@ -1,19 +1,19 @@
 /**
  * Shared metadata types and icon glyphs for workspace tiling tabs
- * (agents, reply forks, subagents, Files, Terminal, and Browser).
+ * (agents, reply forks, Files, Terminal, and Browser).
  */
 import type { CSSProperties } from "react";
-import { Bot, FolderTree, GitFork, Globe, SquarePen, Terminal, Users } from "lucide-react";
+import { FolderTree, GitFork, Globe, SquarePen, Terminal, Users } from "lucide-react";
 import type { State } from "../model/fleet";
 import { ProviderIcon } from "../ui";
 import type { TabId, ToolKind } from "./layout";
 
 export type WorkspaceTabItem = {
   id: TabId;
-  kind: "agent" | "fork" | "subagent" | "tool" | "roster" | "draft";
+  kind: "agent" | "fork" | "tool" | "roster" | "draft";
   label: string;
   tooltip?: string;
-  /** Agent/subagent live state (drives the status dot colour and pulse). */
+  /** Agent live state (drives the status dot colour and pulse). */
   state?: State;
   /** Agent provider string (e.g. "claude/...", "codex/...") for provider logo glyph. */
   provider?: string;
@@ -44,13 +44,6 @@ export function TabGlyph({ item }: { item: WorkspaceTabItem }) {
       <span className="wt-glyph-fork" style={style} data-tone={item.forkTone} aria-hidden="true">
         <i className="wt-dot wt-dot-fork" />
         <GitFork size={11} />
-      </span>
-    );
-  }
-  if (item.kind === "subagent") {
-    return (
-      <span className="wt-glyph-sub" data-state={item.state ?? "idle"} aria-hidden="true">
-        <Bot size={13} />
       </span>
     );
   }

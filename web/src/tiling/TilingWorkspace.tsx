@@ -1,8 +1,8 @@
 /**
  * Drag-and-drop binary-split tiling workspace for Paseo Command.
  *
- * Every available workspace tab — all workspace agents, their reply forks and
- * subagents, plus Files, Terminal and Browser — lives directly inside the tiles'
+ * Every available workspace tab — all workspace agents, their reply forks,
+ * plus Files, Terminal and Browser — lives directly inside the tiles'
  * single unified tab bars (no duplicate top workspace bar). Drag any tab onto
  * any tile's edge to split left/right/top/bottom, onto a tile's center or tab
  * bar to stack/reorder, or ⌥-click a tab to split it to the right. Closed tabs
@@ -95,7 +95,7 @@ export function TilingWorkspace({
   items: WorkspaceTabItem[];
   layout: WorkspaceLayout;
   maximizedPaneId: string | null;
-  onLayoutChange: (next: WorkspaceLayout) => void;
+  onLayoutChange: (next: WorkspaceLayout, activated?: boolean) => void;
   onToggleMaximize: (paneId: string | null) => void;
   onResetLayout: () => void;
   onNewAgent?: (paneId: string, splitRight?: boolean) => void;
@@ -374,7 +374,7 @@ export function TilingWorkspace({
                           onLayoutChange(dropTab(layout, tabId, pane.id, "right"));
                           return;
                         }
-                        onLayoutChange(activateTab(layout, pane.id, tabId));
+                        onLayoutChange(activateTab(layout, pane.id, tabId), true);
                       }}
                     >
                       <TabGlyph item={meta} />

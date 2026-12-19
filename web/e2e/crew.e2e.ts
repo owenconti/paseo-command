@@ -1095,9 +1095,12 @@ test("the crew list holds each agent's forks and subagents, folded; each opens i
   await waitFor(() => tree.getByRole("button", { name: /Why open a PR now\?/ }).getAttribute("aria-current"), (v) => v === null, "fork unfocused when main card clicked");
   await page.locator('.wt-tab[data-tab-id^="fork:"] .wt-tab-close').click();
   await pane.waitFor({ state: "detached" });
-  // A subagent opens its own tab; the card goes back to the agent's.
+  // A subagent opens inside its parent's tab. The card goes back to the conversation.
+  const tabs = page.locator(".wt-tab");
+  const beforeSub = await tabs.allTextContents();
   await tree.locator(".crew-tree-sub").first().click();
-  await page.getByText("Subagent of").waitFor();
+  await page.locator('.wt-pane[data-active-tab="agent:a-api-0"] .subagent-session').waitFor();
+  assert.deepEqual(await tabs.allTextContents(), beforeSub);
   assert.equal(await tree.locator(".crew-tree-sub").first().getAttribute("aria-current"), "true");
   await card.click();
   await page.getByText("Subagent of").waitFor({ state: "detached" });

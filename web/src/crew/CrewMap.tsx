@@ -403,7 +403,11 @@ export function CrewMap(props: Props) {
           openSubagent={(key, subagent) => {
             if (props.blocked) return;
             const s = targetSelection({ kind: "agent", key }, snapshot);
-            if (s?.type === "agent") props.select({ ...s, subagent });
+            if (s?.type === "agent") {
+              props.select({ ...s, subagent });
+              // The same subagent may still be selected behind a tool tab.
+              props.onFocusAgent?.(s.id);
+            }
           }}
           openFork={
             props.onOpenFork

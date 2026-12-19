@@ -2,7 +2,7 @@
  * Pure binary-split tiling layout model for a workspace's Command view.
  *
  * All available workspace tabs — every agent in the workspace, their reply
- * forks and subagents, and the workspace tools (Files, Terminal, Browser) —
+ * forks, and the workspace tools (Files, Terminal, Browser) —
  * live directly in the panes' unified tab bars (no duplicate top bar).
  * Users drag any tab onto any pane's edge to split, center/tab bar to stack
  * or reorder, or close tabs into `closed` (re-openable via any pane's + menu).
@@ -22,7 +22,6 @@ export type SplitDir = "row" | "col";
 export type ParsedTab =
   | { kind: "agent"; agentId: string }
   | { kind: "fork"; agentId: string; forkId: string }
-  | { kind: "subagent"; agentId: string; subagentId: string }
   | { kind: "tool"; tool: ToolKind }
   | { kind: "roster" }
   | { kind: "draft"; draftId: string };
@@ -61,8 +60,6 @@ export const MAX_RATIO = 0.85;
 export const agentTabId = (agentId: string): TabId => `agent:${encodeURIComponent(agentId)}`;
 export const forkTabId = (agentId: string, forkId: string): TabId =>
   `fork:${encodeURIComponent(agentId)}:${encodeURIComponent(forkId)}`;
-export const subagentTabId = (agentId: string, subagentId: string): TabId =>
-  `subagent:${encodeURIComponent(agentId)}:${encodeURIComponent(subagentId)}`;
 export const toolTabId = (tool: ToolKind): TabId => `tool:${tool}`;
 export const rosterTabId = (): TabId => "roster";
 export const draftTabId = (draftId: string): TabId => `draft:${encodeURIComponent(draftId)}`;
@@ -91,14 +88,6 @@ export function parseTabId(id: TabId): ParsedTab | null {
     const agentId = decode(rest.slice(0, sep));
     const forkId = decode(rest.slice(sep + 1));
     return agentId && forkId ? { kind: "fork", agentId, forkId } : null;
-  }
-  if (id.startsWith("subagent:")) {
-    const rest = id.slice("subagent:".length);
-    const sep = rest.indexOf(":");
-    if (sep <= 0) return null;
-    const agentId = decode(rest.slice(0, sep));
-    const subagentId = decode(rest.slice(sep + 1));
-    return agentId && subagentId ? { kind: "subagent", agentId, subagentId } : null;
   }
   if (id.startsWith("draft:")) {
     const draftId = decode(id.slice("draft:".length));
@@ -572,7 +561,7 @@ export function setSplitRatio(layout: WorkspaceLayout, splitId: string, ratio: n
 /**
  * Reconciles `layout` against the live ordered `availableTabs` for the workspace:
  *  - Drops tabs no longer in `availableTabs` (or `keepOpen`, e.g. still-loading forks).
- *  - Automatically surfaces newly-arrived workspace tabs (agents, forks, subagents, tools)
+ *  - Automatically surfaces newly-arrived workspace tabs (agents, forks, tools)
  *    that aren't open and weren't explicitly dismissed into `closed`, without stealing focus.
  *  - Returns the exact same `layout` reference when nothing changed (safe for React memo/effects).
  */
@@ -636,7 +625,7 @@ export function reconcileLayout(
     const parsed = parseTabId(tab);
     const focused = findPane(root, layout.focusedPane) ?? panes[0];
     let target: TilePane;
-    if (parsed && (parsed.kind === "fork" || parsed.kind === "subagent")) {
+    if (parsed?.kind === "fork") {
       target = findPaneWithTab(root, agentTabId(parsed.agentId)) ?? focused;
     } else {
       target = focused;

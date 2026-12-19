@@ -79,17 +79,6 @@ body[data-tiling-drag="true"] * {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--fork, var(--accent));
 }
-.wt-glyph-sub {
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-3);
-}
-.wt-glyph-sub[data-state="running"] {
-  color: var(--crew-running, var(--green));
-}
-.wt-glyph-sub[data-state="failed"] {
-  color: var(--crew-failed, var(--red));
-}
 
 /* ── Flat-positioned tiling canvas & split dividers ─────────────────── */
 .wt-canvas {

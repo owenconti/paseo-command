@@ -210,10 +210,11 @@ and GitHub publication; report the published version and release link.
   daemon records a parent. Dispatch reply opens an editable New agent brief with its own draft.
   Tests include `server/api/hq.test.ts` and `e2e/crew.e2e.ts`.
 - Workspace tiling (`web/src/tiling/layout.ts`, `store.ts`, `WorkspaceBar.tsx`, `TilingWorkspace.tsx`, `tiling.css`):
-  On Command, every open agent renders inside its workspace's customizable binary-split tiling canvas (`tiling:workspaces`
+  On Command and HQ, every open agent renders inside its workspace's customizable binary-split tiling canvas (`tiling:workspaces`
   in localStorage, per workspace, LRU 200). All available workspace tabs — every workspace agent, their reply forks
-  (`TiledForkPane`) and subagents, plus `Files`, `Terminal` and `Browser` — live directly in each tile's single unified
-  tab bar (no duplicate top bar). Clicking switches tabs in a pane (`⌥`-click splits right; tool shortcuts and fork markers
+  (`TiledForkPane`), plus `Files`, `Terminal` and `Browser` — live directly in each tile's single unified
+  tab bar. Subagents open inside their parent's tab from the crew list or conversation and never get tabs of their own.
+  Clicking switches tabs in a pane (`⌥`-click splits right; tool shortcuts and fork markers
   split beside a single pane); pointer-dragging any tab splits left/right/top/bottom, stacks in a pane's center, or reorders
   in a pane's tab bar. Closed tabs (`layout.closed`) remain re-openable/draggable from any pane's `+` menu alongside New agent
   and Reset layout. Panes render flat from `computeGeometry` sorted by `pane.id` so splits/collapses never unmount surviving

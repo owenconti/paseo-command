@@ -24,18 +24,15 @@ import {
   replaceTab,
   rosterTabId,
   setSplitRatio,
-  subagentTabId,
   toolTabId,
   totalTabs,
 } from "./layout";
 
-test("tab ID encoding round-trips agents, forks, subagents, and tools even with colons and pipes", () => {
+test("tab ID encoding round-trips agents, forks, and tools even with colons and pipes", () => {
   const a = agentTabId("remote:host|a:1");
   assert.deepEqual(parseTabId(a), { kind: "agent", agentId: "remote:host|a:1" });
   const f = forkTabId("remote|a1", "fork:42");
   assert.deepEqual(parseTabId(f), { kind: "fork", agentId: "remote|a1", forkId: "fork:42" });
-  const s = subagentTabId("a1", "sub:7");
-  assert.deepEqual(parseTabId(s), { kind: "subagent", agentId: "a1", subagentId: "sub:7" });
   assert.deepEqual(parseTabId(toolTabId("files")), { kind: "tool", tool: "files" });
   assert.deepEqual(parseTabId(toolTabId("terminal")), { kind: "tool", tool: "terminal" });
   assert.deepEqual(parseTabId(toolTabId("browser")), { kind: "tool", tool: "browser" });
@@ -218,6 +215,17 @@ test("setSplitRatio clamps ratios and reconcileLayout prunes stale tabs, surface
   const fallback = reconcileLayout(pruned, [a2], a2);
   assert.deepEqual(allPanes(fallback.root)[0].tabs, [a2]);
   assert.strictEqual(reconcileLayout(fallback, [], a2), fallback);
+});
+
+test("saved subagent tabs disappear from panes and closed tabs without losing the rest of the layout", () => {
+  const parent = agentTabId("a1");
+  const files = toolTabId("files");
+  const old = defaultLayout(parent, [parent, "subagent:a1:one", "subagent:a1:two"]);
+  const split = dropTab(old, "subagent:a1:two", "p1", "right");
+  assert.deepEqual(parseStoredLayout({ ...split, closed: [files, "subagent:a1:three"] }), {
+    ...defaultLayout(parent),
+    closed: [files],
+  });
 });
 
 test("parseStoredLayout deduplicates tabs across root and closed, rejects corrupt entries, and validates focus", () => {
