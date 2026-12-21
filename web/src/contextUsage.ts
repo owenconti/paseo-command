@@ -1,4 +1,4 @@
-/** A conversation's context window, as the session header's meter says it (ContextMeter.tsx). Pure. */
+/** A conversation's context window, as the composer's meter shows it (ContextMeter.tsx). Pure. */
 export type Usage = {
   InputTokens?: number;
   OutputTokens?: number;

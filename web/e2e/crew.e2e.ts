@@ -394,11 +394,22 @@ test("the conversation's chat input shows how full its context window is, and wo
   const meter = page.locator(".crew-detail .composer2 .context-meter");
   await meter.waitFor();
   assert.equal(await page.locator(".crew-detail .session-header .context-meter").count(), 0, "usage moved out of the header");
-  assert.match((await meter.textContent())!, /150k \/ 200k · 75%$/);
+  assert.equal(await meter.textContent(), "", "no inline token counts or percentage");
+  assert.equal(await meter.getAttribute("aria-valuetext"), "150k / 200k · 75%");
+  assert.equal(await meter.getAttribute("aria-label"), "Context window");
+  assert.ok((await meter.boundingBox())!.width <= 24);
+  assert.equal(await meter.evaluate((el) => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
   assert.equal(await meter.getAttribute("data-level"), "high");
   assert.ok(Number(await meter.locator(".context-ring-fill").getAttribute("stroke-dasharray").then((d) => d!.split(" ")[0])) > 0);
   await meter.hover();
   await page.waitForFunction(() => /^Context: 150,000 of 200,000 tokens \(75%\); last turn 1\.2k in · 48k cached · 900 out · \$0\.40/.test(document.querySelector(".tooltip.shown")?.textContent ?? ""));
+  await page.mouse.move(0, 0);
+  await page.locator(".tooltip.shown").waitFor({ state: "hidden" });
+  await meter.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await page.locator(".tooltip.shown", { hasText: "150,000 of 200,000 tokens (75%)" }).waitFor();
+  await page.keyboard.press("Escape");
   // Workspace status medallions live in the header alongside the workspace branch/links, not down in .crew-stage.
   await page.locator(".crew-detail .session-links .session-medals .crew-medals").waitFor();
   assert.equal(await page.locator(".crew-detail .crew-stage .crew-medals").count(), 0);
@@ -413,6 +424,18 @@ test("the conversation's chat input shows how full its context window is, and wo
   await hostChip.waitFor();
   const remoteHost = (await hostChip.textContent())?.trim();
   assert.ok(remoteHost && remoteHost !== "local" && remoteHost !== "remote host", `expected resolved remote host label, got ${remoteHost}`);
+  await page.context().close();
+});
+
+test("without a context limit, the composer keeps last-turn details in a tooltip", async () => {
+  const page = await open({ usage: { OutputTokens: 2400, CostUsd: 1.25 } });
+  await page.locator('.crew-node[data-state="idle"]').first().click();
+  const usage = page.getByRole("img", { name: "Last turn usage" });
+  await usage.waitFor();
+  assert.equal(await usage.textContent(), "");
+  assert.equal(await usage.locator(".context-ring").count(), 0);
+  await usage.hover();
+  await page.locator(".tooltip.shown", { hasText: "Last turn: 2.4k out · $1.25" }).waitFor();
   await page.context().close();
 });
 

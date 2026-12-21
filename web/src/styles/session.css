@@ -136,10 +136,14 @@
 }
 /* The context window (ContextMeter.tsx): a ring filling with it, amber from 70%, red from 90%. */
 .context-meter {
-  cursor: default;
-}
-.context-ring {
+  display: inline-grid;
   flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  cursor: default;
 }
 .context-ring circle {
   fill: none;
@@ -153,16 +157,8 @@
   stroke-linecap: round;
   transition: stroke-dasharray 0.4s var(--ease-out, ease-out);
 }
-.context-meter[data-level="high"] {
-  color: var(--amber-text);
-  background: var(--amber-soft);
-}
 .context-meter[data-level="high"] .context-ring-fill {
   stroke: var(--amber);
-}
-.context-meter[data-level="full"] {
-  color: var(--red-text);
-  background: var(--red-soft);
 }
 .context-meter[data-level="full"] .context-ring-fill {
   stroke: var(--red);

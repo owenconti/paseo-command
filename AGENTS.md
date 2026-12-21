@@ -735,12 +735,12 @@ and GitHub publication; report the published version and release link.
   in that folder; only paths that host's own transcript gave, `rememberTimelineImages(items, <server id>)`, or its prompt
   attachments; PNG, JPEG, GIF or WebP by their header, 20 MB at most; never this Mac's same-named file). Tests:
   `server/remoteImage.test.ts`, `src/imageSource.test.ts`.
-- A conversation's context window (`web/src/ContextMeter.tsx`, pure `contextUsage.ts`): its header (Crew's drawer, or the side panel's
-  beside the other tabs) shows a ring filling with the window and "476k / 1M · 48%", amber from 70% and red
+- A conversation's context window (`web/src/ContextMeter.tsx`, pure `contextUsage.ts`): the composer shows just
+  a small ring filling with the window, amber from 70% and red
   from 90%, from the daemon's `lastUsage.contextWindowUsedTokens` / `contextWindowMaxTokens` (`ContextUsedTokens`,
   `ContextMaxTokens` in `LastUsage`: `agentDetail` in `server/api/agents.ts`, `inspectOf` in `server/rows.ts`; live as the
-  feed pushes the record); its tooltip (`data-summary`) gives the exact tokens and the last turn's in, cached, out and cost.
-  Where the daemon doesn't report the window, the last turn's cost and output, as before. Tests: `src/contextUsage.test.ts`,
+  feed pushes the record). Hover or focus the ring for exact token counts, percentage and last-turn usage and cost.
+  If only last-turn usage is known, a chart icon offers those details without a fill level. Tests: `src/contextUsage.test.ts`,
   `e2e/crew.e2e.ts`.
 - A conversation's settings (`web/src/composer/AgentControls.tsx`, beside the composer's +): before its first turn the model,
   thinking, mode and features are controls; once it has started the model, thinking and features are a muted line (kept fixed,
