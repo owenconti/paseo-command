@@ -15,7 +15,7 @@ export type SideItem = {
   /** The map's order: its place among the agents (host, project, workspace, age). */
   order: number;
 };
-export type SideGroupOf<T> = { key: string; label: string; items: T[] };
+export type SideGroupOf<T> = { key: string; label: string; items: T[]; groups?: SideGroupOf<T>[] };
 
 /** The states the Status grouping gathers, in its order: those needing you first. */
 export const STATUS_GROUPS: { key: string; label: string; states: State[] }[] = [
@@ -37,14 +37,11 @@ export function sortItems<T extends SideItem>(items: T[], sort: SideSort): T[] {
   );
 }
 
-/** The groups, each sorted; a group's place is its first item's in the map's order (status: needing you first). */
-export function groupItems<T extends SideItem>(items: T[], group: SideGroup, sort: SideSort): SideGroupOf<T>[] {
-  if (group === "none") return [{ key: "all", label: "", items: sortItems(items, sort) }];
+/** One level's groups, unsorted inside, in that grouping's order. */
+function bucket<T extends SideItem>(items: T[], group: Exclude<SideGroup, "none">): { key: string; label: string; items: T[] }[] {
   if (group === "status")
-    return STATUS_GROUPS.map((g) => ({ key: g.key, label: g.label, items: sortItems(items.filter((i) => g.states.includes(i.state)), sort) })).filter(
-      (g) => g.items.length,
-    );
-  const groups = new Map<string, SideGroupOf<T> & { first: number }>();
+    return STATUS_GROUPS.map((g) => ({ key: g.key, label: g.label, items: items.filter((i) => g.states.includes(i.state)) })).filter((g) => g.items.length);
+  const groups = new Map<string, { key: string; label: string; items: T[]; first: number }>();
   for (const item of items) {
     const [key, label] =
       group === "host"
@@ -57,9 +54,24 @@ export function groupItems<T extends SideItem>(items: T[], group: SideGroup, sor
     g.first = Math.min(g.first, item.order);
     groups.set(key, g);
   }
-  // Projects by name (as the map has them within a host); hosts in the map's (the user's) order.
-  const list = [...groups.values()].sort((a, b) =>
-    group === "project" ? (a.key === "project:" ? 1 : b.key === "project:" ? -1 : a.label.localeCompare(b.label, undefined, { sensitivity: "base" })) : a.first - b.first,
-  );
-  return list.map(({ key, label, items }) => ({ key, label, items: sortItems(items, sort) }));
+  // Projects by name (as the map has them within a host), "Without a project" last; hosts in the map's (the user's) order.
+  return [...groups.values()]
+    .sort((a, b) =>
+      group === "project" ? (a.key === "project:" ? 1 : b.key === "project:" ? -1 : a.label.localeCompare(b.label, undefined, { sensitivity: "base" })) : a.first - b.first,
+    )
+    .map(({ key, label, items }) => ({ key, label, items }));
+}
+
+/**
+ * The groups, agents sorted within the innermost. With `then` (not "none", nor `group`), each group holds `groups` of
+ * its own, keyed `<outer key>|<inner key>` so each folds alone (a project under one host, not under another); its
+ * `items` are then all of its agents, in its inner groups' order.
+ */
+export function groupItems<T extends SideItem>(items: T[], group: SideGroup, sort: SideSort, then: SideGroup = "none"): SideGroupOf<T>[] {
+  if (group === "none") return [{ key: "all", label: "", items: sortItems(items, sort) }];
+  return bucket(items, group).map((g) => {
+    if (then === "none" || then === group) return { ...g, items: sortItems(g.items, sort) };
+    const groups = bucket(g.items, then).map((x) => ({ key: `${g.key}|${x.key}`, label: x.label, items: sortItems(x.items, sort) }));
+    return { ...g, items: groups.flatMap((x) => x.items), groups };
+  });
 }

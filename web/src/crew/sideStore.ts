@@ -7,6 +7,7 @@ const HIDDEN = "crew:sideHidden";
 const WIDTH = "crew:sideWidth";
 const GROUP = "crew:sideGroup";
 const SORT = "crew:sideSort";
+const THEN = "crew:sideThen";
 export const SIDE = { width: 300, min: 240, max: 480 };
 
 /** By project (across hosts, by name: the default), by state (those needing you first), by host, or not at all. */
@@ -24,11 +25,20 @@ export const SIDE_SORTS: { value: SideSort; label: string }[] = [
   { value: "created", label: "Created" },
 ];
 
-type State = { hidden: boolean; group: SideGroup; sort: SideSort };
+/** `then`: a second level inside each group (Host then Project…), "none" by default; never the same as `group`, and
+ *  "none" while `group` is. */
+type State = { hidden: boolean; group: SideGroup; then: SideGroup; sort: SideSort };
 const pick = <T extends string>(v: unknown, of: { value: T }[], fallback: T): T => (of.some((o) => o.value === v) ? (v as T) : fallback);
+/** The second level a first level allows: none under none, nor the same grouping twice. */
+export const validThen = (group: SideGroup, then: SideGroup): SideGroup => (group === "none" || then === group ? "none" : then);
+/** Then by's choices under a Group by: None, then the other groupings. */
+export const thenChoices = (group: SideGroup) =>
+  group === "none" ? [] : [SIDE_GROUPS.find((o) => o.value === "none")!, ...SIDE_GROUPS.filter((o) => o.value !== "none" && o.value !== group)];
+const savedGroup = pick(readStore<unknown>(GROUP, "project"), SIDE_GROUPS, "project");
 let state: State = {
   hidden: readStore<boolean>(HIDDEN, false) === true,
-  group: pick(readStore<unknown>(GROUP, "project"), SIDE_GROUPS, "project"),
+  group: savedGroup,
+  then: validThen(savedGroup, pick(readStore<unknown>(THEN, "none"), SIDE_GROUPS, "none")),
   sort: pick(readStore<unknown>(SORT, "recent"), SIDE_SORTS, "recent"),
 };
 const listeners = new Set<() => void>();
@@ -36,6 +46,7 @@ function set(next: Partial<State>): void {
   state = { ...state, ...next };
   if ("hidden" in next) writeStore(HIDDEN, state.hidden);
   if ("group" in next) writeStore(GROUP, state.group);
+  if ("then" in next) writeStore(THEN, state.then);
   if ("sort" in next) writeStore(SORT, state.sort);
   listeners.forEach((l) => l());
 }
@@ -43,7 +54,12 @@ function set(next: Partial<State>): void {
 export const crewSideHidden = () => state.hidden;
 export const setCrewSideHidden = (hidden: boolean) => hidden !== state.hidden && set({ hidden });
 export const toggleCrewSide = () => set({ hidden: !state.hidden });
-export const setCrewSideGroup = (group: SideGroup) => set({ group });
+/** A Group by equal to Then by (or None) resets Then by to None, so the two levels never say the same. */
+export const setCrewSideGroup = (group: SideGroup) => {
+  const then = validThen(group, state.then);
+  set(then === state.then ? { group } : { group, then });
+};
+export const setCrewSideThen = (then: SideGroup) => set({ then: validThen(state.group, then) });
 export const setCrewSideSort = (sort: SideSort) => set({ sort });
 
 const subscribe = (l: () => void) => {

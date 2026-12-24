@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { groupItems, type SideItem } from "./sideList";
+import { thenChoices, validThen } from "./sideStore";
 
 const local = { key: "local", name: "Local", local: true };
 const lab = { key: "srv", name: "diagonal-lab-1", local: false };
@@ -33,4 +34,66 @@ test("by status, needing you first; by host in the map's order; or not at all", 
     ["diagonal-lab-1", ["c", "d"]],
   ]);
   assert.deepEqual(shape(groupItems(items, "none", "recent")), [["", ["b", "c", "a", "d"]]]);
+});
+
+const shape2 = (g: ReturnType<typeof groupItems>) =>
+  g.map((x) => [x.label, x.groups ? x.groups.map((y) => [y.key, y.label, y.items.map((i) => i.key)]) : x.items.map((i) => i.key)]);
+
+test("host then project: each host's projects by name, Without a project last, agents sorted inside", () => {
+  const more = [...items, item("e", { order: 4, host: lab, project: { key: "p3", name: "Diagonal-HQ/diagonal" }, prompted: "2026-11-20T12:00:00Z" })];
+  const groups = groupItems(more, "host", "recent", "project");
+  assert.deepEqual(shape2(groups), [
+    [
+      "Local",
+      [
+        ["host:local|project:diagonal-hq/diagonal", "diagonal-hq/diagonal", ["a"]],
+        ["host:local|project:paseo-command", "paseo-command", ["b"]],
+      ],
+    ],
+    [
+      "diagonal-lab-1",
+      [
+        ["host:srv|project:diagonal-hq/diagonal", "Diagonal-HQ/diagonal", ["e", "c"]],
+        ["host:srv|project:", "Without a project", ["d"]],
+      ],
+    ],
+  ]);
+  // The outer group keeps all its agents, in its inner groups' order; its key stays the one-level key.
+  assert.deepEqual(groups[1].key, "host:srv");
+  assert.deepEqual(groups[1].items.map((i) => i.key), ["e", "c", "d"]);
+});
+
+test("status then host: needing you first, hosts in the map's order; project then status", () => {
+  assert.deepEqual(shape2(groupItems(items, "status", "created", "host")), [
+    ["Needs you", [["status:needs|host:srv", "diagonal-lab-1", ["c"]]]],
+    ["Working", [["status:running|host:local", "Local", ["b"]]]],
+    [
+      "Idle",
+      [
+        ["status:idle|host:local", "Local", ["a"]],
+        ["status:idle|host:srv", "diagonal-lab-1", ["d"]],
+      ],
+    ],
+  ]);
+  assert.deepEqual(shape2(groupItems(items, "project", "recent", "status"))[0], [
+    "diagonal-hq/diagonal",
+    [
+      ["project:diagonal-hq/diagonal|status:needs", "Needs you", ["c"]],
+      ["project:diagonal-hq/diagonal|status:idle", "Idle", ["a"]],
+    ],
+  ]);
+});
+
+test("then by none, or the same as group by, is one level as before", () => {
+  assert.deepEqual(groupItems(items, "project", "recent", "none"), groupItems(items, "project", "recent"));
+  assert.deepEqual(groupItems(items, "host", "recent", "host"), groupItems(items, "host", "recent"));
+  assert.deepEqual(groupItems(items, "none", "recent", "host"), groupItems(items, "none", "recent"));
+});
+
+test("Then by is never Group by, and none under none", () => {
+  assert.equal(validThen("host", "host"), "none");
+  assert.equal(validThen("none", "project"), "none");
+  assert.equal(validThen("host", "project"), "project");
+  assert.deepEqual(thenChoices("host").map((o) => o.value), ["none", "project", "status"]);
+  assert.deepEqual(thenChoices("none"), []);
 });

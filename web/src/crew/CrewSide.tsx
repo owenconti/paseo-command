@@ -1,6 +1,7 @@
 /** The crew as a list down the Command tab's left (the user's ask: a persistent sidebar beside the conversation; the Crew
  *  tab keeps the map). After Paseo's app and T3 Code: no host level; its agents grouped by project (across hosts, by
- *  name), status, host or not at all, most recently active first or as created (its Display menu, ⌘K; `sideStore.ts`).
+ *  name), status, host or not at all, optionally then by a second of those (Host then Project…), most recently active
+ *  first or as created (its Display menu, ⌘K; `sideStore.ts`).
  *  Each agent is a card in the look of the strip above the message box: its robot with its glow, mark and drones, its
  *  name, its state in its colour and its model, what it is doing with a bar while it runs, its workspace (when not its
  *  own name), host (when not this Mac) and how long ago it was active, on a wash of its state's colour, its workspace's
@@ -14,11 +15,11 @@ import { ResizeEdge } from "../ResizeEdge";
 import { shortAgo } from "../activity/rows";
 import { Portrait } from "./parts";
 import type { RosterAgent, RosterWorkspace } from "./roster";
-import { groupItems, type SideItem } from "./sideList";
+import { groupItems, type SideGroupOf, type SideItem } from "./sideList";
 import { SideTree } from "./SideTree";
 import { clearShownFork, forkAgentKey, showFork, useAllForks, useShownForkAnywhere } from "../forks/store";
 import type { Subagent } from "../types";
-import { SIDE, SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, useCrewSide } from "./sideStore";
+import { SIDE, SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, setCrewSideThen, thenChoices, useCrewSide, type SideGroup } from "./sideStore";
 
 const COLLAPSED = "crew:sideCollapsed";
 
@@ -58,7 +59,7 @@ type Props = {
 const words = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 export function CrewSide(props: Props) {
-  const { group, sort } = useCrewSide();
+  const { group, then, sort } = useCrewSide();
   const [collapsed, setCollapsed] = useState<string[]>(() => readStore<string[]>(COLLAPSED, []));
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -90,7 +91,7 @@ export function CrewSide(props: Props) {
   // What is open stays in view (chosen here, on the map, with J/K, ⌘K or a notification).
   useEffect(() => {
     if (props.selected) list.current?.querySelector(`[data-key="${CSS.escape(props.selected)}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [props.selected, group]);
+  }, [props.selected, group, then]);
   /** ↑/↓ (Home/End) move through its cards and group heads. */
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     if (e.target instanceof HTMLInputElement) return;
@@ -122,9 +123,12 @@ export function CrewSide(props: Props) {
       return hay.includes(q);
     });
   }, [props.items, props.summaryOf, q]);
-  const groups = groupItems(visibleItems, group, sort);
+  const groups = groupItems(visibleItems, group, sort, then);
+  // A group folded (at either level), unless a search shows what's inside.
+  const shut = (g: SideGroupOf<SideCard>) => !q && !!g.label && collapsed.includes(g.key);
   // Its order as shown (folded groups left out), for J/K and ↑/↓ in main (`sideOrder.ts`).
-  const shownKeys = groups.flatMap((g) => (g.label && collapsed.includes(g.key) ? [] : g.items.map((i) => i.key))).join("\n");
+  const shownOf = (g: SideGroupOf<SideCard>): string[] => (shut(g) ? [] : g.groups ? g.groups.flatMap(shownOf) : g.items.map((i) => i.key));
+  const shownKeys = groups.flatMap(shownOf).join("\n");
   const onOrder = props.onOrder;
   useEffect(() => onOrder?.(shownKeys ? shownKeys.split("\n") : []), [shownKeys, onOrder]);
   useEffect(() => () => onOrder?.(null), [onOrder]);
@@ -141,9 +145,9 @@ export function CrewSide(props: Props) {
     // Its host (always, the user's ask, unless grouping says it), its workspace when that isn't the agent's own name (a
     // lone agent's worktree is often named for it), its project when grouping doesn't say it, and when it was last active.
     const meta = [
-      group !== "host" ? item.host.name : "",
+      group !== "host" && then !== "host" ? item.host.name : "",
       ws && words(ws.name) !== words(a.name) ? ws.name : "",
-      group !== "project" && item.project ? item.project.name : "",
+      group !== "project" && then !== "project" && item.project ? item.project.name : "",
     ].filter(Boolean);
     const ago = item.active || item.created ? shortAgo((item.active ?? item.created)!, now) : "";
     const here = props.selected === a.key;
@@ -229,6 +233,49 @@ export function CrewSide(props: Props) {
     );
   };
 
+  /** One of the Display menu's sections: its title over its choices, the one in use ticked. */
+  const menuGroup = <V extends string>(title: string, options: { value: V; label: string }[], value: V, choose: (v: V) => void) => (
+    <div className="crew-side-menu-group" role="group" aria-label={title}>
+      <p aria-hidden="true">{title}</p>
+      {options.map((o) => (
+        <button key={o.value} role="menuitemradio" aria-checked={value === o.value} onClick={() => choose(o.value)}>
+          {value === o.value ? <Check size={13} aria-hidden="true" /> : <span className="crew-side-menu-gap" />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+  const NEEDS = ["failed", "approval", "question", "asking"];
+  /** A group and its head (folding it), then its inner groups' (one level in, slightly indented) or its cards. */
+  const section = (g: SideGroupOf<SideCard>, by: SideGroup, level: number): ReactNode => {
+    const folded = shut(g);
+    const needs = g.items.filter((i) => NEEDS.includes(i.state)).length;
+    // A status heading says it already, at its level or above.
+    const saysNeeds = by === "status" || (level > 0 && group === "status");
+    return (
+      <section key={g.key} className={level ? "crew-side-group crew-side-subgroup" : "crew-side-group"} aria-label={g.label || "Agents"}>
+        {g.label && (
+          <button className="crew-side-group-head" data-level={level} aria-expanded={!folded} onClick={() => toggle(g.key)}>
+            <ChevronDown size={12} aria-hidden="true" />
+            <span className="crew-side-group-name">{g.label}</span>
+            {needs > 0 && !saysNeeds && (
+              <span className="crew-side-group-needs" data-tip={`${needs} need${needs === 1 ? "s" : ""} you`}>
+                {needs}
+              </span>
+            )}
+            <span className="crew-side-group-count">{g.items.length}</span>
+          </button>
+        )}
+        {!folded &&
+          (g.groups ? (
+            <div className="crew-side-subgroups">{g.groups.map((x) => section(x, then, level + 1))}</div>
+          ) : (
+            <div className="crew-side-cards">{g.items.map(card)}</div>
+          ))}
+      </section>
+    );
+  };
+
   return (
     <nav className="crew-side" id="crew-side" aria-label="Crew list" style={{ width: props.width }} onKeyDown={keys}>
       <div className="crew-side-head">
@@ -296,20 +343,9 @@ export function CrewSide(props: Props) {
           </button>
           {menu && (
             <div className="crew-side-menu" role="menu" aria-label="Display preferences">
-              <p>Group by</p>
-              {SIDE_GROUPS.map((o) => (
-                <button key={o.value} role="menuitemradio" aria-checked={group === o.value} onClick={() => setCrewSideGroup(o.value)}>
-                  {group === o.value ? <Check size={13} aria-hidden="true" /> : <span className="crew-side-menu-gap" />}
-                  {o.label}
-                </button>
-              ))}
-              <p>Sort by</p>
-              {SIDE_SORTS.map((o) => (
-                <button key={o.value} role="menuitemradio" aria-checked={sort === o.value} onClick={() => setCrewSideSort(o.value)}>
-                  {sort === o.value ? <Check size={13} aria-hidden="true" /> : <span className="crew-side-menu-gap" />}
-                  {o.label}
-                </button>
-              ))}
+              {menuGroup("Group by", SIDE_GROUPS, group, setCrewSideGroup)}
+              {group !== "none" && menuGroup("Then by", thenChoices(group), then, setCrewSideThen)}
+              {menuGroup("Sort by", SIDE_SORTS, sort, setCrewSideSort)}
             </div>
           )}
         </div>
@@ -318,27 +354,7 @@ export function CrewSide(props: Props) {
         </button>
       </div>
       <div className="crew-side-list" ref={list}>
-        {groups.map((g) => {
-          const shut = !q && !!g.label && collapsed.includes(g.key);
-          const needs = g.items.filter((i) => ["failed", "approval", "question", "asking"].includes(i.state)).length;
-          return (
-            <section key={g.key} className="crew-side-group" aria-label={g.label || "Agents"}>
-              {g.label && (
-                <button className="crew-side-group-head" aria-expanded={!shut} onClick={() => toggle(g.key)}>
-                  <ChevronDown size={12} aria-hidden="true" />
-                  <span className="crew-side-group-name">{g.label}</span>
-                  {needs > 0 && group !== "status" && (
-                    <span className="crew-side-group-needs" data-tip={`${needs} need${needs === 1 ? "s" : ""} you`}>
-                      {needs}
-                    </span>
-                  )}
-                  <span className="crew-side-group-count">{g.items.length}</span>
-                </button>
-              )}
-              {!shut && <div className="crew-side-cards">{g.items.map(card)}</div>}
-            </section>
-          );
-        })}
+        {groups.map((g) => section(g, group, 0))}
         {!props.items.length && <p className="crew-side-empty">No agents yet.</p>}
         {props.items.length > 0 && !visibleItems.length && (
           <div className="crew-side-empty">

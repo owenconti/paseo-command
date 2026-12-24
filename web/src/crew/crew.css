@@ -1390,6 +1390,10 @@
   background: var(--panel);
   box-shadow: 0 12px 32px -12px rgb(0 0 0 / 55%);
 }
+.crew-side-menu-group {
+  display: flex;
+  flex-direction: column;
+}
 .crew-side-menu p {
   margin: 6px 8px 2px;
   font-size: var(--fs-2xs, 11px);
@@ -1421,6 +1425,23 @@
 }
 .crew-side-group + .crew-side-group {
   margin-top: 12px;
+}
+/* Then by: each group's inner groups, their heads a step in (kept small so cards stay readable at 240 px). */
+.crew-side-subgroups {
+  margin-top: 2px;
+}
+.crew-side-subgroup {
+  padding-left: 6px;
+}
+.crew-side-subgroup + .crew-side-subgroup {
+  margin-top: 6px;
+}
+.crew-side-group-head[data-level="1"] {
+  padding-block: 3px;
+  color: var(--text-4);
+}
+.crew-side-group-head[data-level="1"]:hover {
+  color: var(--text-2);
 }
 .crew-side-group-head {
   display: flex;

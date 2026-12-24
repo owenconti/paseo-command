@@ -119,7 +119,7 @@ import { AppPanel } from "./AppPanel";
 import { CrewDetail, AgentTileDecor } from "./crew/CrewDetail";
 import { useGlanceData } from "./crew/Glance";
 import { toggleWrapSetting, useWrapSetting } from "./code/wrapSetting";
-import { SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, useCrewSide } from "./crew/sideStore";
+import { SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, setCrewSideThen, thenChoices, useCrewSide } from "./crew/sideStore";
 import { setEveryTree, useTreeCounts } from "./crew/SideTree";
 import { forkAgentKey, forkState, getForkDraft, patchFork, useAllForks, useShownForkAnywhere } from "./forks/store";
 import { reopenFork } from "./forks/api";
@@ -3099,6 +3099,20 @@ function App() {
                   keywords: "crew sidebar list group display preferences",
                   run: () => setCrewSideGroup(o.value),
                 })),
+                // Then by: a second level inside each group, only while there is a first.
+                ...thenChoices(crewSide.group)
+                  .filter((o) => o.value !== crewSide.then)
+                  .map((o) => {
+                    const first = SIDE_GROUPS.find((g) => g.value === crewSide.group)!.label.toLowerCase();
+                    return {
+                      id: `crew-sidebar-then-${o.value}`,
+                      group: "App",
+                      page: "Command" as const,
+                      label: o.value === "none" ? `Group the crew list by ${first} only` : `Group the crew list by ${first}, then by ${o.label.toLowerCase()}`,
+                      keywords: "crew sidebar list group then by second level nested subgroup display preferences",
+                      run: () => setCrewSideThen(o.value),
+                    };
+                  }),
                 ...SIDE_SORTS.filter((o) => o.value !== crewSide.sort).map((o) => ({
                   id: `crew-sidebar-sort-${o.value}`,
                   group: "App",

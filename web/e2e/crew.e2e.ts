@@ -907,16 +907,16 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
   assert.ok(byProject.length > 0 && !byProject.some((h) => /^(local|staging)$/i.test(h)), `project heads: ${byProject}`);
   assert.equal(new Set(byProject.map((h) => h.toLowerCase())).size, byProject.length, "each project once, across hosts");
   await side.getByRole("button", { name: "Display preferences" }).click();
-  await side.getByRole("menuitemradio", { name: "Status" }).click();
+  await side.getByRole("group", { name: "Group by" }).getByRole("menuitemradio", { name: "Status" }).click();
   await waitFor(heads, (h) => h[0] === "Needs you", "status groups, needing you first");
-  await side.getByRole("menuitemradio", { name: "Host" }).click();
+  await side.getByRole("group", { name: "Group by" }).getByRole("menuitemradio", { name: "Host" }).click();
   await waitFor(heads, (h) => h.some((x) => /local/i.test(x)), "host groups");
-  await side.getByRole("menuitemradio", { name: "None" }).click();
+  await side.getByRole("group", { name: "Group by" }).getByRole("menuitemradio", { name: "None" }).click();
   await waitFor(heads, (h) => h.length === 0, "no groups");
   await page.keyboard.press("Escape");
   await side.getByRole("menu").waitFor({ state: "detached" });
   await side.getByRole("button", { name: "Display preferences" }).click();
-  await side.getByRole("menuitemradio", { name: "Project" }).click();
+  await side.getByRole("group", { name: "Group by" }).getByRole("menuitemradio", { name: "Project" }).click();
   await page.keyboard.press("Escape");
   // ⌘S (outside the Files tab) hides it, and the conversation takes the width; ⌘S shows it again, kept across a reload.
   await page.locator(".crew-stage-state").click();
@@ -959,7 +959,7 @@ test("J/K and ↓/↑ step through the crew list in the order it shows, not the 
   const current = () => side.locator('.crew-side-card[aria-current="true"]').getAttribute("data-key");
   // Grouped by status, so its order is far from the roster's (host, project, workspace, age).
   await side.getByRole("button", { name: "Display preferences" }).click();
-  await side.getByRole("menuitemradio", { name: "Status" }).click();
+  await side.getByRole("group", { name: "Group by" }).getByRole("menuitemradio", { name: "Status" }).click();
   await page.keyboard.press("Escape");
   await side.getByRole("menu").waitFor({ state: "detached" });
   await side.locator(".crew-side-card").first().click();
@@ -970,6 +970,100 @@ test("J/K and ↓/↑ step through the crew list in the order it shows, not the 
     await page.keyboard.press(key);
     await waitFor(current, (k) => k === order[want], `${key}: the card at ${want}`);
   }
+  await page.context().close();
+});
+
+test("the crew list groups by host, then by project: nested heads, each folding alone, J/K in their order, kept across a reload", async () => {
+  // STAGING's "experiments" renamed "core-platform", so one project name is on two hosts.
+  const rename = <T extends { name?: string; project?: string }>(rows: T[]) =>
+    rows.map((r) => ({ ...r, ...(r.name === "experiments" ? { name: "core-platform" } : {}), ...(r.project === "experiments" ? { project: "core-platform" } : {}) }));
+  const fleet = { ...dungeon, projects: rename(dungeon.projects), workspaces: rename(dungeon.workspaces) } as typeof dungeon;
+  const page = await open({ mac: true, fleet });
+  await map(page).locator(".crew-node").first().waitFor();
+  await page.locator('.crew-node[data-state="idle"]').first().click();
+  const side = page.getByRole("navigation", { name: "Crew list" });
+  await side.waitFor();
+  const menu = side.getByRole("menu", { name: "Display preferences" });
+  const choose = async (section: string, name: string) => {
+    if (!(await menu.count())) await side.getByRole("button", { name: "Display preferences" }).click();
+    await menu.getByRole("group", { name: section }).getByRole("menuitemradio", { name, exact: true }).click();
+  };
+  const thenOptions = () => menu.getByRole("group", { name: "Then by" }).getByRole("menuitemradio").allInnerTexts();
+  // Then by: None and the groupings other than Group by's; none at all under None.
+  await choose("Group by", "Host");
+  assert.deepEqual((await thenOptions()).map((t) => t.trim()), ["None", "Project", "Status"]);
+  assert.equal(await menu.getByRole("group", { name: "Then by" }).getByRole("menuitemradio", { name: "None" }).getAttribute("aria-checked"), "true", "None by default");
+  await choose("Then by", "Project");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+  const outer = side.locator('.crew-side-group-head[data-level="0"]');
+  const inner = side.locator('.crew-side-group-head[data-level="1"]');
+  await waitFor(() => inner.count(), (n) => n > 0, "inner heads");
+  const outerNames = await outer.locator(".crew-side-group-name").allInnerTexts();
+  assert.ok(outerNames.some((h) => /local/i.test(h)), `host heads: ${outerNames}`);
+  // Cards say neither host nor project: their heads do.
+  const hosts = new Set(outerNames.map((h) => h.toLowerCase()));
+  const wheres = await side.locator(".crew-side-card-where").allInnerTexts();
+  assert.ok(!wheres.some((w) => w.split(" · ").some((p) => hosts.has(p.toLowerCase()))), `no host on cards: ${wheres.slice(0, 4)}`);
+  // A project under two hosts folds under one only.
+  const pairs = await side.locator(".crew-side-subgroup").evaluateAll((els) =>
+    els.map((el) => ({
+      host: el.closest(".crew-side-group:not(.crew-side-subgroup)")!.querySelector(".crew-side-group-name")!.textContent,
+      project: el.querySelector(".crew-side-group-name")!.textContent,
+      cards: el.querySelectorAll(".crew-side-card").length,
+    })),
+  );
+  const shared = pairs.find((p) => pairs.some((q) => q.project === p.project && q.host !== p.host));
+  assert.ok(shared, `a project on two hosts: ${JSON.stringify(pairs)}`);
+  const headOf = (host: string, project: string) =>
+    side
+      .locator(".crew-side-group:not(.crew-side-subgroup)")
+      .filter({ has: page.locator('.crew-side-group-head[data-level="0"]', { hasText: host }) })
+      .locator('.crew-side-group-head[data-level="1"]', { hasText: project });
+  const other = pairs.find((p) => p.project === shared.project && p.host !== shared.host)!;
+  const cards = () => side.locator(".crew-side-card").evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
+  const before = (await cards()).length;
+  await headOf(shared.host!, shared.project!).click();
+  assert.equal(await headOf(shared.host!, shared.project!).getAttribute("aria-expanded"), "false");
+  assert.equal(await headOf(other.host!, other.project!).getAttribute("aria-expanded"), "true", "the same project under another host stays open");
+  await waitFor(async () => (await cards()).length, (n) => n === before - shared.cards, "its cards hidden");
+  // J/K walk the cards as shown, the folded project's left out.
+  const order = await cards();
+  await side.locator(".crew-side-card").first().click();
+  const current = () => side.locator('.crew-side-card[aria-current="true"]').getAttribute("data-key");
+  for (const [key, want] of [["j", 1], ["j", 2], ["k", 1]] as const) {
+    await page.locator(".crew-stage-state").click();
+    await page.keyboard.press(key);
+    await waitFor(current, (k) => k === order[want], `${key}: the card at ${want}`);
+  }
+  // Kept across a reload, the fold too.
+  await page.reload();
+  await page.locator(".crew-map").waitFor();
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  await side.waitFor();
+  await waitFor(() => inner.count(), (n) => n > 0, "still nested after a reload");
+  assert.equal(await headOf(shared.host!, shared.project!).getAttribute("aria-expanded"), "false", "still folded");
+  // Group by Project (Then by's own) resets Then by to None.
+  await choose("Group by", "Project");
+  assert.deepEqual((await thenOptions()).map((t) => t.trim()), ["None", "Status", "Host"]);
+  assert.equal(await menu.getByRole("group", { name: "Then by" }).getByRole("menuitemradio", { name: "None" }).getAttribute("aria-checked"), "true");
+  await waitFor(() => inner.count(), (n) => n === 0, "one level again");
+  // Under None, Then by goes; ⌘K's Then by entries show only while they would change something.
+  await choose("Group by", "None");
+  assert.equal(await menu.getByRole("group", { name: "Then by" }).count(), 0, "no Then by under None");
+  await page.keyboard.press("Escape");
+  await page.locator(".crew-stage-state").click();
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("then by");
+  assert.equal(await palette(page).getByRole("option", { name: /, then by/ }).count(), 0, "no Then by while ungrouped");
+  await page.keyboard.press("Escape");
+  await choose("Group by", "Host");
+  await page.keyboard.press("Escape");
+  await page.locator(".crew-stage-state").click();
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("crew list by host, then");
+  await palette(page).getByRole("option", { name: /Group the crew list by host, then by project/ }).click();
+  await waitFor(() => inner.count(), (n) => n > 0, "⌘K nests it");
   await page.context().close();
 });
 

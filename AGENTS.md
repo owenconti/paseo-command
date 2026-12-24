@@ -930,10 +930,17 @@ the component Crew's drawer is.
   (`lastUserMessageAt`) and `active` (the later of `updatedAt` and that)) are grouped and sorted by `web/src/crew/sideList.ts`
   (pure, `sideList.test.ts`): by project (the default: one group per project name across hosts, by name, "Without a project"
   last), by status (Needs you, Replied, Working, Idle, Offline), by host (the map's order) or not at all; by last prompt (the
-  default, Paseo's: your last message, so working agents don't reshuffle) or as created (the map's order). Its head's Display
-  preferences menu (Group by, Sort by) and ⌘K ("Group the crew list by …", "Don't group the crew list", "Sort the crew list by
-  …") set them, kept as `crew:sideGroup` and `crew:sideSort` (`sideStore.ts`). A group's head folds it (`crew:sideCollapsed`),
-  counting its agents and those needing you. Each agent is a card (`.crew-side-card`): its `Portrait` (40 px: robot, glow,
+  default, Paseo's: your last message, so working agents don't reshuffle) or as created (the map's order). A second level
+  (the user's ask: Host then Project, or any pair): Then by, None by default (the list as before) or a grouping other than
+  Group by's, never the same (`validThen`: choosing Group by equal to it, or None, resets it to None; checked on load too),
+  each group's inner groups ordered by their own rules and the agents sorted inside them (`groupItems(…, then)`: `groups`,
+  keyed `<outer>|<inner>`, so a project folds under one host only; one-level keys unchanged), their heads a step in
+  (`.crew-side-subgroup`, 6 px). Its head's Display preferences menu (Group by, Then by while grouped, Sort by: labelled
+  `role="group"`s) and ⌘K ("Group the crew list by …", "Don't group the crew list", "Group the crew list by host, then by
+  project", "… by host only", "Sort the crew list by …"; each only while it would change something) set them, kept as
+  `crew:sideGroup`, `crew:sideThen` and `crew:sideSort` (`sideStore.ts`). A group's head (at either level) folds it
+  (`crew:sideCollapsed`), counting its agents and those needing you (not under a Status heading); a search shows folded
+  groups' matches. Cards leave out the host and project either level's heading says. Each agent is a card (`.crew-side-card`): its `Portrait` (40 px: robot, glow,
   mark, drones), name (two lines) with its unread dot and its workspace's medallions (18 px), a dot and its state in its colour
   and its model, what it is doing with the sliding bar while it runs, then its host (always, the user's ask, unless grouped by
   host), its workspace (only when not the agent's own name) and project (when not grouped by it), and how long ago it was
@@ -977,7 +984,7 @@ the component Crew's drawer is.
   that needs you.
 - J/K (and → / ←, ↓ / ↑, ‹ › in the conversation's header) and N walk a stable roster (`conversationOrder.ts`: host, project,
   workspace, age); while the crew list shows (the macOS app's Command tab), its order as shown instead: its grouping and sort,
-  folded groups left out (the user's ask: ↓ went to an agent elsewhere in the list; `crew/sideOrder.ts`, published by
+  folded groups (at either level) left out (the user's ask: ↓ went to an agent elsewhere in the list; `crew/sideOrder.ts`, published by
   `CrewSide`'s `onOrder`, `inSideOrder` in main; the header's "n / m" counts it too). The shortcuts dialog's "The crew" group lists Crew's keys.
 - The robots, drones, glows, marks and medallions are `parts.tsx`'s, from the art in `rendering/src/assets/dungeon/`
   (`sheets.ts`, sizes checked against the PNGs in `roster.test.ts`); an agent's report in the chat shows its robot
