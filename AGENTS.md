@@ -858,7 +858,7 @@ the component Crew's drawer is.
   its agents (oldest first) as large nodes (standing; under 960 px wide, `@container crew-board`, on their side): the robot
   (72 px) over its state's glow (pulsing for states that need you) with its mark (the running gear turning) and running
   drones (`subagentModels`' colours), its name, a dot and its state with its model, what it is doing while it runs
-  (`workingOn`, shimmering) over a sliding bar, on a soft wash of its state's colour; nodes that need you are tinted, an
+  (`workingOn`, gently fading) over a sliding bar, on a soft wash of its state's colour; nodes that need you are tinted, an
   unread reply has a gold dot. Projects and hosts without workspaces are left out; folds are kept in `crew:collapsed`. A folded host's or
   project's head tallies its agents by state, most urgent first (`stateTally` in `roster.ts`, `Tally`: a dot in the state's
   colour and the count, the state's name on hover). The
@@ -988,7 +988,12 @@ the component Crew's drawer is.
   `CrewSide`'s `onOrder`, `inSideOrder` in main; the header's "n / m" counts it too). The shortcuts dialog's "The crew" group lists Crew's keys.
 - The robots, drones, glows, marks and medallions are `parts.tsx`'s, from the art in `rendering/src/assets/dungeon/`
   (`sheets.ts`, sizes checked against the PNGs in `roster.test.ts`); an agent's report in the chat shows its robot
-  (`Robot`). All motion is CSS and stops with reduced motion. The fleet's vocabulary (states, models and robot colours,
+  (`Robot`). Motion stops with reduced motion. Kept cheap (the user's ask: 12 working agents had the page at ~20% CPU in
+  WebKit, now ~5%): a robot or drone is one element whose frames `crew/frameClock.ts`'s single page-wide timer plays
+  by writing its `background-position` only when a frame is due (not CSS: WebKit restyles every display frame while any
+  `steps()` animation runs); the rest is transform or opacity only: the working text fades (no moving gradient clipped to
+  text, which repainted it every frame), drones counter-turn with their own `crew-unspin` keyframes (not `… reverse`).
+  `frameClock.test.ts` checks `crew.css` keeps none of the three. The fleet's vocabulary (states, models and robot colours,
   `AtlasData`) is `web/src/model/fleet.ts`; PR flags and Probe's verdicts `model/prStatus.ts` and `model/probe.ts`.
 - Tests: `web/src/crew/roster.test.ts`, `web/e2e/crew.e2e.ts`.
   `npm run native:mock -- --dungeon --probe --pr-flags` serves a fleet for it (the `dungeon` fleet is a test fixture).

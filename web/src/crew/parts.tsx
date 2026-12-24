@@ -2,7 +2,7 @@
  * the other tabs) and the chat (an agent's report shows its robot): robots in their provider's colour and their idle or
  * work frames, running subagents' drones, the status sheet's state marks, glows and PR, Probe and auto-merge
  * medallions (`sheets.ts`, from the art in rendering/src/assets/dungeon), and the strip above the message box. */
-import { useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import robotsUrl from "../../../rendering/src/assets/dungeon/robots.png";
 import statusUrl from "../../../rendering/src/assets/dungeon/status.png";
 import { AUTO_MERGE } from "../model/prStatus";
@@ -14,6 +14,7 @@ import { autoMergeLine, flagTip } from "../flagTip";
 import type { Agent, Host, Project, Workspace } from "../types";
 import { type RosterAgent, type RosterWorkspace } from "./roster";
 import { droneColors, droneFrames, frameOf, frameStyle, glowOf, markOf, medalsOf, poseOf, robotColorOf, robotFrames } from "./sheets";
+import { playFrames, type FrameKind } from "./frameClock";
 import "./crew.css";
 
 /** The fleet as Crew reads it (the hosts, projects, workspaces and agents as one snapshot, with each state). */
@@ -41,6 +42,19 @@ export function useCrewData(props: CrewFleet) {
 export type CrewData = ReturnType<typeof useCrewData>["data"];
 export type CrewWorkspace = CrewData["workspaces"][number];
 
+/** One element showing `names` (frames of the robots sheet) `height` px tall, played on the shared clock
+ *  (`frameClock.ts`: one timer for the page, never a CSS animation per frame), or still for `kind` undefined. */
+function Frames({ names, height, kind }: { names: string[]; height: number; kind?: FrameKind }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const styles = names.map((name) => frameStyle("robots", robotsUrl, frameOf("robots", name)!, height));
+  const positions = styles.map((s) => s.backgroundPosition).join("|");
+  useEffect(() => {
+    if (!kind || !ref.current) return;
+    return playFrames(ref.current, kind, positions.split("|"));
+  }, [kind, positions]);
+  return <span ref={ref} className="crew-f" style={styles[0]} />;
+}
+
 /** A robot in its provider's colour: its idle frames (blinking now and then) or, while it runs, its work frames. */
 export function Robot({ color, state, size, title }: { color: string; state: State; size: number; title?: string }) {
   const pose = poseOf(state);
@@ -52,9 +66,7 @@ export function Robot({ color, state, size, title }: { color: string; state: Sta
       style={{ width: (size * first.w) / first.h, height: size }}
       {...(title ? { role: "img", "aria-label": title } : { "aria-hidden": true })}
     >
-      {frames.map((name) => (
-        <span key={name} className="crew-f" style={frameStyle("robots", robotsUrl, frameOf("robots", name)!, size)} />
-      ))}
+      <Frames names={frames} height={size} kind={state === "offline" ? undefined : pose === "work" ? "work" : "blink"} />
     </span>
   );
 }
@@ -70,9 +82,7 @@ export function Drones({ agent, size }: { agent: RosterAgent; size: number }) {
       {droneColors(agent.model, n, agent.subagentModels).map((color, i) => (
         <span key={i} className="crew-orbit" style={{ animationDelay: `${(-3.6 * i) / n}s` }}>
           <span className="crew-drone" style={{ animationDelay: `${(-3.6 * i) / n}s`, width: w, height: h, marginLeft: -w / 2, marginTop: -h / 2 }}>
-            {droneFrames(color).map((name) => (
-              <span key={name} className="crew-f" style={frameStyle("robots", robotsUrl, frameOf("robots", name)!, h)} />
-            ))}
+            <Frames names={droneFrames(color)} height={h} kind="drone" />
           </span>
         </span>
       ))}

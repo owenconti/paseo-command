@@ -27,7 +27,8 @@
 .crew-map [data-state="offline"] { --crew-state: var(--crew-offline); }
 .crew-map [data-state="idle"] { --crew-state: var(--crew-idle); }
 
-/* Robots: their frames stacked, shown in turn. */
+/* Robots: one element each, its frames played by frameClock.ts's one timer (not CSS: WebKit runs any stepped
+   animation at the display's rate, which cost most of the page's CPU with a dozen agents working). */
 .crew-bot {
   position: relative;
   display: inline-block;
@@ -36,46 +37,14 @@
 .crew-bot .crew-f {
   position: absolute;
   inset: 0;
-  opacity: 0;
-}
-.crew-bot .crew-f:first-child {
-  opacity: 1;
 }
 .crew-bot.idle {
   animation: crew-breathe 3.2s ease-in-out infinite;
 }
-.crew-bot.idle .crew-f:nth-child(2) {
-  animation: crew-blink 3.4s steps(1, end) infinite;
-}
-.crew-bot.work .crew-f {
-  animation: crew-frame4 0.68s steps(1, end) infinite;
-}
-.crew-bot.work .crew-f:nth-child(2) { animation-delay: 0.17s; }
-.crew-bot.work .crew-f:nth-child(3) { animation-delay: 0.34s; }
-.crew-bot.work .crew-f:nth-child(4) { animation-delay: 0.51s; }
 .crew-bot.off {
   filter: grayscale(1) brightness(0.85);
   opacity: 0.55;
   animation: none;
-}
-.crew-bot.off .crew-f:nth-child(2) {
-  animation: none;
-}
-@keyframes crew-frame4 {
-  0% { opacity: 1; }
-  25% { opacity: 0; }
-  100% { opacity: 0; }
-}
-@keyframes crew-frame2 {
-  0% { opacity: 1; }
-  50% { opacity: 0; }
-  100% { opacity: 0; }
-}
-@keyframes crew-blink {
-  0% { opacity: 0; }
-  90% { opacity: 1; }
-  95% { opacity: 0; }
-  100% { opacity: 0; }
 }
 @keyframes crew-breathe {
   0%, 100% { transform: translateY(0); }
@@ -84,12 +53,20 @@
 @keyframes crew-spin {
   to { transform: rotate(360deg); }
 }
+/* The drones' counter-turn, so they stay upright as they orbit. Its own keyframes: the spin run in reverse drew the
+   same thing at several times the cost in WebKit. */
+@keyframes crew-unspin {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
 @keyframes crew-pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.12); opacity: 0.75; }
 }
+/* What a working agent is doing fades gently (opacity only, which WebKit composites). Not a moving gradient clipped
+   to the text: that repainted every line of it on every frame. */
 @keyframes crew-shimmer {
-  to { background-position: -200% 0; }
+  50% { opacity: 0.55; }
 }
 @keyframes crew-slide {
   from { transform: translateX(-100%); }
@@ -145,16 +122,11 @@
   left: var(--crew-orbit, 24px);
   top: 0;
   display: block;
-  animation: crew-spin 3.6s linear infinite reverse;
+  animation: crew-unspin 3.6s linear infinite;
 }
 .crew-drone .crew-f {
   position: absolute;
   inset: 0;
-  opacity: 0;
-  animation: crew-frame2 0.5s steps(1, end) infinite;
-}
-.crew-drone .crew-f:nth-child(2) {
-  animation-delay: 0.25s;
 }
 
 /* The map: hosts, their projects, and each project's workspaces as panels of robots. */
@@ -645,12 +617,8 @@
   outline-offset: -2px;
 }
 .crew-shimmer {
-  background: linear-gradient(90deg, var(--text-3) 0%, var(--text-strong) 50%, var(--text-3) 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent !important;
-  animation: crew-shimmer 2.4s linear infinite;
+  color: var(--text-2) !important;
+  animation: crew-shimmer 2.4s ease-in-out infinite;
 }
 
 /* The conversation's side. */
@@ -940,6 +908,10 @@
   .crew-map .crew-drone,
   .crew-map .crew-drone *,
   .crew-map .crew-shimmer,
+  .crew-bot,
+  .crew-orbit,
+  .crew-drone,
+  .crew-shimmer,
   .crew-map .crew-progress i,
   .crew-map .crew-stage-state i,
   .crew-side-card-state i,
@@ -951,10 +923,6 @@
   .crew-ws.probe-reviewing .crew-ws-top::before,
   .crew-ws.probe-reviewing .crew-ws-top::after {
     display: none;
-  }
-  .crew-bot .crew-f:first-child,
-  .crew-drone .crew-f:first-child {
-    opacity: 1;
   }
 }
 
