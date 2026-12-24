@@ -7,7 +7,7 @@ import {
   taskTitle,
   workspaceIssue,
 } from "./automaticNames";
-import { SUMMARY_LABEL } from "./workingOn";
+import { SUMMARY_LABEL } from "./helpers";
 import type { DaemonClient } from "./api/hosts";
 import type { AgentRecord, WorkspaceRecord } from "./live/client";
 

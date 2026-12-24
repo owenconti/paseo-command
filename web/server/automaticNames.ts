@@ -9,7 +9,7 @@ import { linearIssue } from "./links";
 import { workspaceRow } from "./rows";
 import { timelineWindow } from "./daemon";
 import { redactText } from "./redact";
-import { helperCandidates, runHelper, SUMMARY_LABEL } from "./workingOn";
+import { helperCandidates, runHelper, SUMMARY_LABEL } from "./helpers";
 import type { DaemonClient } from "./api/hosts";
 import type { AgentEntry, AgentRecord, WorkspaceRecord } from "./live/client";
 import { allWorkspaces } from "./live/hostRows";

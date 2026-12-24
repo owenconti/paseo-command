@@ -293,10 +293,12 @@ and GitHub publication; report the published version and release link.
   A clear "A, or B?" question ("Should I push the branch, or do you want the fixtures deleted first?") is a pick whatever kind
   Jev gives it, its two options phrased as replies by code (`pickOptions` in `sentences.ts`: "Push the branch", "Delete the fixtures
   first"); other picks' options are Jev's choice among code's readings (`optionReadings`), falling back to those. A pick's options show at once.
-  Open questions then get two or three answers drafted by a helper agent on the daemon's metadata model, as the current
-  work summary is (`web/server/askAnswers.ts`, `runHelper` in `workingOn.ts`); the strip shows them as quick replies.
-  A "Current work summary" helper starts only while the agent's workspace is still open on its daemon (`workspaceOpen`; an
-  agent still reading running in a workspace closed elsewhere waits `CLOSED_MS`, 10 min, before it's looked for again).
+  Open questions then get two or three answers drafted by a helper agent on the daemon's metadata model, as automatic
+  titles are (`web/server/askAnswers.ts`, `runHelper` in `web/server/helpers.ts`); the strip shows them as quick replies.
+  The "Current work summary" (`workingOn`: a helper summarizing each running agent, polled by the page through
+  `POST /api/agents/:id/working-on`) was removed at the user's request; don't add it back unless asked. Running agents
+  say "Working…". Old "Current work summary" helper sessions on daemons stay hidden and are archived as before
+  (`BACKGROUND_HELPER_TITLES` in `web/src/model/fleet.ts`).
   "Drafting answers…" ends within `ANSWERS_MS` (90 s): a helper that fails or doesn't finish leaves the question without answers;
   the page (`web/src/useAsks.ts`) keeps polling while `answering`.
   Hovering the strip marks the questions' sentences in the transcript (`web/src/asks/highlight.ts`, CSS Highlight API).
@@ -857,8 +859,8 @@ the component Crew's drawer is.
   beside it (shown on hover or focus; the app's confirmation, `openArchive`). Agents without a workspace sit in a dashed panel of their project's, or their host's. Each workspace holds
   its agents (oldest first) as large nodes (standing; under 960 px wide, `@container crew-board`, on their side): the robot
   (72 px) over its state's glow (pulsing for states that need you) with its mark (the running gear turning) and running
-  drones (`subagentModels`' colours), its name, a dot and its state with its model, what it is doing while it runs
-  (`workingOn`, gently fading) over a sliding bar, on a soft wash of its state's colour; nodes that need you are tinted, an
+  drones (`subagentModels`' colours), its name, a dot and its state with its model, "Working…" while it runs
+  (gently fading) over a sliding bar, on a soft wash of its state's colour; nodes that need you are tinted, an
   unread reply has a gold dot. Projects and hosts without workspaces are left out; folds are kept in `crew:collapsed`. A folded host's or
   project's head tallies its agents by state, most urgent first (`stateTally` in `roster.ts`, `Tally`: a dot in the state's
   colour and the count, the state's name on hover). The
@@ -892,7 +894,7 @@ the component Crew's drawer is.
 - What is open (`CrewDetail.tsx`: main's `detailView`, the agent's `Session`, a subagent's, New agent, a workspace, a
   project, Add project, with `ChatDecorContext` putting the robot beside each reply and in the working row, and
   `ChatFooterContext` the strip above the message box, `Stage` in `parts.tsx`: its robot, glow, mark and drones, its
-  state, model and subagents, what it is doing with a progress bar and its workspace's medallions; no buttons: the workspace chip, Browser and
+  state, model and subagents, "Working…" with a progress bar while it runs and its workspace's medallions; no buttons: the workspace chip, Browser and
   Editor buttons were removed at the user's ask, the tools' tabs and keys having them) shows in Crew's drawer, `.crew-drawer` on the map's right (440–760 px, 46% by default; under
   a 900 px window over the map), its left edge resizing it (`ResizeEdge`; at least 360 px, leaving the map 320 px; kept in
   `crew:drawerWidth`, set as `--crew-drawer` on the map's frame, which the agent's browser follows), the map staying, its
@@ -942,7 +944,7 @@ the component Crew's drawer is.
   (`crew:sideCollapsed`), counting its agents and those needing you (not under a Status heading); a search shows folded
   groups' matches. Cards leave out the host and project either level's heading says. Each agent is a card (`.crew-side-card`): its `Portrait` (40 px: robot, glow,
   mark, drones), name (two lines) with its unread dot and its workspace's medallions (18 px), a dot and its state in its colour
-  and its model, what it is doing with the sliding bar while it runs, then its host (always, the user's ask, unless grouped by
+  and its model, "Working…" with the sliding bar while it runs, then its host (always, the user's ask, unless grouped by
   host), its workspace (only when not the agent's own name) and project (when not grouped by it), and how long ago it was
   active; on a wash of its state's colour (stronger, with a coloured edge, for those needing you), the open one
   edged in the accent and kept in view. A click opens it as the map's does; ↑/↓, Home and End move through cards and heads.

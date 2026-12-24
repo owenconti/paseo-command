@@ -5,7 +5,7 @@
  */
 import type { DaemonClient } from "./api/hosts";
 import type { AgentRecord } from "./api/agents";
-import { helperCandidates, runHelper } from "./workingOn";
+import { helperCandidates, runHelper } from "./helpers";
 
 /** Answers for each question, in order; an empty list where none fit. */
 export type WriteAnswers = (

@@ -155,7 +155,6 @@ export function Medals({ workspace: w, pr, size }: { workspace: RosterWorkspace 
  * Its name and workspace pull-request medallions live in the conversation header, its tools in the workspace tab bar. */
 export function Stage(props: {
   agent: RosterAgent;
-  sentence?: string;
   idleLabel?: string;
 }) {
   const { agent } = props;
@@ -174,13 +173,12 @@ export function Stage(props: {
         </div>
         {running && (
           <>
-            <div className="crew-stage-work crew-shimmer">{props.sentence || "Working…"}</div>
+            <div className="crew-stage-work crew-shimmer">Working…</div>
             <div className="crew-progress" aria-hidden="true">
               <i />
             </div>
           </>
         )}
-        {!running && props.sentence && <div className="crew-stage-work">{props.sentence}</div>}
       </div>
     </div>
   );

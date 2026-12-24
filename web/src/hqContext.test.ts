@@ -26,7 +26,7 @@ test("only HQ gets a project status snapshot, with no other project or transcrip
   assert.equal(withProjectStatus(prompt, rows, [], "lead", "other"), prompt);
 });
 
-test("HQ snapshot spans linked projects across hosts with branch, PR, and working summary without leaking paths", () => {
+test("HQ snapshot spans linked projects across hosts with branch and PR without leaking paths", () => {
   const lead = {
     id: "lead",
     name: "HQ",
@@ -64,11 +64,9 @@ test("HQ snapshot spans linked projects across hosts with branch, PR, and workin
       { projectId: "diag", name: "diagonal" },
       { projectId: "diag", host: "lab-1", name: "diagonal" },
     ],
-    workingOn: { w1: { sentence: "Running Playwright checks" } },
   });
   assert.match(message, /Fix toolbar/);
   assert.match(message, /#42 \(open\)/);
-  assert.match(message, /Running Playwright checks/);
   assert.match(message, /diagonal-lab-1/);
   assert.match(message, /"status":"idle"/);
   assert.doesNotMatch(message, /secret|closed/);

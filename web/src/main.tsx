@@ -17,7 +17,6 @@ import { browserDo, browserKey, browserStateKnown, onBrowserEvent, postBrowserHo
 import { takeWorktreeOpen, useWorkspaceUrl } from "./browser/workspaceUrl";
 import { focusEditor } from "./files/editorBridge";
 import { useAsks } from "./useAsks";
-import { useWorkingOn } from "./useWorkingOn";
 import {
   macApp,
   nativeEvents,
@@ -460,7 +459,6 @@ function App() {
     [permissions],
   );
   const active = useMemo(() => activeAgents(agents), [agents]);
-  const workingOn = useWorkingOn(active, permissionAgents);
   const {
     integrations,
     loaded: integrationsLoaded,
@@ -3946,7 +3944,6 @@ function App() {
                     <PeersContext.Provider value={peers}>
                       <Session
                         hq={hq}
-                        workingOn={workingOn[agent.id]}
                         asks={asks[agent.id]}
                         key={agent.id}
                         agent={agent}
@@ -4072,7 +4069,6 @@ function App() {
                 hqProject={hqProject}
                 monitoredList={hqMonitoredList}
                 workers={hqRosterWorkers}
-                workingOn={workingOn}
                 online={online}
                 onOpen={(id) => choose({ type: "agent", id })}
                 onDispatch={() => openHQDispatch(undefined, false)}
@@ -4171,14 +4167,12 @@ function App() {
                 asking={asking}
                 unread={unread}
                 agentId={tabAgent.id}
-                workingOn={workingOn}
               >
                 <PeersContext.Provider value={peers}>
                   <Session
                     active={focused}
                     hq={tiledHQ && tabAgent.hq ? hqSessionFor(tabAgent) : undefined}
                     onOpenFork={(forkId) => openForkTab(tabAgent.id, forkId)}
-                    workingOn={workingOn[tabAgent.id]}
                     asks={asks[tabAgent.id]}
                     key={tabAgent.id}
                     agent={tabAgent}
@@ -4315,7 +4309,7 @@ function App() {
                 {tiledWorkspaceNode ?? (
                   <CrewDetail hosts={hosts} projects={projects} workspaces={workspaces} agents={active}
                     permissions={permissionAgents} questions={questionAgents} asking={asking} unread={unread}
-                    selection={selection} select={choose} workingOn={workingOn} detail={detailView} />
+                    selection={selection} select={choose} detail={detailView} />
                 )}
               </HQPage>
             )}
@@ -4331,7 +4325,6 @@ function App() {
                 unread={unread}
                 selection={selection}
                 select={choose}
-                workingOn={workingOn}
                 detail={detailView}
                 tiledWorkspace={tiledWorkspaceNode}
                 onFocusAgent={focusAgentTab}
@@ -4425,7 +4418,6 @@ function App() {
                 unread={unread}
                 selection={selection}
                 select={choose}
-                workingOn={workingOn}
                 detail={detailView}
               />
             )}

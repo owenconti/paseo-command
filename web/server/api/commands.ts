@@ -13,7 +13,6 @@ import { withProjectStatus } from "../../src/hqContext";
 import { projectKey } from "../../src/workspaces";
 import type { Agent, PendingPermission, Project, Workspace } from "../../src/types";
 import { hqConfigs } from "../settings";
-import { workingOn } from "../workingOn";
 import { archiveForkHelpers, forkHost } from "../forks";
 import { feedOf } from "../live";
 import { redactText } from "../redact";
@@ -117,7 +116,6 @@ async function agentPost(
           const allPerms: PendingPermission[] = [];
           const allProjects: Project[] = [];
           const allWorkspaces: Workspace[] = [];
-          const workByAgent: Record<string, { sentence?: string }> = {};
           const qualify = (hk: string, rawId: string) => (hk === "local" ? rawId : `${hk}|${rawId}`);
           for (const hk of new Set<string>([ownHost, ...snapshotHosts()])) {
             const aView = view(hk, "agents");
@@ -130,8 +128,6 @@ async function agentPost(
                 id: qId,
                 ...(hostId ? { host: row.host ?? hostId } : {}),
               });
-              const sentence = workingOn.peek(hk, row.id);
-              if (sentence) workByAgent[qId] = { sentence };
             }
             const pView = view(hk, "permissions");
             if (pView && !pView.stale) {
@@ -163,7 +159,6 @@ async function agentPost(
             monitoredKeys: monitored.keys,
             workspaces: allWorkspaces,
             projects: allProjects,
-            workingOn: workByAgent,
           });
         }
       }

@@ -45,8 +45,6 @@ type Props = {
   /** The open agent's subagent whose conversation shows, if any. */
   shownSubagent?: string;
   medals: (w: RosterWorkspace, size: number) => ReactNode;
-  /** What a running agent is doing, in a sentence. */
-  summaryOf: (a: RosterAgent) => string | undefined;
   width: number;
   resize: (w: number | null) => void;
   hide: () => void;
@@ -115,14 +113,13 @@ export function CrewSide(props: Props) {
         item.host.name,
         a.model ? modelName(a.model) : "",
         STATE_NAMES[a.state],
-        props.summaryOf(a),
       ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [props.items, props.summaryOf, q]);
+  }, [props.items, q]);
   const groups = groupItems(visibleItems, group, sort, then);
   // A group folded (at either level), unless a search shows what's inside.
   const shut = (g: SideGroupOf<SideCard>) => !q && !!g.label && collapsed.includes(g.key);
@@ -140,7 +137,6 @@ export function CrewSide(props: Props) {
   const card = (item: SideCard) => {
     const a = item.agent;
     const running = a.state === "running";
-    const summary = props.summaryOf(a);
     const ws = item.workspace;
     // Its host (always, the user's ask, unless grouping says it), its workspace when that isn't the agent's own name (a
     // lone agent's worktree is often named for it), its project when grouping doesn't say it, and when it was last active.
@@ -179,7 +175,7 @@ export function CrewSide(props: Props) {
           </span>
           {running && (
             <>
-              <span className="crew-side-card-work crew-shimmer">{summary || "Working…"}</span>
+              <span className="crew-side-card-work crew-shimmer">Working…</span>
               <span className="crew-progress" aria-hidden="true">
                 <i />
               </span>

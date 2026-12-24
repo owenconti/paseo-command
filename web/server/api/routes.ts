@@ -14,7 +14,7 @@ import {
   heldSession,
   sessionSource,
 } from "./agents";
-import { helperCandidates, runHelper, workingOn } from "../workingOn";
+import { helperCandidates, runHelper } from "../helpers";
 import { replyAsks } from "../asks";
 import { probeRoute } from "../probe";
 import { readVisualPage } from "../visual";
@@ -555,15 +555,6 @@ export async function handleApi(
         )
           result = await renameWorkspace(parts[1], body, mark);
         else if (
-          parts[0] === "agents" &&
-          parts.length === 3 &&
-          parts[2] === "working-on"
-        ) {
-          const host = await resolveHost(body.host, "write");
-          const client = await sdk(host);
-          const source = await agentSnapshot(client, id(parts[1]), host);
-          result = await workingOn.request(client, hostKey(host), source);
-        } else if (
           parts[0] === "agents" &&
           parts.length === 3 &&
           parts[2] === "asks"

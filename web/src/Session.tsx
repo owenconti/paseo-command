@@ -1,7 +1,6 @@
 import { hashText } from "./github/rows";
 import { HQMenu, HQTools, type HQSession } from "./ProjectHQ";
 import { PublishedPage } from "./visual/PublishedPage";
-import type { WorkSummary } from "./useWorkingOn";
 import { soundEvent } from "./soundCues";
 import { daemonAgentId } from "./agentIdentity";
 import { clearAgentMode, publishAgentMode } from "./agentModeStore";
@@ -223,7 +222,6 @@ export type SessionProps = {
   /** When tiling manages reply forks, opening or drafting a fork opens a fork tile instead of an inline overlay. */
   onOpenFork?: (forkId: string) => void;
   hq?: HQSession;
-  workingOn?: WorkSummary;
   /** What its last reply asks of you, once judged. */
   asks?: Asks;
   agent: Agent;
@@ -277,7 +275,6 @@ export function SessionView({
   active = true,
   onOpenFork,
   hq,
-  workingOn,
   asks,
   agent,
   workspace,
@@ -897,17 +894,6 @@ export function SessionView({
                 />
               )}
               {chatFooter}
-              {!chatFooter && running && online && !waiting && !archived && agent.workspaceId && (
-                <p
-                  className="session-working-on"
-                  title={workingOn?.error || "AI-generated from recent activity"}
-                >
-                  {workingOn?.sentence ||
-                    (workingOn?.error
-                      ? "Current work summary unavailable."
-                      : "Summarizing current work…")}
-                </p>
-              )}
               <LastMessage
                 message={session.lastMessage}
                 imageHost={agent.host}

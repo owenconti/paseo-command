@@ -35,7 +35,7 @@ import { fromTimeline } from "../src/transcript";
 import { timelineWindow } from "./daemon";
 import type { AgentRecord } from "./live/client";
 import { integrationEnabled, integrationKey } from "./integrations";
-import { SUMMARY_LABEL } from "./workingOn";
+import { SUMMARY_LABEL } from "./helpers";
 import { writeAnswers as helperAnswers, type WriteAnswers } from "./askAnswers";
 import { errorText } from "./wire";
 

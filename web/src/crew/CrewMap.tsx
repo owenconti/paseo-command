@@ -14,7 +14,6 @@ import { ResizeEdge } from "../ResizeEdge";
 import { placeText } from "../names";
 import { workspaceKey } from "../workspaces";
 import type { Selection, Workspace } from "../types";
-import type { WorkSummaries } from "../useWorkingOn";
 import { buildRoster, hostAgents, hostSpans, projectAgents, stateTally, type RosterAgent, type RosterWorkspace } from "./roster";
 import { CrewDetail } from "./CrewDetail";
 import { orderHosts, placeHost, showHosts, stepHost, useHostOrder } from "./hostOrder";
@@ -29,7 +28,6 @@ import "./crew.css";
 type Props = CrewFleet & {
   selection: Selection;
   select: (value: Selection) => void;
-  workingOn?: WorkSummaries;
   /** The open conversation, New agent, workspace or project (main.tsx's detail). */
   detail: ReactNode;
   /** Tiled workspace view (agents, forks, subagents, Files, Terminal, Browser) shown in focus mode. */
@@ -278,11 +276,6 @@ export function CrewMap(props: Props) {
     if (s.type === "agent") props.onFocusAgent?.(s.id);
     if (place === "map" && !(s.type === "agent" && props.agents.some((a) => a.id === s.id && a.hq))) props.onShowConversation?.();
   };
-  const rowOf = (key: string) => snapshot.agents.find((a) => a.key === key);
-  const summaryOf = (a: RosterAgent) => {
-    const row = rowOf(a.key);
-    return (row && props.workingOn?.[row.clientId ?? row.id]?.sentence) || undefined;
-  };
   // The crew list's cards: every agent with its project, workspace, host and times, in the map's order.
   const sideItems = useMemo(() => {
     if (!sideHere) return [];
@@ -356,7 +349,7 @@ export function CrewMap(props: Props) {
             {a.model && <span>{modelName(a.model)}</span>}
           </span>
           {/* What it is doing, and a bar sliding while it runs; kept (empty) otherwise, so tiles stay one height. */}
-          <small className={running ? "crew-node-work crew-shimmer" : "crew-node-work"}>{running ? summaryOf(a) || "Working…" : "\u00a0"}</small>
+          <small className={running ? "crew-node-work crew-shimmer" : "crew-node-work"}>{running ? "Working…" : "\u00a0"}</small>
           <span className="crew-progress" data-on={running || undefined} aria-hidden="true">
             <i />
           </span>
@@ -422,7 +415,6 @@ export function CrewMap(props: Props) {
           focusedFork={props.focusedFork}
           {...(props.selection?.type === "agent" && props.selection.subagent ? { shownSubagent: props.selection.subagent } : {})}
           medals={medals}
-          summaryOf={summaryOf}
           width={sideWidth}
           resize={(w) => setSideWidth(writeCrewSideWidth(w))}
           hide={() => setCrewSideHidden(true)}
@@ -645,7 +637,6 @@ export function CrewMap(props: Props) {
               unread={props.unread}
               selection={props.selection}
               select={props.select}
-              workingOn={props.workingOn}
               detail={props.detail}
             />
           </aside>

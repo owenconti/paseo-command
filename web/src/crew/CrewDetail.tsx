@@ -7,14 +7,12 @@ import { useMemo, type ReactNode } from "react";
 import { selectionKey } from "../atlasData";
 import { ChatDecorContext, ChatFooterContext, ChatHeaderMedalsContext, type ChatDecor } from "../chatDecor";
 import type { Selection } from "../types";
-import type { WorkSummaries } from "../useWorkingOn";
 import { Medals, Robot, Stage, useCrewData, type CrewFleet, type CrewWorkspace } from "./parts";
 import { robotColorOf } from "./sheets";
 
 export type CrewDetailProps = CrewFleet & {
   selection: Selection;
   select: (value: Selection) => void;
-  workingOn?: WorkSummaries;
   /** The open conversation, New agent, workspace or project. */
   detail: ReactNode;
 };
@@ -28,8 +26,6 @@ export function CrewDetail(props: CrewDetailProps) {
     const s = snapshot.workspaces.find((x) => x.key === key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
   };
-  const row = shownAgent && snapshot.agents.find((a) => a.key === shownAgent.key);
-  const sentence = (row && props.workingOn?.[row.clientId ?? row.id]?.sentence) || undefined;
   const decor = useMemo<ChatDecor>(() => {
     if (!shownAgent) return {};
     const color = robotColorOf(shownAgent.model);
@@ -46,7 +42,7 @@ export function CrewDetail(props: CrewDetailProps) {
       <ChatDecorContext.Provider value={decor}>
         <ChatHeaderMedalsContext.Provider value={shownWorkspace ? medals(shownWorkspace, 20) : null}>
           <ChatFooterContext.Provider
-            value={shownAgent && <Stage agent={shownAgent} sentence={sentence} idleLabel={rawAgent?.hq ? "Ready" : undefined} />}
+            value={shownAgent && <Stage agent={shownAgent} idleLabel={rawAgent?.hq ? "Ready" : undefined} />}
           >
             {props.detail}
           </ChatFooterContext.Provider>
@@ -59,7 +55,6 @@ export function CrewDetail(props: CrewDetailProps) {
 /** Per-agent chat decor (robot reply avatars + stage bar above composer + header workspace medallions) for a tiled agent pane. */
 export function AgentTileDecor(props: CrewFleet & {
   agentId: string;
-  workingOn?: WorkSummaries;
   children: ReactNode;
 }) {
   const { snapshot, data } = useCrewData(props);
@@ -70,8 +65,6 @@ export function AgentTileDecor(props: CrewFleet & {
     const s = snapshot.workspaces.find((x) => x.key === key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
   };
-  const row = shownAgent && snapshot.agents.find((a) => a.key === shownAgent.key);
-  const sentence = (row && props.workingOn?.[row.clientId ?? row.id]?.sentence) || undefined;
   const decor = useMemo<ChatDecor>(() => {
     if (!shownAgent) return {};
     const color = robotColorOf(shownAgent.model);
@@ -87,7 +80,7 @@ export function AgentTileDecor(props: CrewFleet & {
       <ChatDecorContext.Provider value={decor}>
         <ChatHeaderMedalsContext.Provider value={shownWorkspace ? medals(shownWorkspace, 20) : null}>
           <ChatFooterContext.Provider
-            value={shownAgent && <Stage agent={shownAgent} sentence={sentence} idleLabel={rawAgent?.hq ? "Ready" : undefined} />}
+            value={shownAgent && <Stage agent={shownAgent} idleLabel={rawAgent?.hq ? "Ready" : undefined} />}
           >
             {props.children}
           </ChatFooterContext.Provider>

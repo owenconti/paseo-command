@@ -13,8 +13,6 @@ export type HQContextExtras = {
   projects?: Pick<Project, "projectId" | "host" | "name">[];
   /** Host display labels keyed by serverId (defaults to "local" when unset). */
   hostLabels?: Map<string, string>;
-  /** Short work summaries keyed by agent ID (bounded). */
-  workingOn?: Record<string, { sentence?: string }>;
 };
 
 type SnapshotSession = {
@@ -24,7 +22,6 @@ type SnapshotSession = {
   project?: string;
   branch?: string;
   pr?: string;
-  workingOn?: string;
 };
 
 /** A bounded snapshot for HQ, including providers without Paseo tools.
@@ -85,7 +82,6 @@ export function withProjectStatus(
       : undefined;
     const branch = (ws?.branch || a.branch)?.trim();
     const pr = ws?.pr ? `#${ws.pr.number} (${ws.pr.state})` : undefined;
-    const work = extras?.workingOn?.[a.id]?.sentence?.trim();
     const row: SnapshotSession = {
       name: (a.title || a.name).slice(0, 100),
       status,
@@ -94,7 +90,6 @@ export function withProjectStatus(
     if (projName) row.project = projName.slice(0, 60);
     if (branch) row.branch = branch.slice(0, 80);
     if (pr) row.pr = pr.slice(0, 32);
-    if (work) row.workingOn = work.slice(0, 120);
     return row;
   });
 

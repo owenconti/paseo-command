@@ -15,7 +15,6 @@ import { agentName, placeText } from "./names";
 import { modelName, type State as FleetState } from "./model/fleet";
 import type { Agent, PendingPermission, Project, Workspace } from "./types";
 import { projectKey } from "./workspaces";
-import type { WorkSummaries } from "./useWorkingOn";
 import { ProviderIcon } from "./ui";
 
 export type RosterWorker = {
@@ -48,7 +47,6 @@ export function HQRoster({
   hqProject,
   monitoredList,
   workers,
-  workingOn,
   online,
   onOpen,
   onDispatch,
@@ -58,7 +56,6 @@ export function HQRoster({
   hqProject: Project;
   monitoredList: { project: Project; hostLabel: string; auto?: boolean; own?: boolean }[];
   workers: RosterWorker[];
-  workingOn: WorkSummaries;
   online: boolean;
   onOpen: (agentId: string) => void;
   onDispatch: () => void;
@@ -181,7 +178,6 @@ export function HQRoster({
                 <div className="hq-roster-list">
                   {list.map((item) => {
                     const { agent, state, statusLabel, hostLabel, remoteHost, project, workspace, permission } = item;
-                    const sentence = workingOn[agent.id]?.sentence;
                     const name = agentName(agent, workspace?.branch);
                     const branch = workspace?.branch || agent.branch;
                     const pr = workspace?.pr;
@@ -215,9 +211,6 @@ export function HQRoster({
                               </span>
                               <ArrowUpRight size={13} className="hq-worker-open" aria-hidden="true" />
                             </span>
-                            {sentence && (
-                              <span className="hq-worker-work">{sentence}</span>
-                            )}
                             <span className="hq-worker-meta">
                               <span className="hq-worker-chip">
                                 {remoteHost ? <Server size={10} aria-hidden="true" /> : <Laptop size={10} aria-hidden="true" />}
