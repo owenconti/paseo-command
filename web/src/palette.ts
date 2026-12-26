@@ -1,6 +1,5 @@
 /** The part of Paseo Command an entry belongs to, shown on its right. */
 export const PAGES = [
-  "HQ",
   "Command",
   "Activity",
   "GitHub",
@@ -15,7 +14,7 @@ export type Command = {
   label: string;
   /** The section it is listed under ("Actions", "Agents", …). */
   group: string;
-  /** Its page: Command for the map and what's on it (an agent's editor and browser too), Activity,
+  /** Its page: Command for the map and what's on it (the Bots, an agent's editor and browser too), Activity,
    * GitHub, Settings, else App (the window,
    * updates, text size, what's new). */
   page: Page;

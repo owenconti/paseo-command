@@ -759,7 +759,7 @@ export function NewAgent({
         <header className="new-agent-topbar">
           <div className="new-agent-topbar-title">
             {provider && <ProviderIcon provider={provider} />}
-            <h2>{initial.brief ? "Dispatch from HQ" : "New agent"}</h2>
+            <h2>{initial.brief ? "Dispatch from the bot" : "New agent"}</h2>
           </div>
           <button
             className="icon-btn new-agent-close"

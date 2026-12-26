@@ -35,19 +35,19 @@ const CLIENT_COMMANDS: Command[] = [
 const HQ_CLIENT_COMMANDS: Command[] = [
   {
     name: "clear",
-    description: "Clear this HQ conversation and start fresh with the same settings",
+    description: "Clear this bot thread and start fresh with the same settings",
     argumentHint: "",
     kind: "client",
   },
   {
     name: "new",
-    description: "Start a new HQ conversation for this project",
+    description: "Start a new bot thread for this project",
     argumentHint: "",
     kind: "client",
   },
   {
     name: "archive",
-    description: "Archive this HQ conversation",
+    description: "Archive this bot thread",
     argumentHint: "",
     kind: "client",
   },

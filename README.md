@@ -39,22 +39,25 @@ browser beside each agent's conversation, pull request status, an Activity feed 
 Linear notifications and a GitHub view. Other links open in your default browser.
 The map requires the macOS app; conversations and panels also work in a regular browser.
 
-## Project HQ
+## Bots
 
-Open **HQ** (⌘1) and choose **Add HQ agent**. Pick a project and provider, then
-choose a model, name and instructions for its lead. Only projects you set up
-appear here. Switching between HQ and Command keeps each conversation in place.
-The **Crew map** button in HQ opens the map.
+A bot watches over one project. In **Command**, the crew list keeps your bots in a
+**Bots** section above your sessions. Click its **+** (or ⌘K **Add bot…**), pick a
+project and provider, then choose a model, name and instructions. Only projects you
+set up get a bot. Clicking a bot's card opens its conversation right there, beside
+its **Roster** of the project's sessions. The map button in the crew list opens the
+**Crew map**.
 
 Discuss an idea, ask about other sessions, or say “Dispatch this plan to a new
-agent.” With Paseo tools, HQ can start the work directly. **Dispatch reply…** lets
+agent.” With Paseo tools, a bot can start the work directly. **Dispatch reply…** lets
 you edit the latest reply in New agent and choose the provider and workspace yourself.
 
-The session picker in HQ opens each agent directly. When you message HQ, Command
+The Roster opens each agent directly. When you message a bot, Paseo Command
 includes up to 40 other session names and statuses from that project when available.
-HQ runs on demand. **Reset HQ…** archives the conversation and starts a fresh one
-with your choice of provider, model and additional instructions. **Remove from HQ…**
-archives the lead and leaves other sessions alone.
+Bots run on demand. **Reset bot…** archives the conversation and starts a fresh one
+with your choice of provider, model and additional instructions. **Remove bot…**
+archives the bot and leaves other sessions alone. (Bots were called HQ agents before;
+existing ones carry over as they are.)
 
 ## Optional integrations
 

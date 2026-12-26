@@ -20,13 +20,13 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
     let content: NSView
     /// Covers the window until the page has its fleet (its `loaded` message).
     let splash: SplashView
-    /// The strip across the top that switches between HQ, Command, GitHub, Activity and Settings.
+    /// The strip across the top that switches between Command, GitHub, Activity and Settings.
     let modeBar: ModeBar
     /// Command: the page, under `content`, the splash and the mode bar.
     let command: NSView
     /// The mode bar's height: the page's own top bar, whose tools show at its right end.
     let barHeight: CGFloat
-    private(set) var mode: Mode = .hq
+    private(set) var mode: Mode = .command
     /// Keep drawing when the window is covered (`--ignore-occlusion`, for checks): the page and the robot's browser.
     static var ignoreOcclusion = false
     let options: Options
@@ -35,10 +35,10 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
     private(set) var enabledModes: Set<Mode> = Mode.alwaysShown { didSet { if enabledModes != oldValue { onModesChanged?() } } }
     /// The tabs shown changed (the View menu renumbers its keys).
     var onModesChanged: (() -> Void)?
-    /// The tabs shown, in the mode bar's order: ⌘` steps through them, ⌘1…⌘4 pick one (Settings is the gear).
+    /// The tabs shown, in the mode bar's order: ⌘` steps through them, ⌘1…⌘3 pick one (Settings is the gear).
     var shownModes: [Mode] { Mode.tabs.filter { !$0.drawnByPage || enabledModes.contains($0) } }
     /// The side Settings returns to when it closes.
-    private var beforeSettings: Mode = .hq
+    private var beforeSettings: Mode = .command
     var nextMode: Mode {
         let modes = shownModes
         // From Settings, on from the side it opened over.
@@ -152,7 +152,7 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         }
         placeModeBar()
         // Where the user left it, across launches and app restarts.
-        if options.info == nil, let saved = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)), saved != .crew && saved != .hq {
+        if options.info == nil, let saved = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)), saved != .crew {
             DispatchQueue.main.async { self.show(saved) }
         }
         // The old terminal panel's saved state (`terminalOpen`, `terminalDock`, its sizes) is left alone, unread.
@@ -187,7 +187,7 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         case "integrations":
             enabledModes = Set(Mode.tabs.filter { $0.drawnByPage && body[$0.rawValue] as? Bool == true }).union(Mode.alwaysShown)
             modeBar.enabled = enabledModes
-            if mode.drawnByPage && !enabledModes.contains(mode) { show(.hq) }
+            if mode.drawnByPage && !enabledModes.contains(mode) { show(.command) }
             else if mode != .settings, let saved = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)),
                     saved.drawnByPage, enabledModes.contains(saved) { show(saved) }
         default:
@@ -223,8 +223,8 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         case "editorClose": if let request = EditorCloseRequest(body) { editors.close(request, window: window) }
         case "editorForget": editors.forget(body["terminals"] as? [String] ?? [])
         case "browser":
-            // The robot's browser (over Command or HQ): whose shows, and the box the page drew for it (or none).
-            boardBrowser.place(BrowserPlacement(body), commandShows: mode == .command || mode == .hq)
+            // The robot's browser (over Command): whose shows, and the box the page drew for it (or none).
+            boardBrowser.place(BrowserPlacement(body), commandShows: mode == .command)
         case "browserDo": boardBrowser.perform(body)
         // Settings → Map: agents' browser tools open and drive tabs here.
         case "browserHost": boardBrowser.setHosting(body["enabled"] as? Bool ?? false)
@@ -261,7 +261,8 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
             case "activity": show(.activity)
             case "settings": show(.settings)
             case "settings-close": if mode == .settings { show(beforeSettings) }
-            case "hq": show(.hq)
+            // HQ was blended into Command (its leads are the crew list's Bots).
+            case "hq": show(.command)
             case "crew": show(.crew)
             case "command": show(.command)
             case "reload": (NSApp.delegate as? AppDelegate)?.reloadApp(nil)
@@ -629,8 +630,8 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         modeBar.mode = next
         // Your editor shows only in its mode, Command (the page says where once it draws it again).
         editors.place(nil, showing: next.rawValue, web: web)
-        // An agent's browser shows over Command and HQ.
-        boardBrowser.place(commandShows: next == .command || next == .hq)
+        // An agent's browser shows over Command.
+        boardBrowser.place(commandShows: next == .command)
         sendMode()
         window.makeFirstResponder(web)
         if options.info == nil { UserDefaults.standard.set(next.rawValue, forKey: "mode") }

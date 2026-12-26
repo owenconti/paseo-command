@@ -1,17 +1,17 @@
 import AppKit
 
-/// The main pages: HQ (including the Crew map), the open conversation (Command, with its editor, terminal and
-/// browser beside it), or what the page draws itself: GitHub (pull requests),
+/// The main pages: Command (the open conversation with its Bots and sessions list beside it, its editor, terminal and
+/// browser, and the Crew map), or what the page draws itself: GitHub (pull requests),
 /// Activity (GitHub and Linear notifications together) and Settings (the bar's gear, not a tab). (The Linear, Files,
 /// Terminal and Conquer tabs were removed at the user's request: an agent's files and terminal are its workspace's
 /// editor beside its conversation, and its browser is beside it too. A saved `linear`, `files`, `terminal` or
-/// `conquer` mode is no mode, so HQ shows.)
+/// `conquer` mode is no mode, so Command shows. The HQ tab was blended into Command, its leads now the crew list's
+/// Bots: a saved `hq` mode, or an `hq` menu action, is Command too.)
 enum Mode: String, CaseIterable {
-    case hq, command, github, activity, settings, crew
+    case command, github, activity, settings, crew
 
     var title: String {
         switch self {
-        case .hq: "HQ"
         case .crew: "Crew"
         case .command: "Command"
         case .github: "GitHub"
@@ -21,7 +21,6 @@ enum Mode: String, CaseIterable {
     }
     var symbol: String {
         switch self {
-        case .hq: "building.2"
         case .crew: "map"
         case .command: "bubble.left.and.bubble.right"
         case .github: "arrow.triangle.pull"
@@ -34,20 +33,19 @@ enum Mode: String, CaseIterable {
     var drawnByPage: Bool { self == .github || self == .activity || self == .settings }
     /// The page's tabs that always show (no integration of their own).
     static let alwaysShown: Set<Mode> = [.settings]
-    /// The tabs, in the bar's order (⌘1…⌘4 count those shown); Settings is the tools' gear instead.
-    static let tabs: [Mode] = [.hq, .command, .github, .activity]
+    /// The tabs, in the bar's order (⌘1…⌘3 count those shown); Settings is the tools' gear instead.
+    static let tabs: [Mode] = [.command, .github, .activity]
     /// What it shows; the bar's tooltip adds its keys (`keys(at:)`).
     var tip: String {
         switch self {
-        case .hq: "Your configured project leads"
         case .crew: "The crew: every host, project, workspace and agent"
-        case .command: "The open conversation, with its editor, terminal and browser"
+        case .command: "Your bots and sessions, the open conversation and its tools"
         case .github: "Pull requests, in the map's place"
         case .activity: "GitHub and Linear notifications together, in the map's place"
         case .settings: "Settings: sounds, notifications, integrations, New agent, in the map's place"
         }
     }
-    /// Its keys, as the `index`th tab shown (from 0): ⌘1…⌘4, and ⌘` steps (Settings' gear only ⌘,).
+    /// Its keys, as the `index`th tab shown (from 0): ⌘1…⌘3, and ⌘` steps (Settings' gear only ⌘,).
     func keys(at index: Int?) -> String {
         let number = index.map { "⌘\($0 + 1), " } ?? ""
         switch self {
@@ -195,7 +193,7 @@ final class UsageMeters: NSButton {
 
 /// The strip across the top of the window: the traffic lights, the product's name, the tabs that
 /// switch the map's place between the map (Crew), the open conversation (Command), GitHub and Activity (⌘` steps
-/// through them, ⌘1…⌘4
+/// through them, ⌘1…⌘3
 /// pick the one in that place), "Update ready" when a newer build
 /// is in, and the app's tools at the right: who needs you, usage, the glance (`GlanceBar`), the Settings gear, What's new,
 /// keyboard shortcuts and the session panel's side, layout and visibility. All of it is native;
@@ -215,7 +213,7 @@ final class ModeBar: NSView {
     }
     /// Activity's unread notifications, shown on its tab.
     var activityUnread = 0 { didSet { if activityUnread != oldValue { restyle() } } }
-    var mode: Mode = .hq { didSet { settings.on = mode == .settings; restyle() } }
+    var mode: Mode = .command { didSet { settings.on = mode == .settings; restyle() } }
     /// Where the bar's content starts: past the traffic lights.
     var leading: CGFloat = 0 { didSet { titleLeading?.constant = leading } }
     var updateReady = false { didSet { if updateReady != oldValue { update.isHidden = !updateReady } } }
@@ -335,7 +333,7 @@ final class ModeBar: NSView {
 
     /// The tabs shown, in order, and whether the Settings gear is lit (checks).
     func state() -> [String: Any] {
-        ["tabs": buttons.filter { !$0.1.isHidden }.map(\.0.rawValue), "settingsOn": settings.on, "panelButtons": !panelToggle.isHidden,
+        ["tabs": buttons.filter { !$0.1.isHidden }.map(\.0.rawValue), "lit": litTab?.rawValue ?? "", "settingsOn": settings.on, "panelButtons": !panelToggle.isHidden,
          "glance": glance.state()]
     }
     /// One of the glance's counts, as a click on it (⌘K opens its menu beneath it).
@@ -345,6 +343,9 @@ final class ModeBar: NSView {
     @objc private func tool(_ sender: NSView) {
         if let name = sender.identifier?.rawValue { onAction?(name, sender) }
     }
+
+    /// The tab lit for the side shown: the Crew map is reached from Command, so Command's.
+    var litTab: Mode? { mode == .crew ? .command : Mode.tabs.contains(mode) ? mode : nil }
 
     /// What the page says the tools show (its `barState` message).
     func apply(_ state: [String: Any]) {
@@ -434,7 +435,7 @@ final class ModeBar: NSView {
         for button in [settings, releases, shortcuts, panelSide, panelLayout, panelToggle] { button.restyle() }
         let shown = buttons.filter { !$0.1.isHidden }.map(\.0)
         for (mode, button) in buttons {
-            let on = mode == self.mode || (mode == .hq && self.mode == .crew)
+            let on = mode == litTab
             button.layer?.backgroundColor = on ? Ink.color(Ink.pane, look).cgColor
                 : button.hovered ? Ink.color(Ink.hover, look).cgColor : nil
             button.layer?.borderWidth = on ? 1 : 0

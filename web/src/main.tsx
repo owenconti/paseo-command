@@ -52,7 +52,7 @@ import {
   RotateCw,
   X,
 } from "lucide-react";
-import { HQDialog, HQPage, hqThreadLabel, type HQSession, type HQAction, type HQPulse, type Lead } from "./ProjectHQ";
+import { HQDialog, hqThreadLabel, type HQSession, type HQAction, type HQPulse, type Lead } from "./ProjectHQ";
 import { HQRoster, type RosterWorker } from "./HQRoster";
 import { monitoredProjects } from "./hqConfig";
 import { getHQConfig, useHQConfigs } from "./hqConfigStore";
@@ -174,7 +174,6 @@ import {
   api,
   errorMessage,
   readStore,
-  writeStore,
   retainRows,
   retainSnapshot,
 } from "./api";
@@ -222,7 +221,6 @@ import { PeersContext, type Peers } from "./peers";
 installNativeLinks();
 // The palette's page for each of the mode bar's places (its entries for the page on screen win ties).
 const MODE_PAGES: Record<AppMode, Page> = {
-  hq: "HQ",
   crew: "Command",
   command: "Command",
   activity: "Activity",
@@ -389,19 +387,20 @@ function App() {
       readStore<{ collapsed?: boolean } | null>("unity-panel", null)
         ?.collapsed === true,
   });
-  const [commandSelection, setSelection] = useState<Selection>(initial.selection);
+  // One selection for everything Command opens: a Bot (an HQ lead) or any other session, a workspace, a project.
+  const [selection, setSelection] = useState<Selection>(initial.selection);
   // Kept in the URL: a new selection is a new history entry (Back returns to
   // the last); a subagent's opening or closing replaces the current one.
   const shownPlace = useRef(placeKey(initial.selection));
   useEffect(() => {
-    const search = urlSearch({ selection: commandSelection });
+    const search = urlSearch({ selection });
     if (search === location.search) return;
-    const place = placeKey(commandSelection);
+    const place = placeKey(selection);
     const url = `${location.pathname}${search}${location.hash}`;
     if (place !== shownPlace.current) history.pushState(null, "", url);
     else history.replaceState(null, "", url);
     shownPlace.current = place;
-  }, [commandSelection]);
+  }, [selection]);
   useEffect(() => {
     const restore = () => {
       const state = readUrlState();
@@ -414,8 +413,8 @@ function App() {
   }, []);
   const [errors, setErrors] = useState<string[]>([]),
     [loading, setLoading] = useState(true),
-    [commandDraft, setDispatchTarget] = useState<DispatchTarget | null>(null),
-    [commandAdding, setAddingProject] = useState(false),
+    [dispatchTarget, setDispatchTarget] = useState<DispatchTarget | null>(null),
+    [addingProject, setAddingProject] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const [archiveWorkspace, setArchiveWorkspace] = useState<Workspace | null>(
@@ -427,7 +426,6 @@ function App() {
     () => new Set(),
   );
   const [hqAction, setHQAction] = useState<HQAction | null>(null);
-  const [hqSelection, setHQSelection] = useState(() => ({ id: readStore("hq:selected", ""), subagent: undefined as string | undefined }));
   const [hqReply, setHQReply] = useState<{ id: string; text: string; key: string } | null>(null);
   const [draftTargets, setDraftTargets] = useState<Record<TabId, DispatchTarget>>({});
   const hqConfigs = useHQConfigs();
@@ -636,10 +634,9 @@ function App() {
       )[0];
     return top && projectKey(top);
   }, [projects, active, projectOf]);
-  // Keep the Command conversation (including a draft) independent of the HQ tab.
   const appMode = useAppMode();
   const settingsShown = useSettingsShown(appMode);
-  const hqShown = appMode === "hq" && !settingsShown;
+  // The Bots (HQ leads, `agent.hq`): pinned above the sessions in Command's crew list, by project then age.
   const rawLeads = useMemo(() => active.flatMap((agent) => {
     if (!agent.hq) return [];
     const project = projectOf(agent);
@@ -650,34 +647,19 @@ function App() {
     (a.agent.createdAt || "").localeCompare(b.agent.createdAt || "") ||
     a.agent.id.localeCompare(b.agent.id),
   ), [active, projectOf]);
-  const currentRawHQ = rawLeads.find((l) => l.agent.id === hqSelection.id) ?? rawLeads[0];
-  const currentHQId = currentRawHQ?.agent.id;
-  const selection = useMemo<Selection>(() => {
-    if (!hqShown) return commandSelection;
-    if (!currentHQId) return null;
-    const subagent = hqSelection.id === currentHQId ? hqSelection.subagent : undefined;
-    return { type: "agent", id: currentHQId, ...(subagent ? { subagent } : {}) };
-  }, [hqShown, commandSelection, currentHQId, hqSelection]);
-  const dispatchTarget = hqShown ? null : commandDraft;
-  const addingProject = !hqShown && commandAdding;
-  const openLead = useCallback((id: string, subagent?: string) => {
-    setHQSelection({ id, subagent });
-    writeStore("hq:selected", id);
-    if (!macApp()) closeSettings();
-    showMode("hq");
-  }, []);
-  const routing = useRef({ leads: rawLeads, hqShown });
-  routing.current = { leads: rawLeads, hqShown };
   const select = useCallback((s: Selection) => {
-    if (s?.type === "agent" && routing.current.leads.some((l) => l.agent.id === s.id))
-      return openLead(s.id, s.subagent);
-    if (s && routing.current.hqShown) showMode("command");
     if (s) setFocusRevision((revision) => revision + 1);
     setSelection(s);
     // Choosing anything leaves a new agent unstarted (its draft is kept).
     setDispatchTarget(null);
     setAddingProject(false);
-  }, [openLead]);
+  }, []);
+  /** Open a Bot's conversation in Command (from its card, ⌘K, a dialog that just made or reset it). */
+  const openLead = useCallback((id: string, subagent?: string) => {
+    if (!macApp()) closeSettings();
+    select({ type: "agent", id, ...(subagent ? { subagent } : {}) });
+    showMode("command");
+  }, [select]);
   const selected = useRef<Selection>(null);
   selected.current = selection;
   /** The user chose something (in the list, the world or a notification). */
@@ -709,8 +691,8 @@ function App() {
     );
     previousAgentIds.current = ids;
     if (!removed.size) return;
-    if (commandSelection?.type === "agent" && removed.has(commandSelection.id)) setSelection(null);
-  }, [agents, commandSelection]);
+    if (selection?.type === "agent" && removed.has(selection.id)) setSelection(null);
+  }, [agents, selection]);
   // The map's frame: Crew's place on the Command tab; its rectangle goes to the macOS app (mapBridge.ts).
   const worldFrame = useRef<HTMLDivElement>(null);
   // Agents' own browser tools open and drive its tabs (Settings → Browser): the macOS app is told, and registers
@@ -723,7 +705,7 @@ function App() {
   }, [browserTools]);
   // Crew, the map, on the Command tab (a chat app in the map's place, in a browser too): its drawer is where what is
   // open shows, and the session panel is gone while it does. Beside the other tabs the session panel shows it instead.
-  // The macOS app opens the map from HQ. A browser shows the map and conversation together.
+  // The macOS app opens the map from Command (its crew list's Crew map button, ⌘K). A browser shows the map and conversation together.
   const crewShown = (appMode === "crew" || appMode === "command") && !settingsShown;
   const crewPlace: "map" | "conversation" | "both" = !macApp() ? "both" : appMode === "crew" ? "map" : "conversation";
   const crewSide = useCrewSide();
@@ -736,7 +718,7 @@ function App() {
   const crewSideHidden = crewSide.hidden;
   // Reading an agent's conversation views it: Crew's drawer, or the session panel while it isn't hidden.
   const viewing =
-    selection?.type === "agent" && (hqShown || (crewShown && crewPlace !== "map") || (!macApp() && !floatingVisibility.collapsed))
+    selection?.type === "agent" && ((crewShown && crewPlace !== "map") || (!macApp() && !floatingVisibility.collapsed))
       ? selection.id
       : undefined;
   // As in the Paseo app, listed subagents never notify or count as unread.
@@ -830,8 +812,9 @@ function App() {
   const { order: hostOrder, shown: shownHosts } = useHostOrder();
   const sideOrder = useSideOrder();
   const navigationOrder = useMemo(
-    () => hqShown ? rawLeads.map((l) => l.agent) : inSideOrder(conversationOrder(active.filter((a) => !a.hq), hostRank(hostOrder)), sideOrder),
-    [active, hqShown, rawLeads, hostOrder, sideOrder],
+    // The Bots first (as the crew list pins them), then the sessions.
+    () => inSideOrder([...rawLeads.map((l) => l.agent), ...conversationOrder(active.filter((a) => !a.hq), hostRank(hostOrder))], sideOrder),
+    [active, rawLeads, hostOrder, sideOrder],
   );
   const order = navigationOrder;
   const attentionAgents = useMemo(
@@ -881,20 +864,15 @@ function App() {
   const agentHasRealWorkspace = !!(
     agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
   );
-  // Tiling is active on both Command and HQ whenever an agent is open, in both the macOS app and browser.
-  const tiledCommand =
+  // Tiling is active on Command whenever an agent is open, in both the macOS app and browser; a Bot's (an HQ lead's)
+  // workspace adds its Roster tab and its sibling threads.
+  const tiledActive =
     crewShown &&
     crewPlace !== "map" &&
     !!agent &&
     !dispatchTarget &&
     !addingProject;
-  const tiledHQ =
-    hqShown &&
-    !!agent &&
-    !!agent.hq &&
-    !dispatchTarget &&
-    !addingProject;
-  const tiledActive = tiledCommand || tiledHQ;
+  const tiledHQ = tiledActive && !!agent?.hq;
   const crewBrowsing = tiledActive && macApp();
   const wsKeyOfAgent = useCallback(
     (a: Agent) => {
@@ -913,7 +891,7 @@ function App() {
   const storedLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
   const maximizedPaneId = useMaximizedPane(tilingWsKey);
 
-  // All workspace agents in Command; on HQ, all active HQ conversations for this project (workers live in the Project Roster tab).
+  // All workspace agents; for a Bot, all its project's active Bot threads (workers live in the Project Roster tab).
   const wsAgents = useMemo(() => {
     if (!agent) return [];
     if (agent.hq) {
@@ -936,7 +914,7 @@ function App() {
     [storedOpenTabsKey],
   );
 
-  // Build every available tab for this workspace (agents, forks, Roster on HQ, plus Files, Terminal, Browser).
+  // Build every available tab for this workspace (agents, forks, a bot's Roster, plus Files, Terminal, Browser).
   const agentBrowser = agent
     ? boardBrowsers.browsers[browserKey(agent.host, daemonAgentId(agent))]
     : undefined;
@@ -1033,7 +1011,6 @@ function App() {
       }),
     [rawLeads, workersForHQProject, stateOfAgent, sessionStatus, hostLabelOf],
   );
-  const currentHQ = leads.find((l) => l.agent.id === hqSelection.id) ?? leads[0];
 
   const hqProject = agent?.hq && !dispatchTarget && !addingProject ? projectOf(agent) : undefined;
   const hqScope = useMemo(
@@ -1244,7 +1221,7 @@ function App() {
         ? "browser"
         : null;
 
-  // When selection switches via CrewSide / CrewMap / HQ rail / J-K / ⌘K, show the parent tab even for subagent conversations.
+  // When selection switches via CrewSide (its Bots too) / CrewMap / J-K / ⌘K, show the parent tab even for subagent conversations.
   // Only react to actual navigation changes (never workspaceTabIds updates or mode toggles), so clicking Roster / Files / Terminal / Browser
   // or any other tab in a pane stays on that tab just like an agent tab.
   const selId = selection?.type === "agent" ? selection.id : undefined;
@@ -1254,7 +1231,6 @@ function App() {
   const lastSyncedByWsRef = useRef<Map<string, string>>(new Map());
   useEffect(() => {
     if (!tiledActive || !tilingWsKey || !primaryTabId || !selId) return;
-    if (tiledHQ && hqSelection.id && hqSelection.id !== selId && pendingDispatched.includes(agentTabId(hqSelection.id))) return;
     const navSel = `${selId}|${selSub ?? ""}`;
     const prevSel = lastSyncedByWsRef.current.get(tilingWsKey);
     if (prevSel === navSel) return;
@@ -1275,7 +1251,7 @@ function App() {
     if (focused !== desired) {
       openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", tabs);
     }
-  }, [tiledActive, tiledHQ, tilingWsKey, primaryTabId, selId, selSub, hqSelection.id, pendingDispatched]);
+  }, [tiledActive, tilingWsKey, primaryTabId, selId, selSub]);
 
   // Open a fork tab in its agent's workspace layout (reopening it on the server if closed).
   const openForkTab = useCallback(
@@ -1361,7 +1337,7 @@ function App() {
         return setNotice("Open one of its agents to see the workspace’s files.");
       if (!(event as CustomEvent<FilesAsk>).detail) return;
       openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId("files"), "tool", now.initialTabs);
-      if (!routing.current.hqShown) postAppMenu("command");
+      postAppMenu("command");
     };
     window.addEventListener(FILES_ASK_EVENT, ask);
     return () => window.removeEventListener(FILES_ASK_EVENT, ask);
@@ -1390,12 +1366,7 @@ function App() {
       const key = tilingRef.current.wsKey;
       if (key) lastSyncedByWsRef.current.set(key, `${id}|`);
     }
-    if (routing.current.hqShown) {
-      setHQSelection({ id, subagent: undefined });
-      writeStore("hq:selected", id);
-    } else {
-      setSelection({ type: "agent", id });
-    }
+    setSelection({ type: "agent", id });
   }, []);
 
   // ⇧⌘F, ⇧⌘T, ⇧⌘B, ⌥⌘B, ⌘E/⇧⌘E, and ⇧⌘D (from anywhere, including the macOS app's View menu).
@@ -1408,7 +1379,7 @@ function App() {
         return setNotice(`Open an agent to show its ${tool}.`);
       if ((tool === "files" || tool === "terminal") && !now.hasWorkspace)
         return setNotice(`This agent has no workspace for ${tool}.`);
-      if (macApp() && !routing.current.hqShown) postAppMenu("command");
+      if (macApp()) postAppMenu("command");
       openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId(tool), "tool", now.initialTabs);
       // Already shown: give it the keyboard (a new one takes it as it's placed).
       if (tool === "terminal" && now.terminalShown) focusEditor();
@@ -1424,7 +1395,7 @@ function App() {
       const now = tilingRef.current;
       if (!now.agentOpen || !now.wsKey || !now.primaryTab)
         return setNotice("Open an agent to show its tools.");
-      if (macApp() && !routing.current.hqShown) postAppMenu("command");
+      if (macApp()) postAppMenu("command");
       toggleWorkspaceTools(now.wsKey, now.primaryTab, now.initialTabs);
     });
     const cycleTab = (delta: 1 | -1) => {
@@ -1452,7 +1423,7 @@ function App() {
     });
     const offComposer = onAppCommand("focus-composer", () => {
       const now = tilingRef.current;
-      if (macApp() && now.agentOpen && !routing.current.hqShown) postAppMenu("command");
+      if (macApp() && now.agentOpen) postAppMenu("command");
       if (now.agentOpen && now.wsKey && now.primaryTab && !focusComposer()) {
         openWorkspaceTab(now.wsKey, now.primaryTab, now.primaryTab, "active", now.initialTabs);
       }
@@ -1581,16 +1552,16 @@ function App() {
   const detailEmpty = !addingProject && !dispatchTarget && !agent && !workspace && !project;
   // In the macOS app what is open (an agent, a workspace, a project, New agent, Add project) is the Command tab's only
   // (the user's call): Crew, GitHub and Activity take the full width, with no session panel or drawer beside them.
-  const panelAbsent = hqShown || crewShown || detailEmpty || macApp();
+  const panelAbsent = crewShown || detailEmpty || macApp();
   // So opening something from another tab (a node, J/K, ⌘K, a notification, New agent ⌘N) moves to the Command tab.
-  const openKey = !commandSelection && !commandDraft && !commandAdding
+  const openKey = !selection && !dispatchTarget && !addingProject
     ? ""
-    : JSON.stringify([commandSelection, commandDraft ? "dispatch" : "", commandAdding ? "add" : ""]);
+    : JSON.stringify([selection, dispatchTarget ? "dispatch" : "", addingProject ? "add" : ""]);
   const opened = useRef(openKey);
   useEffect(() => {
     if (openKey === opened.current) return;
     opened.current = openKey;
-    if (macApp() && openKey && appMode !== "command" && appMode !== "hq") postAppMenu("command");
+    if (macApp() && openKey && appMode !== "command") postAppMenu("command");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openKey]);
   // The open project's repository on GitHub, for G: its workspaces' remote.
@@ -1677,7 +1648,6 @@ function App() {
   /** New agent: in what is open's place (Crew's drawer, or the session panel beside the other tabs). */
   const openDispatch = useCallback(
     (target?: DispatchTarget) => {
-      if (routing.current.hqShown) showMode("command");
       setDispatchRevision((revision) => revision + 1);
       setAddingProject(false);
       setFocusRevision((revision) => revision + 1);
@@ -1734,7 +1704,7 @@ function App() {
   const openPaseo = useCallback(
     (m: PaseoMatch) => {
       choose(m.agent ? { type: "agent", id: m.agent.id } : { type: "workspace", id: workspaceKey(m.workspace) });
-      if (!m.agent?.hq) postAppMenu("command");
+      postAppMenu("command");
     },
     [choose],
   );
@@ -1765,7 +1735,7 @@ function App() {
       onAppCapture((c) => {
         if ("open" in c) {
           choose({ type: "agent", id: c.open });
-          if (!routing.current.leads.some((l) => l.agent.id === c.open)) postAppMenu("command");
+          postAppMenu("command");
           return;
         }
         prepareCaptureDraft(c.capture, c.message ?? "", c.newAgent.host, c.images, c.transcript !== false).then(
@@ -1884,7 +1854,7 @@ function App() {
         !layerOpen()
       ) {
         // Restoring a maximized tile takes precedence over leaving the conversation.
-        if (tiledCommand && tilingWsKey && maximizedPaneId) {
+        if (tiledActive && tilingWsKey && maximizedPaneId) {
           e.preventDefault();
           setMaximizedPane(tilingWsKey, null);
           return;
@@ -1984,7 +1954,7 @@ function App() {
     crewShown,
     appMode,
     settingsShown,
-    tiledCommand,
+    tiledActive,
     tilingWsKey,
     maximizedPaneId,
   ]);
@@ -2116,7 +2086,6 @@ function App() {
   const sounds = useSoundSettings();
   const radio = useMusic();
   const addProject = () => {
-    if (hqShown) showMode("command");
     setAddingProject(true);
     setFocusRevision((revision) => revision + 1);
   };
@@ -2124,6 +2093,8 @@ function App() {
     && !leads.some((l) => projectKey(l.project) === projectKey(p))
     && (!p.host || hosts.some((h) => h.serverId === p.host && h.status === "online" && h.state !== "offline")));
   const addHQ = online && !loading && availableProjects.length ? () => setHQAction({ kind: "add" }) : undefined;
+  // Why Add bot is off, for its tooltip in the crew list.
+  const addBotUnavailable = !online ? "Paseo is offline." : !projects.length ? "Add a project (⌘K) to add a bot." : "Every online project already has a bot.";
   const showMap = () => {
     if (!macApp()) select(null);
     showMode("crew");
@@ -2174,10 +2145,10 @@ function App() {
           requestAnimationFrame(() => requestAnimationFrame(() => focusComposer()));
         }
         if (res.warning) setNotice(res.warning);
-        else setNotice("Started a new HQ conversation");
+        else setNotice("Started a new bot thread");
       } catch (e) {
         soundEvent("actionFailed");
-        setNotice(errorMessage(e) || "Couldn’t start a new HQ conversation.");
+        setNotice(errorMessage(e) || "Couldn’t start a new bot thread.");
       } finally {
         setHQBusy(null);
       }
@@ -2209,10 +2180,10 @@ function App() {
           requestAnimationFrame(() => requestAnimationFrame(() => focusComposer()));
         }
         if (res.warning) setNotice(res.warning);
-        else setNotice("HQ conversation cleared and restarted");
+        else setNotice("Bot thread cleared and restarted");
       } catch (e) {
         soundEvent("actionFailed");
-        setNotice(errorMessage(e) || "Couldn’t clear HQ conversation.");
+        setNotice(errorMessage(e) || "Couldn’t clear the bot thread.");
       } finally {
         setHQBusy(null);
       }
@@ -2241,17 +2212,17 @@ function App() {
         const nextLead = siblings[0];
         const nextTab = agentTabId(nextLead.agent.id);
         closeWorkspaceTab(wsKey, nextTab, agentTabId(lead.agent.id), workspaceTabIdsRef.current);
-        if (hqSelection.id === lead.agent.id) openLead(nextLead.agent.id);
+        if (selected.current?.type === "agent" && selected.current.id === lead.agent.id) openLead(nextLead.agent.id);
         await refresh();
-        setNotice("Archived HQ conversation");
+        setNotice("Archived the bot thread");
       } catch (e) {
         soundEvent("actionFailed");
-        setNotice(errorMessage(e) || "Couldn’t archive HQ conversation.");
+        setNotice(errorMessage(e) || "Couldn’t archive the bot thread.");
       } finally {
         setHQBusy(null);
       }
     },
-    [online, hqBusy, leads, hqSelection.id, openLead, refresh],
+    [online, hqBusy, leads, openLead, refresh],
   );
   const hqDefaultDispatchTarget = useCallback(
     (brief?: { key: string; text: string }): DispatchTarget | undefined => {
@@ -2565,9 +2536,8 @@ function App() {
   };
   // The mode bar's tabs shown, in order, for ⌘`'s entry.
   const modeNames: Record<AppMode, string> = {
-    hq: "HQ",
     crew: "crew",
-    command: "conversation",
+    command: "Command",
     activity: "Activity",
     github: "GitHub",
     settings: "Settings",
@@ -2618,7 +2588,7 @@ function App() {
     if (!activated && subagent && active === primaryTabId && visibleTabs.has(active)) return;
     syncSelectionForTab(next);
   };
-  const tiledPage = tiledHQ ? ("HQ" as const) : ("Command" as const);
+  const tiledPage = "Command" as const;
   const browserEntries =
     agent && tiledActive
       ? [
@@ -2764,52 +2734,42 @@ function App() {
       : [];
   const paletteCommands: Command[] = [
     ...mermaidPalette(diagramCommand),
-    ...(!hqShown ? [{
-      id: "hq-show", page: "HQ" as const, group: "App", label: "Show HQ",
-      keys: tabKeys("hq"), keywords: "back project leads headquarters tab", run: () => {
-        if (!macApp()) closeSettings();
-        showMode("hq");
-      },
-    }] : []),
+    // The Bots (HQ leads, the crew list's pinned section): "hq" stays a keyword for muscle memory.
     ...(addHQ ? [{
-      id: "add-hq", page: "HQ" as const, group: "Actions", label: "Add HQ agent…",
-      keywords: "project lead configure headquarters new", run: addHQ,
+      id: "add-hq", page: "Command" as const, group: "Actions", label: "Add bot…",
+      keywords: "hq project lead configure headquarters new bots", run: addHQ,
     }] : []),
     ...(hq?.spawn ? [{
-      id: "new-hq-thread", page: "HQ" as const, group: "Actions", label: "New HQ conversation",
-      keywords: "spawn thread conversation another fresh headquarters", run: hq.spawn,
+      id: "new-hq-thread", page: "Command" as const, group: "Actions", label: "New bot thread",
+      keywords: "hq spawn thread conversation another fresh headquarters bots", run: hq.spawn,
     }] : []),
     ...(hq?.clear ? [{
-      id: "clear-hq-thread", page: "HQ" as const, group: "Actions", label: "Clear & restart HQ conversation",
-      keywords: "clear restart fresh wipe reset thread headquarters", run: hq.clear,
+      id: "clear-hq-thread", page: "Command" as const, group: "Actions", label: "Clear & restart the bot thread",
+      keywords: "hq clear restart fresh wipe reset thread headquarters bots", run: hq.clear,
     }] : []),
     ...(hq?.edit ? [{
-      id: "edit-hq", page: "HQ" as const, group: "Actions", label: "Edit HQ settings & linked projects…",
-      keywords: "project lead rename link hosts cross-host instructions settings headquarters", run: hq.edit,
+      id: "edit-hq", page: "Command" as const, group: "Actions", label: "Edit bot instructions & linked projects…",
+      keywords: "hq project lead rename link hosts cross-host instructions settings headquarters bots", run: hq.edit,
     }] : []),
     ...(hq?.openRoster ? [{
-      id: "hq-roster", page: "HQ" as const, group: "Navigate", label: "Show the HQ project roster",
-      keywords: "project roster sessions workers active agents headquarters", run: hq.openRoster,
+      id: "hq-roster", page: "Command" as const, group: "Navigate", label: "Show the bot’s project roster",
+      keywords: "hq project roster sessions workers active agents headquarters bots", run: hq.openRoster,
     }] : []),
     ...(hq?.archiveThread ? [{
-      id: "archive-hq-thread", page: "HQ" as const, group: "Actions", label: "Archive this HQ thread",
-      keywords: "archive close remove thread conversation headquarters", run: hq.archiveThread,
+      id: "archive-hq-thread", page: "Command" as const, group: "Actions", label: "Archive this bot thread",
+      keywords: "hq archive close remove thread conversation headquarters bots", run: hq.archiveThread,
     }] : []),
     ...(hq?.remove ? [{
-      id: "remove-hq", page: "HQ" as const, group: "Actions", label: "Remove from HQ…",
-      keywords: "archive remove project lead", run: hq.remove,
+      id: "remove-hq", page: "Command" as const, group: "Actions", label: "Remove bot…",
+      keywords: "hq archive remove project lead bots", run: hq.remove,
     }] : []),
-    ...(!macApp() && hqShown ? [
-      { id: "command-show", page: "Command" as const, group: "App", label: "Show Command", keywords: "conversation tab", run: () => showMode("command") },
-      { id: "crew-show", page: "Command" as const, group: "App", label: "Show the crew map", keywords: "projects workspaces", run: showMap },
-    ] : []),
     ...(hq?.reset ? [{
-      id: "reset-hq", page: "HQ" as const, group: "Actions", label: "Reset HQ…",
-      keywords: "project lead settings provider model instructions system prompt fresh", run: hq.reset,
+      id: "reset-hq", page: "Command" as const, group: "Actions", label: "Reset bot…",
+      keywords: "hq project lead settings provider model instructions system prompt fresh bots", run: hq.reset,
     }] : []),
     ...(hq?.dispatch && hq.canDispatchLatest ? [{
-      id: "dispatch-hq", page: "HQ" as const, group: "Actions", label: "Dispatch the latest HQ reply…",
-      keywords: "project handoff new agent session brief", run: () => hq.dispatch?.(),
+      id: "dispatch-hq", page: "Command" as const, group: "Actions", label: "Dispatch the bot’s latest reply…",
+      keywords: "hq project handoff new agent session brief bots", run: () => hq.dispatch?.(),
     }] : []),
     {
       id: "new-agent",
@@ -2930,7 +2890,7 @@ function App() {
           },
         ]
       : []),
-    ...(agent ? agentCommands(agent).map((c) => hqShown && c.page === "Command" ? { ...c, page: "HQ" as const } : c) : []),
+    ...(agent ? agentCommands(agent) : []),
     ...(workspace &&
     online &&
     realWorkspaceIds.has(workspaceKey(workspace))
@@ -2960,8 +2920,8 @@ function App() {
     {
       id: "next",
       group: "Navigate",
-      page: hqShown ? "HQ" : "Command",
-      label: hqShown ? "Next HQ agent" : "Next agent",
+      page: "Command" as const,
+      label: "Next agent",
       // Right steps too while Command shows.
       keys: crewShown ? [["J"], ["→"]] : [["J"]],
       run: () => step(1),
@@ -2969,8 +2929,8 @@ function App() {
     {
       id: "previous",
       group: "Navigate",
-      page: hqShown ? "HQ" : "Command",
-      label: hqShown ? "Previous HQ agent" : "Previous agent",
+      page: "Command" as const,
+      label: "Previous agent",
       keys: crewShown ? [["K"], ["←"]] : [["K"]],
       run: () => step(-1),
     },
@@ -2983,7 +2943,7 @@ function App() {
       keywords: "attention approval question",
       run: nextAttention,
     },
-    ...(selection && (!hqShown || selection.subagent)
+    ...(selection
       ? [
           {
             id: "back",
@@ -3014,7 +2974,7 @@ function App() {
         }))
       : []),
     // The open agent's workspace tools and tiling layout actions on Command.
-    ...(tiledCommand ? browserEntries : []),
+    ...(tiledActive ? browserEntries : []),
     // The top bar's glance: each count's menu.
     ...glanceEntries,
     // Crew's host order (drag a host's head, or ⌥↑ / ⌥↓ on it): each host a step earlier or later, and back to the fleet's.
@@ -3160,7 +3120,7 @@ function App() {
                   id: "command-show",
                   group: "App",
                   page: "Command" as const,
-                  label: hqShown ? "Show Command" : agent ? `Show the conversation with ${agentName(agent, workspaceOf(agent)?.branch)}` : "Show the conversation",
+                  label: agent ? `Show the conversation with ${agentName(agent, workspaceOf(agent)?.branch)}` : "Show the conversation",
                   keys: tabKeys("command"),
                   keywords: "command conversation chat agent open mode tab",
                   run: () => postAppMenu("command"),
@@ -3855,10 +3815,11 @@ function App() {
       return {
         id: `hq:${agent.id}`,
         group: "Agents",
-        page: "HQ" as const,
-        label: siblings.length > 1 ? `Open HQ: ${labels.heading}` : `Open HQ for ${placeText(project.name, "Project")}`,
+        page: "Command" as const,
+        kind: "Bot",
+        label: siblings.length > 1 ? `Open bot: ${labels.heading}` : `Open the bot for ${placeText(project.name, "Project")}`,
         detail: [labels.threadLabel, project.host ? hostText(project) : "local"].join(" · "),
-        keywords: "project lead headquarters thread conversation",
+        keywords: "hq bots project lead headquarters thread conversation",
         searchOnly: true,
         run: () => openLeadFromRail(agent),
       };
@@ -3873,9 +3834,9 @@ function App() {
       run: () => choose({ type: "project", id: projectKey(p) }),
     })),
   ];
-  // The tabs' Show entries in the mode bar's order (HQ, Command, GitHub, Activity),
+  // The tabs' Show entries in the mode bar's order (Command, GitHub, Activity),
   // in the places they take among the rest.
-  const tabEntries = ["hq-show", "command-show", "github-show", "activity-show"];
+  const tabEntries = ["command-show", "github-show", "activity-show"];
   const tabSlots = paletteCommands.flatMap((c, i) => (tabEntries.includes(c.id) ? [i] : []));
   tabSlots
     .map((i) => paletteCommands[i])
@@ -3934,7 +3895,7 @@ function App() {
                         soundEvent("dispatched");
                         setDispatchTarget(null);
                         await refresh();
-                        // A handoff may finish refreshing after the user returned to HQ.
+                        // A handoff may finish refreshing after the user moved on.
                         if (id) setSelection({ type: "agent", id });
                       }}
                     />
@@ -3951,7 +3912,7 @@ function App() {
                         hostName={hostLabelOf(workspaceOf(agent) ?? agent)}
                         waiting={permissionAgents.has(agent.id)}
                         online={online}
-                        onBack={hqShown ? undefined : onBack}
+                        onBack={onBack}
                         onSelectWorkspace={() => {
                           const ws = workspaceOf(agent);
                           if (ws)
@@ -4041,7 +4002,7 @@ function App() {
     </>
   );
 
-  // Customizable tiling workspace shared by Command and HQ (agents, Roster on HQ, forks, Files, Terminal, Browser, and inline New agent drafts).
+  // Customizable tiling workspace on Command (agents, a bot's Roster, forks, Files, Terminal, Browser, and inline New agent drafts).
   const tiledWorkspaceNode =
     tiledActive && tilingWsKey && primaryTabId && activeLayout && agent ? (
       <TilingWorkspace
@@ -4256,7 +4217,7 @@ function App() {
                   <React.Suspense fallback={null}>
                     <WorkspaceTerminal
                       key="terminal"
-                      mode={tiledHQ ? "hq" : "command"}
+                      mode="command"
                       workspace={{
                         id: githubWorkspace.id,
                         ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}),
@@ -4300,19 +4261,6 @@ function App() {
       >
         {native && (
           <div className="native-world-frame" ref={worldFrame}>
-            {hqShown && (
-              <HQPage leads={leads} selected={currentHQ?.agent.id} loading={loading} add={addHQ}
-                spawn={online ? (lead) => void spawnHQThread(lead) : undefined}
-                spawning={hqBusy}
-                unavailable={!online ? "Paseo is offline." : !projects.length ? "Add a project in ⌘K to get started." : "No other online projects are available."}
-                open={openLeadFromRail} map={showMap}>
-                {tiledWorkspaceNode ?? (
-                  <CrewDetail hosts={hosts} projects={projects} workspaces={workspaces} agents={active}
-                    permissions={permissionAgents} questions={questionAgents} asking={asking} unread={unread}
-                    selection={selection} select={choose} detail={detailView} />
-                )}
-              </HQPage>
-            )}
             {crewShown && (
               <CrewMap
                 hosts={hosts}
@@ -4333,7 +4281,8 @@ function App() {
                 empty={detailEmpty}
                 place={crewPlace}
                 onShowMap={showMap}
-                onShowHQ={() => showMode("hq")}
+                onAddBot={addHQ}
+                addBotUnavailable={addBotUnavailable}
                 onShowConversation={() => postAppMenu("command")}
                 loaded={!loading}
                 blocked={confirming}
@@ -4386,7 +4335,6 @@ function App() {
         <FloatingPanel
           enabled={unity}
           suppressed={panelAbsent}
-          hq={{ shown: hqShown, show: (mode) => { closeSettings(); showMode(mode); } }}
           activeKey={activeKey}
           activeLabel={
             addingProject
@@ -4406,7 +4354,7 @@ function App() {
         >
           <AppPanel>
             {/* Beside the other tabs, what is open shows here exactly as in Crew's drawer on the Command tab. */}
-            {!hqShown && !crewShown && !detailEmpty && (
+            {!crewShown && !detailEmpty && (
               <CrewDetail
                 hosts={hosts}
                 projects={projects}
@@ -4477,7 +4425,7 @@ function App() {
                 replaceWorkspaceTab(wsKey, oldTab, oldTab, nextTab, [...workspaceTabIdsRef.current, nextTab]);
               }
               if (id) openLead(id);
-              else showMode("hq");
+              else showMode("command");
               void refresh();
             }}
           />

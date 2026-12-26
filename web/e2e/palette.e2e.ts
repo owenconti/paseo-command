@@ -49,8 +49,10 @@ test("Cmd+K lists the commands; Enter runs one after the palette closes", async 
   if (process.env.SHOT)
     await page.waitForTimeout(400), await page.screenshot({ path: process.env.SHOT });
   await palette.getByRole("combobox", { name: "Search commands" }).fill("hq");
-  await palette.getByRole("option", { name: /Show HQ/ }).waitFor();
-  assert.equal(await palette.getByRole("option", { name: /Open HQ for atlas/ }).count(), 0);
+  // HQ was blended into Command: no Show HQ; "hq" still finds the bots' entries (Add bot…).
+  await palette.getByRole("option", { name: /Add bot…/ }).waitFor();
+  assert.equal(await palette.getByRole("option", { name: /Show HQ/ }).count(), 0);
+  assert.equal(await palette.getByRole("option", { name: /Open the bot for atlas/ }).count(), 0);
   await palette.getByRole("combobox", { name: "Search commands" }).fill("");
   // D types into the search; it doesn't start a new agent behind it.
   const search = palette.getByRole("combobox", { name: "Search commands" });
@@ -195,10 +197,10 @@ test("in the macOS app, the terminal's menu commands are listed and reach the ap
     assert.equal(await palette.getByRole("option", { name: gone }).count(), 0, String(gone));
   await search.fill("conquer");
   assert.equal(await palette.getByRole("option", { name: /Conquer|Zen cookies/ }).count(), 0);
-  // The mode bar's tabs shown, in its order, with ⌘1…⌘4 by their place (no integrations here):
-  // HQ and Command; Settings is the bar's gear, ⌘, alone.
+  // The mode bar's tabs shown, in its order, with ⌘1…⌘3 by their place (no integrations here):
+  // Command alone; Settings is the bar's gear, ⌘, alone.
   await search.fill("next in the map");
-  await palette.getByRole("option", { name: /Next in the map's place: HQ, conversation(?!,)/ }).waitFor();
+  await palette.getByRole("option", { name: /Next in the map's place: Command(?!,)/ }).waitFor();
   await search.fill("settings");
   const settingsEntry = palette.getByRole("option", { name: /^Settings/ }).first();
   assert.equal((await settingsEntry.locator(".palette-keys").innerText()).replace(/\s/g, ""), "⌘,");

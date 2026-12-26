@@ -624,7 +624,7 @@ export function TilingWorkspace({
               }}
             >
               <MessageSquarePlus size={13} aria-hidden="true" className="wt-glyph-icon" />
-              <span className="wt-add-label">New HQ conversation</span>
+              <span className="wt-add-label">New bot thread</span>
             </button>
           )}
           {onNewAgent && (

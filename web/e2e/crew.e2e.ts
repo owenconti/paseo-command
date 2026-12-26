@@ -908,11 +908,12 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
   assert.equal(new Set(byProject.map((h) => h.toLowerCase())).size, byProject.length, "each project once, across hosts");
   await side.getByRole("button", { name: "Display preferences" }).click();
   await side.getByRole("group", { name: "Group by" }).getByRole("menuitemradio", { name: "Status" }).click();
-  await waitFor(heads, (h) => h[0] === "Needs you", "status groups, needing you first");
+  // The Bots stay pinned first, whatever the grouping; the sessions' groups follow.
+  await waitFor(heads, (h) => h[0] === "Bots" && h[1] === "Needs you", "status groups, needing you first");
   await side.getByRole("group", { name: "Group by" }).getByRole("menuitemradio", { name: "Host" }).click();
   await waitFor(heads, (h) => h.some((x) => /local/i.test(x)), "host groups");
   await side.getByRole("group", { name: "Group by" }).getByRole("menuitemradio", { name: "None" }).click();
-  await waitFor(heads, (h) => h.length === 0, "no groups");
+  await waitFor(heads, (h) => h.length === 1 && h[0] === "Bots", "no groups but the Bots");
   await page.keyboard.press("Escape");
   await side.getByRole("menu").waitFor({ state: "detached" });
   await side.getByRole("button", { name: "Display preferences" }).click();
@@ -1234,7 +1235,7 @@ test("the crew list holds each agent's forks and subagents, folded; each opens i
   await page.context().close();
 });
 
-test("HQ lists only configured leads, tiles Roster/tools, edits & links cross-host projects, and dispatches inline", async () => {
+test("Bots sit above the sessions in Command's crew list: add one, open it in place with its Roster and tools, edit and link, dispatch, and remove", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
   const otherProject = fleet.projects[1];
@@ -1272,68 +1273,82 @@ test("HQ lists only configured leads, tiles Roster/tools, edits & links cross-ho
       return true;
     },
   });
-  await map(page).locator(".crew-node").first().waitFor();
-  assert.equal(await page.getByRole("button", { name: /Open HQ for/ }).count(), 0);
-  await page.getByRole("button", { name: "Back to HQ" }).click();
-  await page.getByRole("button", { name: "Add HQ agent" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add HQ agent" });
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  const side = page.getByRole("navigation", { name: "Crew list" });
+  const bots = side.getByRole("region", { name: "Bots" });
+  const botCards = bots.locator(".crew-side-card");
+  // No bots yet: the Bots head stays, with its + to add the first.
+  await bots.waitFor();
+  assert.equal(await botCards.count(), 0);
+  assert.equal(await page.getByRole("button", { name: /Open the bot for/ }).count(), 0);
+  // No HQ tab or page of its own any more.
+  assert.equal(await page.getByRole("heading", { name: "Project HQ" }).count(), 0);
+  await bots.getByRole("button", { name: "Add bot" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add bot" });
   await dialog.getByRole("combobox", { name: "Project", exact: true }).selectOption(project.projectId);
-  const create = dialog.getByRole("button", { name: "Create HQ agent" });
+  const create = dialog.getByRole("button", { name: "Create bot" });
   assert.ok(await create.isDisabled());
   await dialog.getByRole("combobox", { name: "Provider", exact: true }).selectOption("claude");
   await dialog.getByLabel("Agent name").fill("Scout");
   await dialog.getByLabel("Additional system instructions").fill("Prioritize reliability.");
   assert.equal(requests.length, 0);
   await create.click();
+  // It opens right there in Command, no tab switch.
   const title = page.getByRole("heading", { name: `${project.name} · Scout` });
   await title.waitFor();
   assert.equal(requests[0].name, "Scout");
   assert.equal(requests[0].provider, "claude");
   assert.equal(requests[0].instructions, "Prioritize reliability.");
-  assert.equal(await page.locator(".hq-row").count(), 1);
-  // Sleeping ("closed") HQ lead displays as "ready", never "closed", and shows live project pulse in the sidebar.
-  const hqRowText = (await page.locator(".hq-row").textContent()) ?? "";
-  assert.match(hqRowText.toLowerCase(), /ready/);
-  assert.doesNotMatch(hqRowText.toLowerCase(), /closed/);
-  assert.equal(await page.locator(".hq-chat .badge", { hasText: /ready/i }).count(), 1);
-  // HQ uses the unified tiling tab bar with Scout, Roster, Files, Terminal, Browser (and ⌘E rotates through them).
-  await page.locator('.hq-chat .wt-tab[data-tab-id="roster"]').waitFor();
-  await page.locator('.hq-chat .wt-tab[data-tab-id="tool:files"]').waitFor();
-  await page.locator('.hq-chat .wt-tab[data-tab-id="tool:terminal"]').waitFor();
-  await page.locator('.hq-chat .wt-tab[data-tab-id="tool:browser"]').waitFor();
-  // No misplaced local-checkout "+" button or Archive button on HQ.
+  await botCards.first().waitFor();
+  assert.equal(await botCards.count(), 1);
+  // Its card: its own name, its project in its meta, open; a sleeping ("closed") bot reads "Ready", never "Closed".
+  const botText = (await botCards.first().textContent()) ?? "";
+  assert.match(botText, /Scout/);
+  assert.ok(botText.includes(project.name), botText);
+  assert.match(botText, /Ready/);
+  assert.doesNotMatch(botText.toLowerCase(), /closed/);
+  assert.equal(await botCards.first().getAttribute("aria-current"), "true");
+  // Pinned above the sessions, and never among them.
+  const sessions = side.locator(".crew-side-group:not(.crew-side-bots) .crew-side-card");
+  assert.equal(await sessions.filter({ hasText: "Scout" }).count(), 0);
+  assert.ok((await botCards.first().boundingBox())!.y < (await sessions.first().boundingBox())!.y, "bots above sessions");
+  assert.ok((await page.locator(".crew-map .badge", { hasText: /ready/i }).count()) >= 1);
+  // A bot's workspace has the Roster tab beside Files, Terminal and Browser.
+  await page.locator('.crew-map .wt-tab[data-tab-id="roster"]').waitFor();
+  await page.locator('.crew-map .wt-tab[data-tab-id="tool:files"]').waitFor();
+  await page.locator('.crew-map .wt-tab[data-tab-id="tool:terminal"]').waitFor();
+  await page.locator('.crew-map .wt-tab[data-tab-id="tool:browser"]').waitFor();
+  // No misplaced local-checkout "+" button or Archive button on a bot.
   assert.equal(await page.getByRole("button", { name: "New agent in this workspace" }).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Archive agent", exact: true }).count(), 0);
+  const heading = (await title.boundingBox())!;
+  const tools = (await page.locator(".crew-map .session-tools").first().boundingBox())!;
+  assert.ok(Math.abs(heading.y + heading.height / 2 - tools.y - tools.height / 2) < 2, "the bot's title shares the toolbar row");
+  assert.ok(heading.x + heading.width <= tools.x, "title leaves room for all tools");
 
-  const original = page.viewportSize()!;
-  for (const width of [original.width, 360]) {
-    await page.setViewportSize({ width, height: original.height });
-    const heading = (await title.boundingBox())!;
-    const tools = (await page.locator(".hq-chat .session-tools").boundingBox())!;
-    assert.ok(Math.abs(heading.y + heading.height / 2 - tools.y - tools.height / 2) < 2, "HQ title shares the toolbar row");
-    assert.ok(heading.x + heading.width <= tools.x && tools.x + tools.width <= width, "title leaves room for all tools");
-  }
-  await page.setViewportSize(original);
+  // The search filters the bots and the sessions together.
+  const search = side.getByRole("searchbox", { name: "Search agents" });
+  await search.fill("scout");
+  assert.equal(await botCards.count(), 1);
+  assert.equal(await sessions.count(), 0);
+  assert.equal(await side.getByText("No matching agents.").count(), 0);
+  await search.fill("");
 
-  // Clicking the session pulse button opens the live Project roster tile, where workers can be jumped to directly.
+  // The session pulse button opens the Roster tile; a worker opens right here in Command.
   await page.locator(".hq-sessions-btn").click();
   await page.locator(".hq-roster").waitFor();
   await page.locator(".hq-worker-card").first().waitFor();
-  // Clicking a worker card jumps into that worker in Command while keeping Scout out of Command's sidebar.
   await page.locator(".hq-worker-main").first().click();
-  await page.locator(".crew-side-card[aria-current=true]").waitFor();
-  assert.equal(await page.locator(".crew-side-card", { hasText: "Scout" }).count(), 0);
-
-  // Returning to HQ restores HQ's workspace; ⌘E rotates cleanly back to the Scout chat tab.
-  await appEvent(page, "paseo:mode", { mode: "hq" });
-  await page.locator(".hq-roster").waitFor();
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("paseo:command", { detail: "workspace-prev-tab" })));
+  await sessions.and(page.locator("[aria-current=true]")).waitFor();
+  assert.equal(await botCards.first().getAttribute("aria-current"), null);
+  // Its card takes you back to the bot's conversation.
+  await botCards.first().click();
   await title.waitFor();
 
-  // HQ ⋯ menu: in-place Edit renames & links another project without archiving.
-  await page.getByRole("button", { name: "HQ options" }).click();
-  await page.getByRole("menuitem", { name: /Edit HQ/ }).click();
-  const editDialog = page.getByRole("dialog", { name: "Edit HQ settings" });
+  // Bot options: Edit renames & links another project in place, without archiving.
+  await page.getByRole("button", { name: "Bot options" }).click();
+  await page.getByRole("menuitem", { name: /Edit bot/ }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit bot" });
   if (otherProject) {
     await editDialog.locator(".hq-link-row", { hasText: otherProject.name }).locator("input[type=checkbox]").check();
   }
@@ -1342,17 +1357,25 @@ test("HQ lists only configured leads, tiles Roster/tools, edits & links cross-ho
   assert.equal(requests[1].edit, true);
   assert.equal(requests[1].remove, undefined);
 
-  // HQ ⋯ menu: Reset HQ… opens the reset dialog and Cancel leaves history untouched.
-  await page.getByRole("button", { name: "HQ options" }).click();
-  await page.getByRole("menuitem", { name: "Reset HQ…" }).click();
+  // Bot options: Reset bot… opens the reset dialog and Cancel leaves history untouched.
+  await page.getByRole("button", { name: "Bot options" }).click();
+  await page.getByRole("menuitem", { name: "Reset bot…" }).click();
   await page.getByLabel("Additional system instructions").fill("Discuss before dispatch.");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.equal(requests.length, 2);
 
-  // Dispatch reply… opens an inline Dispatch brief tab right inside HQ (keeping unrelated draft:dispatch intact!).
+  // ⌘K finds the bot's actions by "hq" too.
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("hq");
+  await palette(page).getByRole("option", { name: /Edit bot instructions/ }).waitFor();
+  assert.equal(await palette(page).getByRole("option", { name: /Show HQ/ }).count(), 0);
+  await page.keyboard.press("Escape");
+  await palette(page).waitFor({ state: "hidden" });
+
+  // Dispatch reply… opens an inline Dispatch brief tab in the bot's workspace (keeping an unrelated draft:dispatch intact).
   await page.evaluate(() => localStorage.setItem("paseo-command:draft:dispatch", JSON.stringify("Unrelated draft")));
   await page.getByRole("button", { name: "Dispatch reply…" }).click();
-  const draft = page.locator(".hq-chat .new-agent #composer");
+  const draft = page.locator(".crew-map .new-agent #composer");
   await draft.waitFor();
   assert.equal(await draft.inputValue(), "Add keyboard shortcuts for Files.");
   await draft.press("Enter");
@@ -1360,24 +1383,25 @@ test("HQ lists only configured leads, tiles Roster/tools, edits & links cross-ho
   assert.equal(requests[2].projectId, project.projectId);
   assert.equal(requests[2].prompt, "Add keyboard shortcuts for Files.");
   assert.ok(requests[2].branch);
-  // Stays in HQ and surfaces the Roster tab after dispatch!
+  // Stays with the bot and surfaces the Roster tab after dispatch.
   await page.locator(".hq-roster").waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:draft:dispatch")), JSON.stringify("Unrelated draft"));
 
-  // Switch back to Scout chat and remove from HQ via ⋯ menu.
-  await page.locator('.hq-chat .wt-tab[data-kind="agent"] .wt-tab-btn').click();
+  // Back to Scout's tab, and remove the bot from its menu.
+  await page.locator('.crew-map .wt-tab[data-kind="agent"] .wt-tab-btn').first().click();
   await title.waitFor();
-  await page.getByRole("button", { name: "HQ options" }).click();
-  await page.getByRole("menuitem", { name: "Remove from HQ…" }).click();
+  await page.getByRole("button", { name: "Bot options" }).click();
+  await page.getByRole("menuitem", { name: "Remove bot…" }).click();
   await page.getByRole("button", { name: "Remove and archive" }).click();
-  await page.getByRole("heading", { name: "Project HQ" }).waitFor();
+  await waitFor(() => botCards.count(), (n) => n === 0, "bot removed");
   assert.equal(requests[3].remove, true);
-  await page.getByRole("button", { name: "Crew map" }).click();
-  await map(page).waitFor();
+  // The Crew map is a click away in the crew list.
+  await side.getByRole("button", { name: "Show the crew map" }).click();
+  await waitFor(() => sent(page, "menu"), (m) => m.some((x: any) => x.action === "crew"), "asked for the crew map");
   await page.context().close();
 });
 
-test("HQ spawns multiple conversations per project, clears/restarts in one click, supports /clear & /new, and archives individual threads", async () => {
+test("Bots: several threads per project as cards above the sessions, clear/restart in one click, /clear & /new, and archive one thread", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
   let seq = 1;
@@ -1434,48 +1458,64 @@ test("HQ spawns multiple conversations per project, clears/restarts in one click
     },
   });
 
-  await appEvent(page, "paseo:mode", { mode: "hq" });
-  // Never duplicates "Project · Project" when the agent's name matches the project's name.
-  const heading = page.locator(".hq-chat .session-title h2");
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  const bots = page.getByRole("navigation", { name: "Crew list" }).getByRole("region", { name: "Bots" });
+  const botCards = bots.locator(".crew-side-card");
+  await botCards.first().waitFor();
+  // Its card is titled by its project alone (never "Project · Project"), and opens it in Command.
+  assert.equal(await botCards.count(), 1);
+  assert.equal(((await botCards.first().locator(".crew-side-card-title").textContent()) ?? "").trim(), project.name);
+  await botCards.first().click();
+  const heading = page.locator(".crew-map .session-title h2");
   await heading.waitFor();
   assert.doesNotMatch((await heading.textContent()) ?? "", new RegExp(`${project.name}\\s*·\\s*${project.name}`));
-  assert.equal(await page.locator(".hq-row").count(), 1);
-  assert.equal(await page.getByRole("button", { name: "Archive HQ thread" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Archive bot thread" }).count(), 0);
 
-  // A lead's subagents stay inside its tab. Managing roster/tool tabs never changes the HQ threads.
-  const leadTab = page.locator('.hq-chat .wt-tab[data-tab-id="agent:a-hq-1"]');
-  await page.locator(".hq-chat .subagents-trigger").click();
-  await page.locator(".hq-chat .subagent-row").first().click();
-  await page.locator(".hq-chat .subagent-session").waitFor();
-  assert.equal(await page.locator('.hq-chat .wt-tab[data-kind="subagent"]').count(), 0);
-  await page.locator(".hq-chat .subagent-back").click();
+  // A bot's subagents stay inside its tab. Managing roster/tool tabs never changes the bot's threads.
+  const leadTab = page.locator('.crew-map .wt-tab[data-tab-id="agent:a-hq-1"]');
+  await page.locator(".crew-map .subagents-trigger").click();
+  await page.locator(".crew-map .subagent-row").first().click();
+  await page.locator(".crew-map .subagent-session").waitFor();
+  assert.equal(await page.locator('.crew-map .wt-tab[data-kind="subagent"]').count(), 0);
+  await page.locator(".crew-map .subagent-back").click();
   await leadTab.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Close other tabs" }).click();
-  assert.equal(await page.locator(".hq-chat .wt-tab").count(), 1);
+  assert.equal(await page.locator(".crew-map .wt-tab").count(), 1);
   await page.keyboard.press("Meta+k");
   await palette(page).getByRole("combobox").fill("Reopen closed tab");
-  await palette(page).getByRole("option", { name: /Reopen closed tab.*HQ/ }).waitFor();
+  await palette(page).getByRole("option", { name: /Reopen closed tab.*Command/ }).waitFor();
   await page.keyboard.press("Escape");
   await palette(page).waitFor({ state: "hidden" });
-  await page.locator(".hq-chat .wt-pane-add").click();
+  await page.locator(".crew-map .wt-pane-add").click();
   await page.getByRole("menuitem", { name: "Reset workspace layout" }).click();
   assert.equal(requests.length, 0);
 
-  // 1-click spawn a second HQ conversation from the header toolbar.
-  await page.getByRole("button", { name: "New HQ conversation", exact: true }).click();
+  // 1-click spawn a second bot thread from the header toolbar.
+  await page.getByRole("button", { name: "New bot thread", exact: true }).click();
   await waitFor(() => Promise.resolve(requests.length), (n) => n === 1, "spawned thread");
   assert.equal(requests[0].spawn, true);
   assert.equal(requests[0].from, "a-hq-1");
-  // Sidebar upgrades to a multi-thread project group with 2 threads; tiling bar has both HQ tabs + ONE Roster tab.
-  await page.locator(".hq-group").waitFor();
-  assert.equal(await page.locator(".hq-thread-row").count(), 2);
-  assert.equal(await page.locator('.hq-chat .wt-tab[data-kind="agent"]').count(), 2);
-  assert.equal(await page.locator('.hq-chat .wt-tab[data-tab-id="roster"]').count(), 1);
-  // Multi-thread HQ surfaces the 1-click Archive HQ thread button.
-  await page.getByRole("button", { name: "Archive HQ thread" }).waitFor();
+  // Two cards in the Bots section, the second "Project · Bot 2"; the tab bar has both threads + ONE Roster tab.
+  await waitFor(() => botCards.count(), (n) => n === 2, "two bot cards");
+  assert.equal(((await botCards.nth(1).locator(".crew-side-card-title").textContent()) ?? "").trim(), `${project.name} · Bot 2`);
+  assert.equal(await page.locator('.crew-map .wt-tab[data-kind="agent"]').count(), 2);
+  assert.equal(await page.locator('.crew-map .wt-tab[data-tab-id="roster"]').count(), 1);
+  // Several threads surface the 1-click Archive bot thread button.
+  await page.getByRole("button", { name: "Archive bot thread" }).waitFor();
 
-  // /clear and /new appear in the HQ composer autocomplete menu.
-  const composer = page.locator(".hq-chat #composer");
+  // J steps through the Bots' cards, then on into the sessions below, in the order the list shows.
+  const firstSession = page.locator(".crew-side-group:not(.crew-side-bots) .crew-side-card").first();
+  await botCards.nth(0).click();
+  await waitFor(() => botCards.nth(0).getAttribute("aria-current"), (v) => v === "true", "first thread open");
+  await page.keyboard.press("j");
+  await waitFor(() => botCards.nth(1).getAttribute("aria-current"), (v) => v === "true", "J: the second thread");
+  await page.keyboard.press("j");
+  await waitFor(() => firstSession.getAttribute("aria-current"), (v) => v === "true", "J: on into the sessions");
+  await page.keyboard.press("k");
+  await waitFor(() => botCards.nth(1).getAttribute("aria-current"), (v) => v === "true", "K: back to the second thread");
+
+  // /clear and /new appear in the bot's composer autocomplete menu.
+  const composer = page.locator(".crew-detail #composer");
   await composer.click();
   await composer.fill("/");
   await page.getByRole("option", { name: /\/clear/ }).waitFor();
@@ -1489,32 +1529,32 @@ test("HQ spawns multiple conversations per project, clears/restarts in one click
   assert.equal(requests[1].replace, "a-hq-2");
   assert.equal(requests[1].confirm, true);
   assert.equal(requests[1].quick, true);
-  await page.locator('.hq-chat .wt-tab[data-tab-id="agent:a-hq-3"]').waitFor();
-  assert.equal(await page.locator(".hq-thread-row").count(), 2);
-  assert.equal(await page.locator('.hq-chat .wt-tab[data-tab-id="agent:a-hq-1"]').count(), 1);
+  await page.locator('.crew-map .wt-tab[data-tab-id="agent:a-hq-3"]').waitFor();
+  assert.equal(await botCards.count(), 2);
+  assert.equal(await page.locator('.crew-map .wt-tab[data-tab-id="agent:a-hq-1"]').count(), 1);
 
-  // Archiving the extra thread removes only that thread and returns to the remaining HQ conversation.
-  await page.getByRole("button", { name: "Archive HQ thread" }).click();
+  // Archiving the extra thread removes only that thread and returns to the remaining one.
+  await page.getByRole("button", { name: "Archive bot thread" }).click();
   await waitFor(() => Promise.resolve(requests.length), (n) => n === 3, "archived thread");
   assert.equal(requests[2].replace, "a-hq-3");
   assert.equal(requests[2].remove, true);
   assert.equal(requests[2].confirm, true);
-  await page.locator(".hq-row").waitFor();
-  assert.equal(await page.locator(".hq-group").count(), 0);
-  assert.equal(await page.locator('.hq-chat .wt-tab[data-kind="agent"]').count(), 1);
+  await waitFor(() => botCards.count(), (n) => n === 1, "one bot card left");
+  assert.equal(await page.locator('.crew-map .wt-tab[data-kind="agent"]').count(), 1);
   await page.context().close();
 });
 
-test("browser tabs preserve Command and only create leads on explicit submission", async () => {
+test("in a browser: no HQ tab; ⌘K's Add bot (found by \"hq\" too) leaves Command and its draft alone", async () => {
   const calls: string[] = [];
   const page = await open({ accept: (path) => { calls.push(path); return true; } });
   await page.locator('.crew-node[data-state="idle"]').first().click();
   await page.locator("#composer").fill("Keep this draft");
-  const bar = page.getByRole("navigation", { name: "Pages" });
-  await bar.getByRole("button", { name: "HQ" }).click();
-  await page.getByRole("button", { name: "Add HQ agent" }).click();
+  assert.equal(await page.getByRole("navigation", { name: "Pages" }).count(), 0);
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("hq");
+  await palette(page).getByRole("option", { name: /Add bot…/ }).click();
+  await page.getByRole("dialog", { name: "Add bot" }).waitFor();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await bar.getByRole("button", { name: "Command" }).click();
   assert.equal(await page.locator("#composer").inputValue(), "Keep this draft");
   assert.ok(!calls.includes("/api/hq"));
   await page.context().close();
@@ -1626,10 +1666,12 @@ test("conversations cap the chat history and input width and center them in thei
   await page.locator('.wt-pane[data-active-tab^="fork:"] .wt-tab-close').click();
   await page.locator(".fork-pane").waitFor({ state: "detached" });
 
-  // HQ tab caps and centers its history and input in the wide HQ chat frame.
-  await appEvent(page, "paseo:mode", { mode: "hq" });
-  await page.locator(".hq-chat .timeline-body").waitFor();
-  await assertCenteredAndCapped(".hq-chat");
+  // A bot's conversation, opened from its card in Command, caps and centers its history and input too.
+  const botCard = page.getByRole("region", { name: "Bots" }).locator(".crew-side-card").first();
+  await botCard.click();
+  await page.locator(".crew-detail .hq-sessions-btn").waitFor();
+  await page.locator(".crew-detail .timeline-body").waitFor();
+  await assertCenteredAndCapped(".crew-detail");
 
   // New agent draft caps and centers its composer and inline pills inside the canvas.
   await appEvent(page, "paseo:mode", { mode: "command" });
@@ -1648,13 +1690,13 @@ test("conversations cap the chat history and input width and center them in thei
   await page.keyboard.press("Escape");
 
   // Narrow frame: fills the available width cleanly without overflowing.
-  await appEvent(page, "paseo:mode", { mode: "hq" });
-  await page.locator(".hq-chat .timeline-body").waitFor();
+  await botCard.click();
+  await page.locator(".crew-detail .hq-sessions-btn").waitFor();
   await page.setViewportSize({ width: 640, height: 800 });
   const [narrowTimeline, narrowBody, narrowComposer] = await Promise.all([
-    page.locator(".hq-chat .timeline").boundingBox(),
-    page.locator(".hq-chat .timeline-body").boundingBox(),
-    page.locator(".hq-chat .composer2").boundingBox(),
+    page.locator(".crew-detail .timeline").boundingBox(),
+    page.locator(".crew-detail .timeline-body").boundingBox(),
+    page.locator(".crew-detail .composer2").boundingBox(),
   ]);
   assert.ok(narrowTimeline && narrowBody && narrowComposer);
   assert.ok(narrowBody.width <= narrowTimeline.width && narrowComposer.width <= narrowTimeline.width, "no overflow when narrow");

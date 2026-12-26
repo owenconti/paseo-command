@@ -12,13 +12,14 @@ import { daemonAgentId } from "../agentIdentity";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
 import { placeText } from "../names";
-import { workspaceKey } from "../workspaces";
-import type { Selection, Workspace } from "../types";
+import { projectKey, workspaceKey } from "../workspaces";
+import type { Agent, Selection, Workspace } from "../types";
 import { buildRoster, hostAgents, hostSpans, projectAgents, stateTally, type RosterAgent, type RosterWorkspace } from "./roster";
 import { CrewDetail } from "./CrewDetail";
 import { orderHosts, placeHost, showHosts, stepHost, useHostOrder } from "./hostOrder";
 import { Medals, Portrait, useCrewData, type CrewFleet } from "./parts";
 import { CrewSide, type SideCard } from "./CrewSide";
+import { hqThreadLabel } from "../ProjectHQ";
 import { setSideOrder } from "./sideOrder";
 import { readCrewSideWidth, setCrewSideHidden, toggleCrewSide, useCrewSideHidden, writeCrewSideWidth } from "./sideStore";
 import { onAppCommand } from "../appCommands";
@@ -45,7 +46,9 @@ type Props = CrewFleet & {
   place: "map" | "conversation" | "both";
   /** The Command tab with nothing open: back to the Crew map. */
   onShowMap?: () => void;
-  onShowHQ?: () => void;
+  /** Add a bot (the HQ dialog) from the crew list's Bots section, else why it can't be added now. */
+  onAddBot?: () => void;
+  addBotUnavailable?: string;
   /** The Crew map: show the Command tab, where what was picked opens. */
   onShowConversation?: () => void;
   loaded: boolean;
@@ -274,21 +277,22 @@ export function CrewMap(props: Props) {
     // The macOS app's Crew map: what you pick opens on the Command tab, the one already open too (picking it again changes
     // nothing open, so nothing else would take you there).
     if (s.type === "agent") props.onFocusAgent?.(s.id);
-    if (place === "map" && !(s.type === "agent" && props.agents.some((a) => a.id === s.id && a.hq))) props.onShowConversation?.();
+    if (place === "map") props.onShowConversation?.();
   };
-  // The crew list's cards: every agent with its project, workspace, host and times, in the map's order.
-  const sideItems = useMemo(() => {
-    if (!sideHere) return [];
+  // The crew list's cards: every agent with its project, workspace, host and times, in the map's order; the Bots (HQ
+  // leads) apart, pinned above the rest by project, then age.
+  const { sideItems, botItems } = useMemo(() => {
+    if (!sideHere) return { sideItems: [], botItems: [] };
     const rows = new Map(props.agents.map((r) => [`${r.host || "local"}|${r.id}`, r]));
     const out: SideCard[] = [];
+    const bots: { card: SideCard; row: Agent }[] = [];
     for (const h of hosts) {
       const host = { key: h.key, name: h.name, local: h.key === "local" };
       const add = (a: RosterAgent, project?: { key: string; name: string }, workspace?: RosterWorkspace) => {
         const snap = snapshot.agents.find((x) => x.key === a.key);
         const row = snap && rows.get(`${snap.hostId}|${snap.clientId ?? snap.id}`);
-        if (row?.hq) return;
         const active = [row?.updatedAt, row?.lastUserMessageAt].filter((t): t is string => !!t).sort().at(-1);
-        out.push({
+        const card: SideCard = {
           key: a.key,
           state: a.state,
           ...(a.created ? { created: a.created } : {}),
@@ -302,7 +306,9 @@ export function CrewMap(props: Props) {
           // Its forks are the fork record's (host, daemon id); its subagents the fleet's (SideTree.tsx).
           ...(row ? { ids: { client: row.id, ...(row.host ? { host: row.host } : {}), daemon: daemonAgentId(row) } } : {}),
           ...(row?.subagents?.length ? { subagents: row.subagents } : {}),
-        });
+        };
+        if (row?.hq) bots.push({ card, row });
+        else out.push(card);
       };
       for (const p of h.projects) {
         const project = { key: p.key, name: p.name };
@@ -311,8 +317,32 @@ export function CrewMap(props: Props) {
       }
       for (const a of h.loose) add(a);
     }
-    return out;
-  }, [sideHere, hosts, props.agents, snapshot]);
+    // Each Bot titled as its conversation is (`hqThreadLabel`): its project for the first unnamed thread, else
+    // "Project · Bot 2", or its thread's own name with the project in its meta.
+    const projectOfRow = (r: Agent) => {
+      const pid = r.projectId ?? props.workspaces.find((w) => w.workspaceId === r.workspaceId && (w.host || "") === (r.host || ""))?.projectId;
+      return pid ? props.projects.find((p) => p.projectId === pid && (p.host || "") === (r.host || "")) : undefined;
+    };
+    const withProject = bots.map((b) => ({ ...b, project: projectOfRow(b.row) }));
+    withProject.sort(
+      (x, y) =>
+        (x.project?.name ?? "").localeCompare(y.project?.name ?? "") ||
+        (x.project ? projectKey(x.project) : "").localeCompare(y.project ? projectKey(y.project) : "") ||
+        (x.row.createdAt || "").localeCompare(y.row.createdAt || "") ||
+        x.row.id.localeCompare(y.row.id),
+    );
+    const botItems = withProject.map(({ card, row, project }) => {
+      if (!project) return { ...card, bot: { title: card.agent.name, showProject: false } };
+      const siblings = withProject.filter((o) => o.project && projectKey(o.project) === projectKey(project)).map((o) => o.row);
+      const labels = hqThreadLabel(row, project, siblings);
+      return {
+        ...card,
+        project: { key: card.project?.key ?? projectKey(project), name: placeText(project.name, "Project") },
+        bot: { title: labels.isDefault ? labels.heading : labels.threadLabel, showProject: !labels.isDefault },
+      };
+    });
+    return { sideItems: out, botItems };
+  }, [sideHere, hosts, props.agents, props.projects, props.workspaces, snapshot]);
   const workspaceRow = (w: { key: string } | undefined) => {
     const s = w && snapshot.workspaces.find((x) => x.key === w.key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
@@ -391,6 +421,10 @@ export function CrewMap(props: Props) {
       {sideShown && (
         <CrewSide
           items={sideItems}
+          bots={botItems}
+          onAddBot={props.onAddBot}
+          addBotUnavailable={props.addBotUnavailable}
+          onShowMap={props.onShowMap}
           selected={selected}
           open={(key) => pick("agent", key)}
           openSubagent={(key, subagent) => {
@@ -484,8 +518,8 @@ export function CrewMap(props: Props) {
                         .join(" · ")}
               </p>
             </div>
-            {props.onShowHQ && place === "map" && (
-              <button className="ghost-btn" onClick={props.onShowHQ}><ArrowLeft size={14} /> Back to HQ</button>
+            {props.onShowConversation && place === "map" && (
+              <button className="ghost-btn" onClick={props.onShowConversation}><ArrowLeft size={14} /> Back to Command</button>
             )}
           </header>
           <div className="crew-hosts">

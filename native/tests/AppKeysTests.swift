@@ -40,14 +40,13 @@ func key(_ chars: String, _ mods: NSEvent.ModifierFlags, code: UInt16 = 5) -> NS
     NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: 0, context: nil,
                      characters: chars, charactersIgnoringModifiers: chars.lowercased(), isARepeat: false, keyCode: code)!
 }
-// The window offers ⇧⌘G (and ⌘1…⌘4) to the menu ahead of its views; not ⌘G, ⌥⇧⌘G or ⌘5.
+// The window offers ⇧⌘G (and ⌘1…⌘3) to the menu ahead of its views; not ⌘G, ⌥⇧⌘G or ⌘4.
 let shiftG = key("G", [.command, .shift])
 assert(AppKeys.offeredToMenu(shiftG))
 assert(AppKeys.offeredToMenu(key("3", .command)))
 assert(!AppKeys.offeredToMenu(key("g", .command)))
 assert(!AppKeys.offeredToMenu(key("G", [.command, .shift, .option])))
-assert(AppKeys.offeredToMenu(key("4", .command)))
-assert(!AppKeys.offeredToMenu(key("5", .command)), "four tabs: ⌘5 is no tab")
+assert(!AppKeys.offeredToMenu(key("4", .command)), "three tabs: ⌘4 is no tab")
 assert(bar.performKeyEquivalent(with: shiftG))
 assert(menus.ran == ["branchChanges"], "\(menus.ran)")
 
@@ -90,25 +89,25 @@ assert(AppKeys.offeredToMenu(optB), "⌥⌘B is offered to the menu")
 tools.ran = []
 assert(view.performKeyEquivalent(with: optB) && tools.ran == ["tools-toggle"], "⌥⌘B: \(tools.ran)")
 assert(!AppKeys.offeredToMenu(key("s", [.command, .option])), "⌥⌘S isn't one")
-// The tabs: HQ (project leads), Command (the open conversation), GitHub, Activity; Settings is no tab but the tools' gear,
-// still a side the page draws. A saved Files, Terminal or Conquer mode is no mode (the map shows).
-assert(Mode.tabs == [.hq, .command, .github, .activity])
-for gone in ["files", "terminal", "conquer", "linear"] { assert(Mode(rawValue: gone) == nil, gone) }
-assert(Mode.github.keys(at: 2) == "⌘3, ⌘`")
+// The tabs: Command (its Bots and sessions, the open conversation), GitHub, Activity; Settings is no tab but the tools'
+// gear, still a side the page draws. A saved HQ (blended into Command), Files, Terminal or Conquer mode is no mode.
+assert(Mode.tabs == [.command, .github, .activity])
+for gone in ["hq", "files", "terminal", "conquer", "linear"] { assert(Mode(rawValue: gone) == nil, gone) }
+assert(Mode.github.keys(at: 1) == "⌘2, ⌘`")
 assert(Mode(rawValue: "settings") == .settings && Mode.settings.drawnByPage)
 assert(Mode.alwaysShown == [.settings])
 assert(Mode.settings.keys(at: nil) == "⌘,")
-// ⌘` steps through those shown: with no integrations, HQ and Command.
+// ⌘` steps through those shown: with no integrations, Command alone.
 let shownTabs = Mode.tabs.filter { !$0.drawnByPage || Mode.alwaysShown.contains($0) }
-assert(shownTabs == [.hq, .command], "\(shownTabs)")
+assert(shownTabs == [.command], "\(shownTabs)")
 
 // The bar: its tabs in that order (GitHub and Activity only while on), and the Settings gear, lit while Settings shows.
 do {
     let modeBar = ModeBar(frame: CGRect(x: 0, y: 0, width: 1200, height: 38))
     modeBar.enabled = [.settings]
-    assert(modeBar.state()["tabs"] as? [String] == ["hq", "command"], "\(modeBar.state())")
+    assert(modeBar.state()["tabs"] as? [String] == ["command"], "\(modeBar.state())")
     modeBar.enabled = [.settings, .github, .activity]
-    assert(modeBar.state()["tabs"] as? [String] == ["hq", "command", "github", "activity"])
+    assert(modeBar.state()["tabs"] as? [String] == ["command", "github", "activity"])
     assert(modeBar.state()["settingsOn"] as? Bool == false)
     var used: [String] = []
     modeBar.onAction = { name, _ in used.append(name) }
@@ -131,14 +130,18 @@ do {
     assert(github.isHidden && activity.isHidden)
     modeBar.enabled = [.github, .activity]
     assert(!github.isHidden && !activity.isHidden)
-    assert(github.toolTip?.hasSuffix("(⌘3, ⌘`)") == true && activity.toolTip?.hasSuffix("(⌘4, ⌘`)") == true)
-    assert(find("HQ", in: modeBar)?.toolTip?.hasSuffix("(⌘1, ⌘`)") == true && find("Command", in: modeBar)?.toolTip?.hasSuffix("(⌘2, ⌘`)") == true)
+    assert(github.toolTip?.hasSuffix("(⌘2, ⌘`)") == true && activity.toolTip?.hasSuffix("(⌘3, ⌘`)") == true)
+    assert(find("HQ", in: modeBar) == nil && find("Command", in: modeBar)?.toolTip?.hasSuffix("(⌘1, ⌘`)") == true)
+    // The Crew map lights Command's tab (it's reached from Command).
+    modeBar.mode = .crew
+    assert(modeBar.state()["lit"] as? String == "command", "\(modeBar.state())")
+    modeBar.mode = .command
     modeBar.activityUnread = 4
     assert(activity.title.hasSuffix("4"))
     modeBar.activityUnread = 0
     assert(activity.title.trimmingCharacters(in: .whitespaces) == "Activity")
     modeBar.enabled = [.activity]
-    assert(activity.toolTip?.hasSuffix("(⌘3, ⌘`)") == true)
+    assert(activity.toolTip?.hasSuffix("(⌘2, ⌘`)") == true)
 }
 
 // ⌘W is never offered ahead of the views, and no menu item has it: your editor and the agent's browser keep it.

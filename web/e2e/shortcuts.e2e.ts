@@ -82,12 +82,12 @@ test("in the macOS app, the mode bar's keys list its tabs in order, Settings bei
   await appEvent(page, "paseo:command", "show-shortcuts");
   const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await dialog.waitFor();
-  // No integrations here: HQ and the conversation.
-  await dialog.getByText("Next in the map's place: HQ, the conversation", { exact: true }).waitFor();
+  // No integrations here: Command alone (HQ was blended into it).
+  await dialog.getByText("Next in the map's place: Command", { exact: true }).waitFor();
   const tabs = dialog.locator("li, tr, div").filter({
-    has: page.getByText("The mode bar's tab in that place: HQ, the conversation", { exact: true }),
+    has: page.getByText("The mode bar's tab in that place: Command", { exact: true }),
   }).last();
-  assert.match(await tabs.innerText(), /1…2/);
+  assert.doesNotMatch(await tabs.innerText(), /1…/);
   // No Terminal or Conquer tab any more: no ⌃`, no Conquer group.
   assert.equal(await dialog.getByText(/the Terminal tab|terminal panel/).count(), 0);
   assert.equal(await dialog.getByText(/Conquer/).count(), 0);

@@ -9,8 +9,6 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
-  Building2,
-  MessagesSquare,
   Minus,
   PanelLeft,
   PanelRight,
@@ -59,7 +57,6 @@ type Props = {
   onVisibility: (state: { compact: boolean; collapsed: boolean }) => void;
   attention: number;
   onAttention: () => void;
-  hq?: { shown: boolean; show: (mode: "hq" | "command") => void };
   /** The providers' usage, behind the top bar's meters. */
   usage: UsageReport[];
 };
@@ -265,16 +262,6 @@ export function FloatingPanel(props: Props) {
       ) : (
         <header className="app-bar" aria-label="Toolbar">
           <span className="app-bar-title">Paseo Command</span>
-          {props.hq && (
-            <nav aria-label="Pages" className="hq-tabs">
-              <button aria-current={props.hq.shown ? "page" : undefined} onClick={() => props.hq?.show("hq")}>
-                <Building2 size={14} /> HQ
-              </button>
-              <button aria-current={!props.hq.shown ? "page" : undefined} onClick={() => props.hq?.show("command")}>
-                <MessagesSquare size={14} /> Command
-              </button>
-            </nav>
-          )}
           <div className="app-bar-tools">
             {props.attention > 0 && (
               <button

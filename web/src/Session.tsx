@@ -604,7 +604,7 @@ export function SessionView({
                   renameKey={renameTarget.key}
                   shown={hq.labels.heading}
                   value={hq.labels.renameValue}
-                  badge={hq.labels.isDefault ? <span className="hq-title-tag">HQ</span> : undefined}
+                  badge={hq.labels.isDefault ? <span className="hq-title-tag">Bot</span> : undefined}
                   disabled={archived || !online}
                   onSave={(name) => void rename(renameTarget, name, onNotice)}
                 />
@@ -628,8 +628,8 @@ export function SessionView({
                 <button
                   type="button"
                   className="icon-btn"
-                  data-tip="New HQ conversation"
-                  aria-label="New HQ conversation"
+                  data-tip="New bot thread"
+                  aria-label="New bot thread"
                   disabled={!online || !!hq.busy || !hq.spawn}
                   onClick={() => hq.spawn?.()}
                 >
@@ -640,7 +640,7 @@ export function SessionView({
                   className="icon-btn"
                   data-tip={
                     running || waiting
-                      ? "Stop HQ before clearing"
+                      ? "Stop the bot before clearing"
                       : "Clear & restart conversation (same settings)"
                   }
                   aria-label="Clear & restart conversation"
@@ -655,10 +655,10 @@ export function SessionView({
                     className="icon-btn"
                     data-tip={
                       running || waiting
-                        ? "Stop HQ before archiving"
-                        : "Archive this HQ thread"
+                        ? "Stop the bot before archiving"
+                        : "Archive this bot thread"
                     }
-                    aria-label="Archive HQ thread"
+                    aria-label="Archive bot thread"
                     disabled={!online || !!hq.busy || running || waiting || !hq.archiveThread}
                     onClick={() => hq.archiveThread?.()}
                   >
@@ -824,7 +824,7 @@ export function SessionView({
       <Timeline
         key={agent.id}
         entries={entries}
-        emptyMessage={hq ? "Discuss ideas here, check on project sessions, or ask HQ to dispatch work to a new agent." : undefined}
+        emptyMessage={hq ? "Discuss ideas here, check on project sessions, or ask the bot to dispatch work to a new agent." : undefined}
         loading={source === null && !error}
         imageHost={agent.host}
         running={running}
@@ -932,7 +932,7 @@ export function SessionView({
           onArchive={() =>
             hq
               ? running || waiting
-                ? onNotice("Stop HQ before archiving it.")
+                ? onNotice("Stop the bot before archiving it.")
                 : hq.archiveThread?.()
               : running
                 ? onNotice("Stop the agent before archiving it.")
@@ -942,7 +942,7 @@ export function SessionView({
             hq
               ? keepSettings
                 ? running || waiting
-                  ? onNotice("Stop HQ before clearing it.")
+                  ? onNotice("Stop the bot before clearing it.")
                   : hq.clear?.()
                 : hq.spawn?.()
               : running
@@ -960,7 +960,7 @@ export function SessionView({
           active={active}
           draftScope={surface?.draftScope}
           label={surface?.label}
-          placeholder={hq ? "Message HQ about this project…" : surface?.placeholder}
+          placeholder={hq ? "Message the bot about this project…" : surface?.placeholder}
           pullRequest={workspace?.pr ?? undefined}
           usage={usage}
         />

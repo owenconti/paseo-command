@@ -1,7 +1,7 @@
 import AppKit
 
 /// The app-wide keys the window offers the main menu ahead of its views (`AppWindow.performKeyEquivalent`):
-/// ⌘1…⌘4, the mode bar's tabs; ⇧⌘G, View → Show Branch Changes (the selected workspace's branch against its base,
+/// ⌘1…⌘3, the mode bar's tabs; ⇧⌘G, View → Show Branch Changes (the selected workspace's branch against its base,
 /// the Files tab's Branch view beside its conversation); View → Show Files ⇧⌘F, Show Terminal ⇧⌘T, Show
 /// Browser ⇧⌘B and Focus Message Box ⇧⌘D, the open agent's tools beside its conversation and its message box,
 /// Show or Hide Tools ⌥⌘B, and Next/Previous Workspace Tab ⌘E/⇧⌘E, from anywhere (the terminal and its browser's
@@ -12,7 +12,7 @@ enum AppKeys {
     static func offeredToMenu(_ event: NSEvent, pageRefreshes: Bool = false) -> Bool {
         guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
-        if flags == .command { return ("1"..."4").contains(key) || key == nextWorkspaceTab.key || pageRefreshes && key == "r" }
+        if flags == .command { return ("1"..."3").contains(key) || key == nextWorkspaceTab.key || pageRefreshes && key == "r" }
         if flags == [.command, .option] { return key == toggleTools.key }
         return flags == [.command, .shift] && ["g", "f", "t", "b", "d", prevWorkspaceTab.key.lowercased()].contains(key)
     }
@@ -92,7 +92,7 @@ enum AppKeys {
 
 /// The app's window.
 final class AppWindow: NSWindow {
-    /// ⌘1…⌘4 pick the mode bar's tabs (the View menu's) from anywhere in the window, ahead of its
+    /// ⌘1…⌘3 pick the mode bar's tabs (the View menu's) from anywhere in the window, ahead of its
     /// views: the page, the terminal and the agent's browser. ⇧⌘G and View's tools (⇧⌘F, ⇧⌘T, ⇧⌘B, ⇧⌘D) likewise (`AppKeys`).
     /// ⌘R too while a page with a refresh shows (`AppKeys.pageRefreshes`): View → Refresh Page.
     var pageRefreshes: () -> Bool = { false }

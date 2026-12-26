@@ -58,9 +58,8 @@ const GROUPS: Group[] = [
   },
 ];
 const TAB_NAMES: Record<AppMode, string> = {
-  hq: "HQ",
   crew: "the crew",
-  command: "the conversation",
+  command: "Command",
   activity: "Activity",
   github: "GitHub",
   settings: "Settings",
@@ -70,16 +69,16 @@ const NATIVE: Group = {
   rows: [
     {
       keys: [["⌘", "`"]],
-      label: "Next in the map's place: HQ, the conversation, GitHub, Activity",
+      label: "Next in the map's place: Command (your bots and sessions), GitHub, Activity",
     },
     {
-      keys: [["⌘", "1…4"]],
-      label: "The mode bar's tab in that place: HQ, the conversation, GitHub, Activity",
+      keys: [["⌘", "1…3"]],
+      label: "The mode bar's tab in that place: Command, GitHub, Activity",
     },
     { keys: [["⇧", "⌘", "F"]], label: "From anywhere: the open agent's Files tab beside its conversation, with the keyboard" },
     { keys: [["⌥", "⌘", "B"]], label: "From anywhere: hide the tools beside the conversation, or show them again with the last one shown" },
     { keys: [["⇧", "⌘", "B"]], label: "From anywhere: the open agent's browser beside its conversation, with the keyboard" },
-    { keys: [["⌘", "E"], ["⇧", "⌘", "E"]], label: "On Command and HQ, from anywhere: rotate forward or backward through workspace tabs (the terminal and browser too)" },
+    { keys: [["⌘", "E"], ["⇧", "⌘", "E"]], label: "On Command, from anywhere: rotate forward or backward through workspace tabs (the terminal and browser too)" },
     { keys: [["⌘", ","]], label: "Settings (the bar's gear), or back from it; Esc goes back too" },
     // The screen capture hotkey works from any app; its keys are the app's (`captureHotkey`).
     {
@@ -102,13 +101,13 @@ const PAGES: Group = {
 /** The Crew map (src/crew/CrewMap.tsx): the map of robots, and an open agent's browser beside its conversation. */
 const CREW: Group = {
   title: "The crew",
-  note: "Open the Crew map from HQ. Command holds the current conversation.",
+  note: "Command lists your bots above your sessions; open the Crew map from its crew list (or ⌘K).",
   rows: [
     { keys: [["←"], ["→"], ["↑"], ["↓"]], label: "On the map: move through its robots, workspaces and projects" },
     { keys: [["Home"], ["End"]], label: "On the map: the first or last" },
     { keys: [["⌥", "↑"], ["⌥", "↓"]], label: "On a host's head: move the host earlier or later (or drag its head)" },
     { keys: [["Enter"]], label: "Open the robot, workspace or project" },
-    { keys: [["Esc"]], label: "In a browser: back to the crew from the conversation, once out of its message box (the macOS app's Command tab stays: ⌘1 opens HQ, where you can open the Crew map)" },
+    { keys: [["Esc"]], label: "In a browser: back to the crew from the conversation, once out of its message box (the macOS app's Command tab stays: its crew list's map button opens the Crew map)" },
     { keys: [["⌘", "E"], ["⇧", "⌘", "E"]], label: "Rotate forward or backward through the workspace pane's tabs" },
     { keys: [["←"], ["→"]], label: "On a workspace tile divider: resize split columns (↑/↓ for rows, ⇧ for bigger steps, double-click for 50/50)" },
     { keys: [["Drag"]], label: "Drag any tab onto a tile's edge to split or its center/tab bar to stack (⌥-click a tab to split right; + reopens closed tabs)" },

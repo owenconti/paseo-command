@@ -6,9 +6,11 @@
  *  name, its state in its colour and its model, what it is doing with a bar while it runs, its workspace (when not its
  *  own name), host (when not this Mac) and how long ago it was active, on a wash of its state's colour, its workspace's
  *  medallions in its corner. What is open is marked and kept in view; a click opens it, as the map's does. ⌘S (and ⌘K)
- *  hides or shows the list; its right edge resizes it. */
+ *  hides or shows the list; its right edge resizes it.
+ *  Above the sessions, pinned whatever the Display menu says, the Bots (HQ leads, blended into Command from the old HQ
+ *  tab): one card per active thread, its + adding a bot (the HQ dialog). The search filters both. */
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, PanelLeftClose, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
+import { Check, ChevronDown, Map as MapIcon, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
@@ -22,6 +24,8 @@ import type { Subagent } from "../types";
 import { SIDE, SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, setCrewSideThen, thenChoices, useCrewSide, type SideGroup } from "./sideStore";
 
 const COLLAPSED = "crew:sideCollapsed";
+/** The Bots section's key among the folded groups. */
+const BOTS = "bots";
 
 export type SideCard = SideItem & {
   agent: RosterAgent;
@@ -29,10 +33,20 @@ export type SideCard = SideItem & {
   /** The agent's page id (`Agent.id`), host and daemon id, for its forks; its subagents. */
   ids?: { client: string; host?: string; daemon: string };
   subagents?: Subagent[];
+  /** A Bot's (an HQ lead's) card: its title (the project, else its thread's name, `hqThreadLabel`) and whether its
+   *  meta names the project (a thread with a name of its own). */
+  bot?: { title: string; showProject: boolean };
 };
 
 type Props = {
   items: SideCard[];
+  /** The Bots' cards, pinned above the sessions in this order (not grouped or sorted by the Display menu). */
+  bots?: SideCard[];
+  /** Add a bot (the HQ dialog), else why it can't be added now (its tooltip). */
+  onAddBot?: () => void;
+  addBotUnavailable?: string;
+  /** Show the Crew map. */
+  onShowMap?: () => void;
   /** The open agent's key, marked. */
   selected: string | null;
   open: (key: string) => void;
@@ -102,11 +116,12 @@ export function CrewSide(props: Props) {
     rows[next]?.focus();
   };
   const q = query.trim().toLowerCase();
-  const visibleItems = useMemo(() => {
-    if (!q) return props.items;
-    return props.items.filter((item) => {
+  const matches = useMemo(() => {
+    if (!q) return () => true;
+    return (item: SideCard) => {
       const a = item.agent;
       const hay = [
+        item.bot ? `bot ${item.bot.title}` : "",
         a.name,
         item.project?.name,
         item.workspace?.name,
@@ -118,14 +133,18 @@ export function CrewSide(props: Props) {
         .join(" ")
         .toLowerCase();
       return hay.includes(q);
-    });
-  }, [props.items, q]);
+    };
+  }, [q]);
+  const visibleItems = useMemo(() => props.items.filter(matches), [props.items, matches]);
+  const allBots = props.bots ?? [];
+  const visibleBots = useMemo(() => allBots.filter(matches), [allBots, matches]);
+  const botsShut = !q && collapsed.includes(BOTS);
   const groups = groupItems(visibleItems, group, sort, then);
   // A group folded (at either level), unless a search shows what's inside.
   const shut = (g: SideGroupOf<SideCard>) => !q && !!g.label && collapsed.includes(g.key);
   // Its order as shown (folded groups left out), for J/K and ↑/↓ in main (`sideOrder.ts`).
   const shownOf = (g: SideGroupOf<SideCard>): string[] => (shut(g) ? [] : g.groups ? g.groups.flatMap(shownOf) : g.items.map((i) => i.key));
-  const shownKeys = groups.flatMap(shownOf).join("\n");
+  const shownKeys = [...(botsShut ? [] : visibleBots.map((b) => b.key)), ...groups.flatMap(shownOf)].join("\n");
   const onOrder = props.onOrder;
   useEffect(() => onOrder?.(shownKeys ? shownKeys.split("\n") : []), [shownKeys, onOrder]);
   useEffect(() => () => onOrder?.(null), [onOrder]);
@@ -140,18 +159,25 @@ export function CrewSide(props: Props) {
     const ws = item.workspace;
     // Its host (always, the user's ask, unless grouping says it), its workspace when that isn't the agent's own name (a
     // lone agent's worktree is often named for it), its project when grouping doesn't say it, and when it was last active.
-    const meta = [
-      group !== "host" && then !== "host" ? item.host.name : "",
-      ws && words(ws.name) !== words(a.name) ? ws.name : "",
-      group !== "project" && then !== "project" && item.project ? item.project.name : "",
-    ].filter(Boolean);
+    const bot = item.bot;
+    // A Bot's: its host, and its project when its title is its thread's own name.
+    const meta = bot
+      ? [item.host.name, bot.showProject && item.project ? item.project.name : ""].filter(Boolean)
+      : [
+          group !== "host" && then !== "host" ? item.host.name : "",
+          ws && words(ws.name) !== words(a.name) ? ws.name : "",
+          group !== "project" && then !== "project" && item.project ? item.project.name : "",
+        ].filter(Boolean);
+    const title = bot?.title ?? a.name;
+    // A Bot sleeping between turns is ready, never "Idle" or "Closed" (as its conversation's strip says).
+    const stateName = bot && a.state === "idle" ? "Ready" : STATE_NAMES[a.state];
     const ago = item.active || item.created ? shortAgo((item.active ?? item.created)!, now) : "";
     const here = props.selected === a.key;
     const ids = item.ids;
     return (
       <Fragment key={a.key}>
       <button
-        className="crew-side-card"
+        className={bot ? "crew-side-card crew-side-bot" : "crew-side-card"}
         data-key={a.key}
         data-state={a.state}
         aria-current={props.selected === a.key ? "true" : undefined}
@@ -165,12 +191,12 @@ export function CrewSide(props: Props) {
         <span className="crew-side-card-text">
           <span className="crew-side-card-name">
             {a.state === "done" && <span className="crew-unread" aria-label="Unread reply" role="img" />}
-            <span className="crew-side-card-title">{a.name}</span>
-            {ws && <span className="crew-side-card-medals">{props.medals(ws, 16)}</span>}
+            <span className="crew-side-card-title">{title}</span>
+            {ws && !bot && <span className="crew-side-card-medals">{props.medals(ws, 16)}</span>}
           </span>
           <span className="crew-side-card-state">
             <i aria-hidden="true" />
-            <b>{STATE_NAMES[a.state]}</b>
+            <b>{stateName}</b>
             {a.model && <span>{modelName(a.model)}</span>}
           </span>
           {running && (
@@ -196,7 +222,7 @@ export function CrewSide(props: Props) {
       {ids && (
         <SideTree
           treeKey={a.key}
-          name={a.name}
+          name={title}
           forks={allForks.get(forkAgentKey(ids.host, ids.daemon)) ?? []}
           subagents={item.subagents ?? []}
           model={a.model}
@@ -326,6 +352,11 @@ export function CrewSide(props: Props) {
             <SquarePen size={14} aria-hidden="true" />
           </button>
         )}
+        {props.onShowMap && (
+          <button type="button" className="crew-side-hide crew-side-map" aria-label="Show the crew map" data-tip="Crew map" onClick={props.onShowMap}>
+            <MapIcon size={14} aria-hidden="true" />
+          </button>
+        )}
         <div className="crew-side-menu-wrap" ref={menuRef}>
           <button
             className="crew-side-hide"
@@ -350,9 +381,42 @@ export function CrewSide(props: Props) {
         </button>
       </div>
       <div className="crew-side-list" ref={list}>
+        {(!q || visibleBots.length > 0) && (allBots.length > 0 || props.onAddBot || props.addBotUnavailable) && (
+          <section className="crew-side-group crew-side-bots" aria-label="Bots">
+            <div className="crew-side-bots-head">
+              <button className="crew-side-group-head" data-level={0} aria-expanded={!botsShut} onClick={() => toggle(BOTS)}>
+                <ChevronDown size={12} aria-hidden="true" />
+                <span className="crew-side-group-name">Bots</span>
+                {(() => {
+                  const needs = allBots.filter((b) => NEEDS.includes(b.state)).length;
+                  return needs > 0 ? (
+                    <span className="crew-side-group-needs" data-tip={`${needs} need${needs === 1 ? "s" : ""} you`}>
+                      {needs}
+                    </span>
+                  ) : null;
+                })()}
+                <span className="crew-side-group-count">{allBots.length}</span>
+              </button>
+              <button
+                type="button"
+                className="crew-side-bots-add"
+                aria-label="Add bot"
+                data-tip={props.onAddBot ? "Add bot" : props.addBotUnavailable || "Add bot"}
+                aria-disabled={!props.onAddBot || undefined}
+                onClick={() => props.onAddBot?.()}
+              >
+                <Plus size={13} aria-hidden="true" />
+              </button>
+            </div>
+            {!botsShut && visibleBots.length > 0 && <div className="crew-side-cards">{visibleBots.map(card)}</div>}
+            {!botsShut && !allBots.length && (
+              <p className="crew-side-bots-empty">A bot watches over a project: ask it about the sessions, or have it dispatch work.</p>
+            )}
+          </section>
+        )}
         {groups.map((g) => section(g, group, 0))}
-        {!props.items.length && <p className="crew-side-empty">No agents yet.</p>}
-        {props.items.length > 0 && !visibleItems.length && (
+        {!props.items.length && !allBots.length && <p className="crew-side-empty">No agents yet.</p>}
+        {(props.items.length > 0 || allBots.length > 0) && !visibleItems.length && !visibleBots.length && (
           <div className="crew-side-empty">
             <p>No matching agents.</p>
             <button type="button" className="link-btn" onClick={() => setQuery("")}>

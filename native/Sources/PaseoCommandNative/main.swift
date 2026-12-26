@@ -354,9 +354,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         AppKeys.addTools(to: view, target: self, action: #selector(tool(_:)))
         // ⌘R while GitHub or Activity shows: the page's shown view refreshes (never a reload of the web view).
         AppKeys.addRefreshPage(to: view, target: self, action: #selector(refreshPage))
-        // ⌘` steps HQ → Command → GitHub → Activity → HQ, through those shown
+        // ⌘` steps Command → GitHub → Activity → Command, through those shown
         // (ahead of macOS's own window cycling, as the app has one window).
-        view.addItem(withTitle: "Next: HQ, Command", action: #selector(toggleMode), keyEquivalent: "`").target = self
+        view.addItem(withTitle: "Next: Command", action: #selector(toggleMode), keyEquivalent: "`").target = self
         view.addItem(.separator())
         // Your editor's text size, while it has the keyboard. ⌘= reaches "Bigger" too, as ⌘+ needs ⇧ on most layouts.
         for (title, key, step, hidden) in [("Bigger Terminal Text", "+", 1, false), ("Bigger Terminal Text", "=", 1, true),
@@ -381,7 +381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// The View menu's tabs, in the bar's order.
     private var modeItems: [NSMenuItem] = []
-    /// ⌘1…⌘4: the tabs shown, by their place in the bar (`AppWindow` offers these keys ahead of the views).
+    /// ⌘1…⌘3: the tabs shown, by their place in the bar (`AppWindow` offers these keys ahead of the views).
     private func numberModes() {
         let shown = main?.shownModes ?? Mode.tabs.filter { !$0.drawnByPage }
         for item in modeItems {
@@ -423,7 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let main else { return false }
         switch item.action {
         case #selector(showMode(_:)):
-            let tab = main.mode == .crew ? Mode.hq : main.mode
+            let tab = main.mode == .crew ? Mode.command : main.mode
             item.state = item.representedObject as? String == tab.rawValue ? .on : .off
             return (item.representedObject as? String).flatMap(Mode.init(rawValue:)).map(main.shownModes.contains) ?? false
         case #selector(toggleMode):
@@ -435,7 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(tool(_:)):
             if let command = item.representedObject as? String,
                [AppKeys.nextWorkspaceTab.command, AppKeys.prevWorkspaceTab.command].contains(command) {
-                return main.mode == .command || main.mode == .hq
+                return main.mode == .command
             }
             return true
         // Only while your editor has the keyboard, so the keys stay the page's otherwise (the pages, GitHub,

@@ -1,16 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   Building2,
   Laptop,
   Link2,
-  Map as MapIcon,
   MessageSquarePlus,
   MoreHorizontal,
   Pencil,
-  Plus,
   RotateCcw,
-  Search,
   Send,
   Server,
   SlidersHorizontal,
@@ -18,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, errorMessage, readStore, removeStore, writeStore } from "./api";
+import { api, errorMessage, removeStore, writeStore } from "./api";
 import { agentClientId, daemonAgentId } from "./agentIdentity";
 import { useFocusTrap } from "./focus";
 import { agentName, hostText, placeText } from "./names";
@@ -33,18 +30,13 @@ import {
   type Workspace,
 } from "./types";
 import { projectKey } from "./workspaces";
-import { ProviderIcon } from "./ui";
-import { modelName, type State as FleetState } from "./model/fleet";
+import { type State as FleetState } from "./model/fleet";
 import { providerModes } from "./Dispatch";
 import { monitoredProjects, type HQConfigMap } from "./hqConfig";
 import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
 import { notifyTileLayout } from "./tiling/store";
 import "./hq.css";
 
-const RAIL_WIDTH_KEY = "hq:railWidth";
-const RAIL_MIN = 220;
-const RAIL_MAX = 420;
-const RAIL_DEFAULT = 268;
 
 const settingsKey = (p: Project) => `hq:${projectKey(p)}`;
 const where = (p: Project, hostLabel?: string) =>
@@ -74,10 +66,10 @@ const isDefaultHQName = (agent: Agent, project: Project) => {
   const projectName = placeText(project.name, "Project").trim().toLowerCase();
   const raw = agentName(agent).trim();
   const lower = raw.toLowerCase();
-  return !raw || raw === "-" || lower === "hq" || lower === projectName;
+  return !raw || raw === "-" || lower === "hq" || lower === "bot" || lower === projectName;
 };
 
-/** Computes clean, non-redundant display labels for an HQ conversation within its project. */
+/** Computes clean, non-redundant display labels for a Bot's (an HQ lead's) thread within its project. */
 export function hqThreadLabel(agent: Agent, project: Project, projectThreads: Agent[]) {
   const projectName = placeText(project.name, "Project");
   const raw = agentName(agent).trim();
@@ -96,361 +88,11 @@ export function hqThreadLabel(agent: Agent, project: Project, projectThreads: Ag
   const nth = idx > 0 ? idx + 1 : 1;
   return {
     isDefault: true,
-    tabLabel: nth === 1 ? projectName : `HQ ${nth}`,
-    threadLabel: nth === 1 ? "HQ" : `HQ ${nth}`,
-    heading: nth === 1 ? projectName : `${projectName} · HQ ${nth}`,
-    renameValue: nth === 1 ? raw || "HQ" : `HQ ${nth}`,
+    tabLabel: nth === 1 ? projectName : `Bot ${nth}`,
+    threadLabel: nth === 1 ? "Bot" : `Bot ${nth}`,
+    heading: nth === 1 ? projectName : `${projectName} · Bot ${nth}`,
+    renameValue: nth === 1 ? raw || "Bot" : `Bot ${nth}`,
   };
-}
-
-type HQGroup = {
-  key: string;
-  project: Project;
-  hostLabel: string;
-  pulse: HQPulse;
-  threads: Lead[];
-};
-
-export function HQPage({
-  leads,
-  selected,
-  loading,
-  add,
-  spawn,
-  spawning,
-  open,
-  map,
-  children,
-  unavailable,
-}: {
-  leads: Lead[];
-  selected?: string;
-  loading: boolean;
-  add?: () => void;
-  spawn?: (lead: Lead) => void;
-  spawning?: string | null;
-  open: (agent: Agent) => void;
-  map: () => void;
-  children: ReactNode;
-  unavailable: string;
-}) {
-  const [query, setQuery] = useState("");
-  const [railWidth, setRailWidth] = useState(() => {
-    const saved = readStore<number>(RAIL_WIDTH_KEY, RAIL_DEFAULT);
-    return Number.isFinite(saved) ? Math.max(RAIL_MIN, Math.min(RAIL_MAX, saved)) : RAIL_DEFAULT;
-  });
-  const [resizing, setResizing] = useState(false);
-
-  const groups = useMemo<HQGroup[]>(() => {
-    const byKey = new Map<string, HQGroup>();
-    for (const lead of leads) {
-      const k = projectKey(lead.project);
-      let g = byKey.get(k);
-      if (!g) {
-        g = {
-          key: k,
-          project: lead.project,
-          hostLabel: lead.hostLabel,
-          pulse: lead.pulse,
-          threads: [],
-        };
-        byKey.set(k, g);
-      }
-      g.threads.push(lead);
-    }
-    return [...byKey.values()];
-  }, [leads]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return groups;
-    return groups.filter((g) => {
-      const hay = [
-        g.project.name,
-        g.hostLabel,
-        ...g.threads.map((t) => `${agentName(t.agent)} ${modelName(t.agent.provider)}`),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [groups, query]);
-
-  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = railWidth;
-    setResizing(true);
-    const onMove = (ev: PointerEvent) => {
-      const next = Math.max(RAIL_MIN, Math.min(RAIL_MAX, Math.round(startW + (ev.clientX - startX))));
-      setRailWidth(next);
-      writeStore(RAIL_WIDTH_KEY, next);
-      notifyTileLayout();
-    };
-    const onUp = () => {
-      setResizing(false);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      notifyTileLayout();
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
-  const addButton = (
-    <button className="primary" disabled={!add} onClick={add} data-tip={add ? undefined : unavailable}>
-      <Plus size={14} />
-      Add HQ agent
-    </button>
-  );
-
-  return (
-    <section className={`crew-map hq-page${resizing ? " resizing" : ""}`} aria-label="HQ">
-      {leads.length ? (
-        <>
-          <nav
-            className="hq-rail"
-            aria-label="HQ agents"
-            style={{ width: `${railWidth}px` }}
-          >
-            <header>
-              <h2>HQ</h2>
-              <button
-                className="icon-btn"
-                aria-label="Add HQ agent"
-                disabled={!add}
-                data-tip={add ? "Add HQ agent" : unavailable}
-                onClick={add}
-              >
-                <Plus size={16} />
-              </button>
-            </header>
-            {leads.length >= 4 && (
-              <div className="hq-search">
-                <Search size={13} aria-hidden="true" />
-                <input
-                  type="search"
-                  value={query}
-                  placeholder="Filter HQ…"
-                  aria-label="Filter HQ agents"
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </div>
-            )}
-            <div className="hq-rows">
-              {filtered.map((group) => {
-                const { key: groupKey, project, hostLabel, pulse, threads } = group;
-                const projectAgents = threads.map((t) => t.agent);
-                const projectName = placeText(project.name, "Project");
-                const isSpawning = spawning === groupKey;
-                if (threads.length === 1) {
-                  const lead = threads[0];
-                  const { agent, state, statusLabel } = lead;
-                  const labels = hqThreadLabel(agent, project, projectAgents);
-                  const displayName = labels.isDefault ? projectName : labels.threadLabel;
-                  const activeLeadState = state !== "idle" && state !== "offline";
-                  const isSelected = selected === agent.id;
-                  return (
-                    <div
-                      key={groupKey}
-                      className="hq-row-wrap"
-                      data-selected={isSelected || undefined}
-                    >
-                      <button
-                        type="button"
-                        className="hq-row"
-                        data-state={state}
-                        aria-current={isSelected ? "true" : undefined}
-                        onClick={() => open(agent)}
-                      >
-                        <span className="hq-row-icon">
-                          <ProviderIcon provider={agent.provider} />
-                          {activeLeadState && (
-                            <i className="hq-row-dot" data-state={state} aria-hidden="true" />
-                          )}
-                        </span>
-                        <span className="hq-row-body">
-                          <span className="hq-row-top">
-                            <b>{displayName}</b>
-                            {state === "done" && <i className="hq-row-unread" aria-hidden="true" />}
-                          </span>
-                          <small className="hq-row-sub">
-                            {!labels.isDefault && <span>{projectName} · </span>}
-                            {hostLabel}
-                          </small>
-                          <small className="hq-row-meta">
-                            <span>{modelName(agent.provider)}</span>
-                            <span className="hq-row-sep">·</span>
-                            <span className="hq-row-status" data-state={state}>
-                              {statusLabel}
-                            </span>
-                          </small>
-                          {pulse.total > 0 && (
-                            <span className="hq-row-pulse">
-                              {pulse.attention > 0 && (
-                                <span className="hq-pulse-item attention">
-                                  {pulse.attention} needs you
-                                </span>
-                              )}
-                              {pulse.working > 0 && (
-                                <span className="hq-pulse-item running">
-                                  {pulse.working} working
-                                </span>
-                              )}
-                              {pulse.attention === 0 && pulse.working === 0 && (
-                                <span className="hq-pulse-item">
-                                  {pulse.total} session{pulse.total === 1 ? "" : "s"}
-                                </span>
-                              )}
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                      {spawn && (
-                        <button
-                          type="button"
-                          className="icon-btn hq-row-add"
-                          aria-label={`New HQ conversation for ${projectName}`}
-                          data-tip="New HQ conversation"
-                          disabled={isSpawning}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            spawn(lead);
-                          }}
-                        >
-                          <Plus size={13} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                }
-                const selectedInGroup = threads.find((t) => t.agent.id === selected);
-                const anchorLead = selectedInGroup ?? threads[0];
-                return (
-                  <div
-                    key={groupKey}
-                    className="hq-group"
-                    data-active={selectedInGroup ? "true" : undefined}
-                  >
-                    <div className="hq-group-head">
-                      <button
-                        type="button"
-                        className="hq-group-btn"
-                        onClick={() => open(anchorLead.agent)}
-                      >
-                        <span className="hq-group-title-row">
-                          <b>{projectName}</b>
-                          <span className="hq-group-count" aria-label={`${threads.length} HQ conversations`}>
-                            {threads.length}
-                          </span>
-                        </span>
-                        <small className="hq-row-sub">{hostLabel}</small>
-                        {pulse.total > 0 && (
-                          <span className="hq-row-pulse">
-                            {pulse.attention > 0 && (
-                              <span className="hq-pulse-item attention">
-                                {pulse.attention} needs you
-                              </span>
-                            )}
-                            {pulse.working > 0 && (
-                              <span className="hq-pulse-item running">
-                                {pulse.working} working
-                              </span>
-                            )}
-                            {pulse.attention === 0 && pulse.working === 0 && (
-                              <span className="hq-pulse-item">
-                                {pulse.total} session{pulse.total === 1 ? "" : "s"}
-                              </span>
-                            )}
-                          </span>
-                        )}
-                      </button>
-                      {spawn && (
-                        <button
-                          type="button"
-                          className="icon-btn hq-group-add"
-                          aria-label={`New HQ conversation for ${projectName}`}
-                          data-tip="New HQ conversation"
-                          disabled={isSpawning}
-                          onClick={() => spawn(anchorLead)}
-                        >
-                          <Plus size={13} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                    <div className="hq-threads" role="list" aria-label={`${projectName} HQ conversations`}>
-                      {threads.map((lead) => {
-                        const { agent, state, statusLabel } = lead;
-                        const labels = hqThreadLabel(agent, project, projectAgents);
-                        const activeLeadState = state !== "idle" && state !== "offline";
-                        const isSelected = selected === agent.id;
-                        return (
-                          <button
-                            key={agent.id}
-                            type="button"
-                            className="hq-thread-row"
-                            data-state={state}
-                            aria-current={isSelected ? "true" : undefined}
-                            onClick={() => open(agent)}
-                          >
-                            <span className="hq-row-icon">
-                              <ProviderIcon provider={agent.provider} />
-                              {activeLeadState && (
-                                <i className="hq-row-dot" data-state={state} aria-hidden="true" />
-                              )}
-                            </span>
-                            <span className="hq-thread-body">
-                              <span className="hq-row-top">
-                                <b>{labels.threadLabel}</b>
-                                {state === "done" && <i className="hq-row-unread" aria-hidden="true" />}
-                              </span>
-                              <small className="hq-row-meta">
-                                <span>{modelName(agent.provider)}</span>
-                                <span className="hq-row-sep">·</span>
-                                <span className="hq-row-status" data-state={state}>
-                                  {statusLabel}
-                                </span>
-                              </small>
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <button className="ghost-btn hq-map-btn" onClick={map}>
-              <MapIcon size={15} /> Crew map
-            </button>
-            <div
-              className="resize-edge"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize HQ sidebar"
-              onPointerDown={startResize}
-            />
-          </nav>
-          <div className="hq-chat">{children}</div>
-        </>
-      ) : (
-        <div className="hq-empty">
-          <Building2 size={36} strokeWidth={1.5} aria-hidden />
-          <h2>Project HQ</h2>
-          <p>
-            {loading
-              ? "Loading HQ agents…"
-              : "Give a project a lead you can come back to. Discuss ideas, oversee sessions across hosts, and hand off work to new agents."}
-          </p>
-          {!loading && (add ? addButton : <p>{unavailable}</p>)}
-          <button className="ghost-btn" onClick={map}>
-            <MapIcon size={15} /> Crew map
-          </button>
-        </div>
-      )}
-    </section>
-  );
 }
 
 export type HQSession = {
@@ -511,7 +153,7 @@ export function HQTools({ hq }: { hq: HQSession }) {
             type="button"
             className="ghost-btn hq-link-btn"
             onClick={hq.edit}
-            data-tip="Link projects across hosts so HQ can oversee their sessions"
+            data-tip="Link projects across hosts so the bot can oversee their sessions"
           >
             <Link2 size={12} aria-hidden="true" />
             Link projects…
@@ -523,7 +165,7 @@ export function HQTools({ hq }: { hq: HQSession }) {
           type="button"
           className="ghost-btn hq-dispatch-btn"
           onClick={() => hq.dispatch?.()}
-          data-tip="Review the latest HQ reply in a New agent tab"
+          data-tip="Review the bot’s latest reply in a New agent tab"
         >
           <Send size={12} aria-hidden="true" />
           Dispatch reply…
@@ -565,16 +207,16 @@ export function HQMenu({ hq }: { hq: HQSession }) {
       <button
         type="button"
         className="icon-btn"
-        aria-label="HQ options"
+        aria-label="Bot options"
         aria-haspopup="menu"
         aria-expanded={open}
-        data-tip="HQ settings, reset, or remove"
+        data-tip="Bot settings, reset, or remove"
         onClick={() => setOpen((v) => !v)}
       >
         <MoreHorizontal size={15} />
       </button>
       {open && (
-        <div className="popover-menu hq-menu" role="menu" aria-label="HQ options">
+        <div className="popover-menu hq-menu" role="menu" aria-label="Bot options">
           {hq.spawn && (
             <button
               type="button"
@@ -587,7 +229,7 @@ export function HQMenu({ hq }: { hq: HQSession }) {
               }}
             >
               <MessageSquarePlus size={13} aria-hidden="true" />
-              <span>New HQ conversation</span>
+              <span>New bot thread</span>
             </button>
           )}
           {hq.clear && (
@@ -619,7 +261,7 @@ export function HQMenu({ hq }: { hq: HQSession }) {
               }}
             >
               <Pencil size={13} aria-hidden="true" />
-              <span>Edit HQ &amp; linked projects…</span>
+              <span>Edit bot instructions &amp; linked projects…</span>
             </button>
           )}
           {hq.openRoster && (
@@ -648,7 +290,7 @@ export function HQMenu({ hq }: { hq: HQSession }) {
               }}
             >
               <SlidersHorizontal size={13} aria-hidden="true" />
-              <span>Reset HQ…</span>
+              <span>Reset bot…</span>
             </button>
           )}
           {hq.archiveThread ? (
@@ -677,7 +319,7 @@ export function HQMenu({ hq }: { hq: HQSession }) {
                 }}
               >
                 <Trash2 size={13} aria-hidden="true" />
-                <span>Remove from HQ…</span>
+                <span>Remove bot…</span>
               </button>
             )
           )}
@@ -721,12 +363,12 @@ export function HQDialog({
 
   const title =
     action.kind === "add"
-      ? "Add HQ agent"
+      ? "Add bot"
       : action.kind === "edit"
-        ? "Edit HQ settings"
+        ? "Edit bot"
         : action.kind === "remove"
-          ? "Remove HQ agent"
-          : "Reset HQ agent";
+          ? "Remove bot"
+          : "Reset bot";
 
   return (
     <div className="modal-backdrop" onClick={() => !busy && close()}>
@@ -838,7 +480,7 @@ function HQForm({
   const [model, setModel] = useState(agent?.provider.split("/").slice(1).join("/") ?? "");
   const [thinking, setThinking] = useState(saved.thinking ?? agent?.thinking ?? "");
   const [mode, setMode] = useState(saved.mode ?? "");
-  const [name, setName] = useState(agent?.name === "HQ" ? "" : (agent?.name ?? ""));
+  const [name, setName] = useState(agent?.name === "HQ" || agent?.name === "Bot" ? "" : (agent?.name ?? ""));
   const [instructions, setInstructions] = useState(saved.instructions ?? "");
   const [linked, setLinked] = useState<string[]>(() => saved.linkedProjects ?? []);
   const [error, setError] = useState("");
@@ -965,7 +607,7 @@ function HQForm({
       <div className="archive-content">
         {removing ? (
           <p>
-            This archives the HQ conversation for {placeText(project.name, "Project")} and removes it from HQ.
+            This archives the bot’s conversation for {placeText(project.name, "Project")} and removes the bot.
             Other sessions keep running.
           </p>
         ) : (
@@ -979,7 +621,7 @@ function HQForm({
                 <input
                   maxLength={60}
                   value={name}
-                  placeholder={placeText(project.name, "Project") + " HQ"}
+                  placeholder={placeText(project.name, "Project") + " bot"}
                   disabled={busy}
                   onChange={(e) => setName(e.target.value)}
                 />
@@ -1103,7 +745,7 @@ function HQForm({
                 <fieldset className="hq-instructions hq-link-fieldset">
                   <legend>Linked projects (monitored across hosts)</legend>
                   <p className="hq-field-note">
-                    Sessions in linked projects appear in this HQ’s roster and status snapshots.
+                    Sessions in linked projects appear in this bot’s roster and status snapshots.
                   </p>
                   <div className="hq-link-list">
                     {otherProjects.map((p) => {
@@ -1172,8 +814,8 @@ function HQForm({
               : editing
                 ? "Save changes"
                 : kind === "reset"
-                  ? "Reset HQ"
-                  : "Create HQ agent"}
+                  ? "Reset bot"
+                  : "Create bot"}
         </button>
       </div>
     </>

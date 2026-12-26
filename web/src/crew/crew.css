@@ -1394,6 +1394,47 @@
 .crew-side-group + .crew-side-group {
   margin-top: 12px;
 }
+/* The Bots (HQ leads): pinned above the sessions, whatever the Display menu says, a hairline setting them apart. */
+.crew-side-bots {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.crew-side-bots-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.crew-side-bots-head .crew-side-group-head {
+  flex: 1;
+}
+.crew-side-bots-add {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-4);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.crew-side-bots-add:hover:not([aria-disabled]),
+.crew-side-bots-add:focus-visible {
+  background: var(--row-hover);
+  color: var(--text);
+}
+.crew-side-bots-add[aria-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+.crew-side-bots-empty {
+  margin: 2px 7px 0;
+  color: var(--text-4);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
 /* Then by: each group's inner groups, their heads a step in (kept small so cards stay readable at 240 px). */
 .crew-side-subgroups {
   margin-top: 2px;

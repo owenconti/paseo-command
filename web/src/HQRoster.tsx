@@ -107,7 +107,7 @@ export function HQRoster({
               type="button"
               className="ghost-btn"
               onClick={onEditLinks}
-              data-tip="Link projects across hosts for this HQ to oversee"
+              data-tip="Link projects across hosts for this bot to oversee"
             >
               <Link2 size={13} aria-hidden="true" />
               Link projects…
@@ -130,7 +130,7 @@ export function HQRoster({
               className={`hq-scope-chip${own ? " own" : ""}`}
               data-tip={
                 own
-                  ? "This HQ’s primary project"
+                  ? "This bot’s primary project"
                   : auto
                     ? "Automatically matched by Git repository"
                     : "Linked project"
