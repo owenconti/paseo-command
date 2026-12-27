@@ -14,6 +14,8 @@ import {
   Trash2,
   Users,
   X,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { api, errorMessage, removeStore, writeStore } from "./api";
 import { agentClientId, daemonAgentId } from "./agentIdentity";
@@ -36,6 +38,7 @@ import { monitoredProjects, type HQConfigMap } from "./hqConfig";
 import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
 import { notifyTileLayout } from "./tiling/store";
 import "./hq.css";
+import { setBotHidden, useHiddenBots } from "./crew/hiddenBots";
 
 
 const settingsKey = (p: Project) => `hq:${projectKey(p)}`;
@@ -96,6 +99,8 @@ export function hqThreadLabel(agent: Agent, project: Project, projectThreads: Ag
 }
 
 export type HQSession = {
+  /** The bot's page id (`Agent.id`), the key hidden bots are kept by (`crew/hiddenBots.ts`). */
+  botId: string;
   project: Project;
   others: Agent[];
   pulse: HQPulse;
@@ -178,6 +183,7 @@ export function HQTools({ hq }: { hq: HQSession }) {
 /** Overflow menu (`⋯`) in HQ's top toolbar row for Edit, Roster, Reset, and Remove. */
 export function HQMenu({ hq }: { hq: HQSession }) {
   const [open, setOpen] = useState(false);
+  const hidden = useHiddenBots().includes(hq.botId);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -278,6 +284,18 @@ export function HQMenu({ hq }: { hq: HQSession }) {
               <span>Open project roster</span>
             </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            className="hq-menu-item"
+            onClick={() => {
+              setOpen(false);
+              setBotHidden(hq.botId, !hidden);
+            }}
+          >
+            {hidden ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+            <span>{hidden ? "Show in Bots" : "Hide from Bots"}</span>
+          </button>
           {(hq.reset || hq.archiveThread || hq.remove) && <div className="hq-menu-sep" role="separator" />}
           {hq.reset && (
             <button

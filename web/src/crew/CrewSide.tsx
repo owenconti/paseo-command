@@ -8,9 +8,11 @@
  *  medallions in its corner. What is open is marked and kept in view; a click opens it, as the map's does. ⌘S (and ⌘K)
  *  hides or shows the list; its right edge resizes it.
  *  Above the sessions, pinned whatever the Display menu says, the Bots (HQ leads, blended into Command from the old HQ
- *  tab): one card per active thread, its + adding a bot (the HQ dialog). The search filters both. */
+ *  tab): a grid of compact tiles, one per active thread (its robot and name; the rest on hover), its + adding a bot (the
+ *  HQ dialog). A bot can be hidden (right-click, Bot options, ⌘K; `hiddenBots.ts`): it comes back while active or open,
+ *  and the head's "N hidden" shows the rest, dimmed. The search filters both, hidden bots too. */
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, Map as MapIcon, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
+import { Check, ChevronDown, Eye, EyeOff, Map as MapIcon, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
@@ -19,6 +21,7 @@ import { Portrait } from "./parts";
 import type { RosterAgent, RosterWorkspace } from "./roster";
 import { groupItems, type SideGroupOf, type SideItem } from "./sideList";
 import { SideTree } from "./SideTree";
+import { setBotHidden, shownBots, useHiddenBots } from "./hiddenBots";
 import { clearShownFork, forkAgentKey, showFork, useAllForks, useShownForkAnywhere } from "../forks/store";
 import type { Subagent } from "../types";
 import { SIDE, SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, setCrewSideThen, thenChoices, useCrewSide, type SideGroup } from "./sideStore";
@@ -68,6 +71,8 @@ type Props = {
   onOrder?: (keys: string[] | null) => void;
 };
 
+/** What ↑/↓ walk: the Bot tiles, cards, group heads and tree rows, in the order shown. */
+const ROWS = ".crew-side-bot, .crew-side-card, .crew-side-group-head, .crew-tree-row";
 const words = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 export function CrewSide(props: Props) {
@@ -99,21 +104,65 @@ export function CrewSide(props: Props) {
       window.removeEventListener("keydown", esc, true);
     };
   }, [menu]);
+  // A Bot tile's right-click menu (Hide from Bots / Show in Bots), at the pointer.
+  const [botMenu, setBotMenu] = useState<{ id: string; x: number; y: number; hidden: boolean } | null>(null);
+  const botMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!botMenu) return;
+    botMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const away = (e: MouseEvent) => !botMenuRef.current?.contains(e.target as Node) && setBotMenu(null);
+    const esc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setBotMenu(null);
+    };
+    const shut = () => setBotMenu(null);
+    window.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc, true);
+    window.addEventListener("resize", shut);
+    return () => {
+      window.removeEventListener("mousedown", away);
+      window.removeEventListener("keydown", esc, true);
+      window.removeEventListener("resize", shut);
+    };
+  }, [botMenu]);
+  const hiddenIds = useHiddenBots();
+  const [reveal, setReveal] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   // What is open stays in view (chosen here, on the map, with J/K, ⌘K or a notification).
   useEffect(() => {
     if (props.selected) list.current?.querySelector(`[data-key="${CSS.escape(props.selected)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [props.selected, group, then]);
-  /** ↑/↓ (Home/End) move through its cards and group heads. */
+  /** ↑/↓ (Home/End) move through its cards, Bot tiles and group heads; in the Bots grid ↑/↓ move a row and ←/→ a tile. */
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     if (e.target instanceof HTMLInputElement) return;
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.metaKey || e.altKey || menu) return;
-    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>(".crew-side-card, .crew-side-group-head, .crew-tree-row") ?? [])];
+    if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || e.metaKey || e.altKey || menu || botMenu) return;
+    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>(ROWS) ?? [])];
     if (!rows.length) return;
+    const current = document.activeElement as HTMLButtonElement;
+    const at = rows.indexOf(current);
+    const inGrid = at >= 0 && current.classList.contains("crew-side-bot");
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !inGrid) return;
     e.preventDefault();
-    const at = rows.indexOf(document.activeElement as HTMLButtonElement);
-    const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, at < 0 ? 0 : at + (e.key === "ArrowDown" ? 1 : -1)));
-    rows[next]?.focus();
+    let next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : at < 0 ? 0 : at + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1);
+    if (inGrid && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      // The nearest row above or below, then the tile in it nearest across (the rows below the grid are full width).
+      const from = current.getBoundingClientRect();
+      const down = e.key === "ArrowDown";
+      let best = -1;
+      let score = Infinity;
+      rows.forEach((r, i) => {
+        const b = r.getBoundingClientRect();
+        const dy = down ? b.top - from.bottom + 1 : from.top - b.bottom + 1;
+        if (dy <= 0 || (down ? i <= at : i >= at)) return;
+        const s = dy * 10_000 + Math.abs(b.left + b.width / 2 - (from.left + from.width / 2));
+        if (s < score) [best, score] = [i, s];
+      });
+      if (best >= 0) next = best;
+      else next = at;
+    }
+    rows[Math.max(0, Math.min(rows.length - 1, next))]?.focus();
   };
   const q = query.trim().toLowerCase();
   const matches = useMemo(() => {
@@ -137,7 +186,18 @@ export function CrewSide(props: Props) {
   }, [q]);
   const visibleItems = useMemo(() => props.items.filter(matches), [props.items, matches]);
   const allBots = props.bots ?? [];
-  const visibleBots = useMemo(() => allBots.filter(matches), [allBots, matches]);
+  const matchedBots = useMemo(() => allBots.filter(matches), [allBots, matches]);
+  // Hidden bots tuck away unless active, open, searched for, or revealed by the head's toggle.
+  const { shown: botTiles, tucked } = shownBots(matchedBots, (b) => b.ids?.client, hiddenIds, {
+    selected: props.selected,
+    reveal,
+    searching: !!q,
+  });
+  // Nothing left tucked away: the toggle goes, and the next bot hidden tucks away at once.
+  useEffect(() => {
+    if (!tucked && !q) setReveal(false);
+  }, [tucked, q]);
+  const visibleBots = botTiles.map((t) => t.bot);
   const botsShut = !q && collapsed.includes(BOTS);
   const groups = groupItems(visibleItems, group, sort, then);
   // A group folded (at either level), unless a search shows what's inside.
@@ -153,31 +213,78 @@ export function CrewSide(props: Props) {
   const { byAgent: allForks } = useAllForks();
   const shownFork = useShownForkAnywhere();
 
+  /** A Bot's compact tile: its robot (glow, mark, drones, an unread dot) over its name; the rest in its tooltip. */
+  const botTile = ({ bot: item, hidden: dim }: { bot: SideCard; hidden: boolean }) => {
+    const a = item.agent;
+    const title = item.bot?.title ?? a.name;
+    // A Bot sleeping between turns is ready, never "Idle" or "Closed" (as its conversation's strip says).
+    const stateName = a.state === "idle" ? "Ready" : STATE_NAMES[a.state];
+    const at = item.active ?? item.created;
+    const id = item.ids?.client;
+    const hidden = !!id && hiddenIds.includes(id);
+    const tip = [
+      title,
+      [stateName, a.state === "done" ? "unread reply" : "", a.model ? modelName(a.model) : ""].filter(Boolean).join(" · "),
+      [item.bot?.showProject && item.project ? item.project.name : "", item.host.name, at ? `active ${shortAgo(at, now)}` : ""]
+        .filter(Boolean)
+        .join(" · "),
+      hidden ? "Hidden from Bots" : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return (
+      <button
+        key={a.key}
+        className="crew-side-bot"
+        data-key={a.key}
+        data-state={a.state}
+        data-hidden={dim || undefined}
+        aria-current={props.selected === a.key ? "true" : undefined}
+        aria-label={`${title}, ${stateName}${a.state === "done" ? ", unread reply" : ""}`}
+        data-tip={tip}
+        onClick={() => {
+          clearShownFork();
+          props.open(a.key);
+        }}
+        onContextMenu={(e) => {
+          if (!id) return;
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          // From the keyboard (Shift+F10, the menu key) there's no pointer: beneath the tile.
+          const x = e.clientX || r.left + 8;
+          const y = e.clientY || r.bottom;
+          setBotMenu({ id, x, y, hidden });
+        }}
+      >
+        <span className="crew-side-bot-avatar">
+          <Portrait agent={a} size={44} />
+          {a.state === "done" && <span className="crew-unread crew-side-bot-unread" aria-hidden="true" />}
+        </span>
+        <span className="crew-side-bot-name">{title}</span>
+      </button>
+    );
+  };
+
   const card = (item: SideCard) => {
     const a = item.agent;
     const running = a.state === "running";
     const ws = item.workspace;
     // Its host (always, the user's ask, unless grouping says it), its workspace when that isn't the agent's own name (a
     // lone agent's worktree is often named for it), its project when grouping doesn't say it, and when it was last active.
-    const bot = item.bot;
-    // A Bot's: its host, and its project when its title is its thread's own name.
-    const meta = bot
-      ? [item.host.name, bot.showProject && item.project ? item.project.name : ""].filter(Boolean)
-      : [
-          group !== "host" && then !== "host" ? item.host.name : "",
-          ws && words(ws.name) !== words(a.name) ? ws.name : "",
-          group !== "project" && then !== "project" && item.project ? item.project.name : "",
-        ].filter(Boolean);
-    const title = bot?.title ?? a.name;
-    // A Bot sleeping between turns is ready, never "Idle" or "Closed" (as its conversation's strip says).
-    const stateName = bot && a.state === "idle" ? "Ready" : STATE_NAMES[a.state];
+    const meta = [
+      group !== "host" && then !== "host" ? item.host.name : "",
+      ws && words(ws.name) !== words(a.name) ? ws.name : "",
+      group !== "project" && then !== "project" && item.project ? item.project.name : "",
+    ].filter(Boolean);
+    const title = a.name;
+    const stateName = STATE_NAMES[a.state];
     const ago = item.active || item.created ? shortAgo((item.active ?? item.created)!, now) : "";
     const here = props.selected === a.key;
     const ids = item.ids;
     return (
       <Fragment key={a.key}>
       <button
-        className={bot ? "crew-side-card crew-side-bot" : "crew-side-card"}
+        className="crew-side-card"
         data-key={a.key}
         data-state={a.state}
         aria-current={props.selected === a.key ? "true" : undefined}
@@ -192,7 +299,7 @@ export function CrewSide(props: Props) {
           <span className="crew-side-card-name">
             {a.state === "done" && <span className="crew-unread" aria-label="Unread reply" role="img" />}
             <span className="crew-side-card-title">{title}</span>
-            {ws && !bot && <span className="crew-side-card-medals">{props.medals(ws, 16)}</span>}
+            {ws && <span className="crew-side-card-medals">{props.medals(ws, 16)}</span>}
           </span>
           <span className="crew-side-card-state">
             <i aria-hidden="true" />
@@ -319,7 +426,7 @@ export function CrewSide(props: Props) {
                 e.stopPropagation();
                 setQuery("");
               } else if (e.key === "ArrowDown") {
-                const first = list.current?.querySelector<HTMLButtonElement>(".crew-side-card, .crew-side-group-head");
+                const first = list.current?.querySelector<HTMLButtonElement>(".crew-side-bot, .crew-side-card, .crew-side-group-head");
                 if (first) {
                   e.preventDefault();
                   first.focus();
@@ -397,6 +504,21 @@ export function CrewSide(props: Props) {
                 })()}
                 <span className="crew-side-group-count">{allBots.length}</span>
               </button>
+              {!q && tucked > 0 && (
+                <button
+                  type="button"
+                  className="crew-side-bots-reveal"
+                  aria-pressed={reveal}
+                  data-tip={reveal ? "Tuck the hidden bots away again" : `Show ${tucked} hidden bot${tucked === 1 ? "" : "s"}`}
+                  onClick={() => {
+                    setReveal((v) => !v);
+                    if (botsShut) toggle(BOTS);
+                  }}
+                >
+                  {reveal ? <EyeOff size={12} aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />}
+                  <span>{reveal ? "Hide" : `${tucked} hidden`}</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="crew-side-bots-add"
@@ -408,7 +530,10 @@ export function CrewSide(props: Props) {
                 <Plus size={13} aria-hidden="true" />
               </button>
             </div>
-            {!botsShut && visibleBots.length > 0 && <div className="crew-side-cards">{visibleBots.map(card)}</div>}
+            {!botsShut && botTiles.length > 0 && <div className="crew-side-bots-grid">{botTiles.map(botTile)}</div>}
+            {!botsShut && allBots.length > 0 && !botTiles.length && !q && (
+              <p className="crew-side-bots-empty">Every bot is hidden. They come back here while they work or need you.</p>
+            )}
             {!botsShut && !allBots.length && (
               <p className="crew-side-bots-empty">A bot watches over a project: ask it about the sessions, or have it dispatch work.</p>
             )}
@@ -425,6 +550,28 @@ export function CrewSide(props: Props) {
           </div>
         )}
       </div>
+      {botMenu && (
+        <div
+          ref={botMenuRef}
+          className="popover-menu crew-side-bot-menu"
+          role="menu"
+          aria-label="Bot"
+          style={{ left: Math.min(botMenu.x, window.innerWidth - 180), top: Math.min(botMenu.y, window.innerHeight - 48) }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="hq-menu-item"
+            onClick={() => {
+              setBotHidden(botMenu.id, !botMenu.hidden);
+              setBotMenu(null);
+            }}
+          >
+            {botMenu.hidden ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+            <span>{botMenu.hidden ? "Show in Bots" : "Hide from Bots"}</span>
+          </button>
+        </div>
+      )}
       <ResizeEdge
         label="Resize the crew list"
         controls="crew-side"

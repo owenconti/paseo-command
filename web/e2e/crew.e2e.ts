@@ -1276,7 +1276,7 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   await appEvent(page, "paseo:mode", { mode: "command" });
   const side = page.getByRole("navigation", { name: "Crew list" });
   const bots = side.getByRole("region", { name: "Bots" });
-  const botCards = bots.locator(".crew-side-card");
+  const botCards = bots.locator(".crew-side-bot");
   // No bots yet: the Bots head stays, with its + to add the first.
   await bots.waitFor();
   assert.equal(await botCards.count(), 0);
@@ -1301,13 +1301,17 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   assert.equal(requests[0].instructions, "Prioritize reliability.");
   await botCards.first().waitFor();
   assert.equal(await botCards.count(), 1);
-  // Its card: its own name, its project in its meta, open; a sleeping ("closed") bot reads "Ready", never "Closed".
-  const botText = (await botCards.first().textContent()) ?? "";
-  assert.match(botText, /Scout/);
-  assert.ok(botText.includes(project.name), botText);
-  assert.match(botText, /Ready/);
-  assert.doesNotMatch(botText.toLowerCase(), /closed/);
+  // Its tile: only its robot and its own name; its project, state and the rest in its tooltip, open; a sleeping
+  // ("closed") bot reads "Ready", never "Closed".
+  const botText = ((await botCards.first().textContent()) ?? "").trim();
+  assert.equal(botText, "Scout");
+  const botTip = (await botCards.first().getAttribute("data-tip")) ?? "";
+  assert.ok(botTip.includes(project.name), botTip);
+  assert.match(botTip, /Ready/);
+  assert.doesNotMatch(botTip.toLowerCase(), /closed/);
   assert.equal(await botCards.first().getAttribute("aria-current"), "true");
+  // No status, model, host or time rows, progress bar or forks tree inside the Bots section.
+  assert.equal(await bots.locator(".crew-side-card-state, .crew-side-card-meta, .crew-progress, .crew-tree").count(), 0);
   // Pinned above the sessions, and never among them.
   const sessions = side.locator(".crew-side-group:not(.crew-side-bots) .crew-side-card");
   assert.equal(await sessions.filter({ hasText: "Scout" }).count(), 0);
@@ -1401,6 +1405,97 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   await page.context().close();
 });
 
+test("Bots are compact avatar tiles; a bot hides (right-click, Bot options, ⌘K), comes back while active, and search finds it", async () => {
+  const fleet = structuredClone(dungeon);
+  const project = fleet.projects[0];
+  const base = { ...fleet.agents[0], projectId: project.projectId, hq: true, status: "closed", unread: false };
+  delete (base as { subagents?: unknown }).subagents;
+  const scout = { ...base, id: "a-hq-scout", name: "Scout", createdAt: "2026-12-18T10:00:00Z" };
+  const rare = { ...base, id: "a-hq-rare", name: "Rarely used", createdAt: "2026-12-18T10:01:00Z" };
+  fleet.agents.push(scout, rare);
+  const page = await open({ mac: true, fleet });
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  const side = page.getByRole("navigation", { name: "Crew list" });
+  const bots = side.getByRole("region", { name: "Bots" });
+  const tiles = bots.locator(".crew-side-bot");
+  const rareTile = tiles.filter({ hasText: "Rarely used" });
+  await waitFor(() => tiles.count(), (n) => n === 2, "two bot tiles");
+  // A grid of tiles side by side: each its robot over its one-line name, the rest in its tooltip.
+  assert.equal(await bots.locator(".crew-side-bots-grid").evaluate((el) => getComputedStyle(el).display), "grid");
+  const [b1, b2] = [(await tiles.nth(0).boundingBox())!, (await tiles.nth(1).boundingBox())!];
+  assert.ok(Math.abs(b1.y - b2.y) < 1 && b2.x > b1.x, "tiles share a row");
+  assert.ok(b1.width < 130, `compact tiles (${b1.width})`);
+  assert.equal(await tiles.nth(0).locator(".crew-portrait").count(), 1);
+  assert.equal(((await rareTile.textContent()) ?? "").trim(), "Rarely used");
+  assert.equal(await rareTile.locator(".crew-side-bot-name").evaluate((el) => getComputedStyle(el).whiteSpace), "nowrap");
+  const tip = (await rareTile.getAttribute("data-tip")) ?? "";
+  assert.match(tip, /Rarely used\nReady/);
+  assert.ok(tip.includes(project.name), tip);
+  assert.doesNotMatch(tip, /Closed/);
+  // ←/→ move between tiles.
+  await tiles.nth(0).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await rareTile.evaluate((el) => el === document.activeElement), true);
+
+  // Right-click: Hide from Bots tucks it away; "1 hidden" shows it again, dimmed; Show in Bots brings it back.
+  await rareTile.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Hide from Bots" }).click();
+  await waitFor(() => tiles.count(), (n) => n === 1, "hidden bot tucked away");
+  const reveal = bots.getByRole("button", { name: "1 hidden" });
+  await reveal.click();
+  await waitFor(() => tiles.count(), (n) => n === 2, "revealed");
+  assert.equal(await rareTile.getAttribute("data-hidden"), "true");
+  assert.ok(Number(await rareTile.evaluate((el) => getComputedStyle(el).opacity)) < 0.7, "dimmed");
+  await rareTile.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Show in Bots" }).click();
+  await waitFor(() => bots.locator(".crew-side-bots-reveal").count(), (n) => n === 0, "nothing left hidden");
+  assert.equal(await rareTile.getAttribute("data-hidden"), null);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("paseo-command:crew:hiddenBots") ?? "null")), []);
+
+  // Hidden again: it comes back while it works, has an unread reply or needs you, and tucks away once idle.
+  await rareTile.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Hide from Bots" }).click();
+  await waitFor(() => tiles.count(), (n) => n === 1, "tucked away");
+  const surfaces = async (change: () => void, undo: () => void, why: string) => {
+    change();
+    await waitFor(() => rareTile.count(), (n) => n === 1, `${why}: surfaced`);
+    assert.equal(await rareTile.getAttribute("data-hidden"), null, `${why}: not dimmed`);
+    undo();
+    await waitFor(() => rareTile.count(), (n) => n === 0, `${why}: tucked away again`);
+  };
+  await surfaces(() => (rare.status = "running"), () => (rare.status = "idle"), "running");
+  await surfaces(() => (rare.unread = true), () => (rare.unread = false), "unread");
+  const perm = { id: "perm-rare", agentId: rare.id, name: "Bash", description: "rm -rf build" } as (typeof fleet.permissions)[number];
+  await surfaces(() => fleet.permissions.push(perm), () => fleet.permissions.splice(fleet.permissions.indexOf(perm), 1), "approval");
+  await surfaces(
+    () => fleet.permissions.push({ ...perm, name: "AskUserQuestion", description: "-", kind: "question" } as typeof perm),
+    () => fleet.permissions.splice(fleet.permissions.length - 1, 1),
+    "question",
+  );
+
+  // The search finds hidden bots too.
+  const search = side.getByRole("searchbox", { name: "Search agents" });
+  await search.fill("rarely");
+  await waitFor(() => rareTile.count(), (n) => n === 1, "search finds the hidden bot");
+  // Open, it stays while it's open; Bot options shows it in Bots again.
+  await rareTile.click();
+  await search.fill("");
+  await page.locator(".crew-map .session-title h2").filter({ hasText: "Rarely used" }).waitFor();
+  assert.equal(await rareTile.count(), 1, "the open bot stays shown");
+  await page.getByRole("button", { name: "Bot options" }).click();
+  await page.getByRole("menuitem", { name: "Show in Bots" }).click();
+  await waitFor(() => bots.locator(".crew-side-bots-reveal").count(), (n) => n === 0, "Bot options unhid it");
+  await page.getByRole("button", { name: "Bot options" }).click();
+  await page.getByRole("menuitem", { name: "Hide from Bots" }).click();
+  await waitFor(() => page.evaluate(() => localStorage.getItem("paseo-command:crew:hiddenBots")), (v) => v === JSON.stringify([rare.id]), "Bot options hid it");
+  // ⌘K: Show bot in sidebar.
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("show bot in sidebar");
+  await palette(page).getByRole("option", { name: /Show bot in sidebar/ }).click();
+  await waitFor(() => page.evaluate(() => localStorage.getItem("paseo-command:crew:hiddenBots")), (v) => v === "[]", "⌘K unhid it");
+  await page.context().close();
+});
+
 test("Bots: several threads per project as cards above the sessions, clear/restart in one click, /clear & /new, and archive one thread", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
@@ -1460,11 +1555,11 @@ test("Bots: several threads per project as cards above the sessions, clear/resta
 
   await appEvent(page, "paseo:mode", { mode: "command" });
   const bots = page.getByRole("navigation", { name: "Crew list" }).getByRole("region", { name: "Bots" });
-  const botCards = bots.locator(".crew-side-card");
+  const botCards = bots.locator(".crew-side-bot");
   await botCards.first().waitFor();
   // Its card is titled by its project alone (never "Project · Project"), and opens it in Command.
   assert.equal(await botCards.count(), 1);
-  assert.equal(((await botCards.first().locator(".crew-side-card-title").textContent()) ?? "").trim(), project.name);
+  assert.equal(((await botCards.first().locator(".crew-side-bot-name").textContent()) ?? "").trim(), project.name);
   await botCards.first().click();
   const heading = page.locator(".crew-map .session-title h2");
   await heading.waitFor();
@@ -1497,7 +1592,7 @@ test("Bots: several threads per project as cards above the sessions, clear/resta
   assert.equal(requests[0].from, "a-hq-1");
   // Two cards in the Bots section, the second "Project · Bot 2"; the tab bar has both threads + ONE Roster tab.
   await waitFor(() => botCards.count(), (n) => n === 2, "two bot cards");
-  assert.equal(((await botCards.nth(1).locator(".crew-side-card-title").textContent()) ?? "").trim(), `${project.name} · Bot 2`);
+  assert.equal(((await botCards.nth(1).locator(".crew-side-bot-name").textContent()) ?? "").trim(), `${project.name} · Bot 2`);
   assert.equal(await page.locator('.crew-map .wt-tab[data-kind="agent"]').count(), 2);
   assert.equal(await page.locator('.crew-map .wt-tab[data-tab-id="roster"]').count(), 1);
   // Several threads surface the 1-click Archive bot thread button.
@@ -1667,7 +1762,7 @@ test("conversations cap the chat history and input width and center them in thei
   await page.locator(".fork-pane").waitFor({ state: "detached" });
 
   // A bot's conversation, opened from its card in Command, caps and centers its history and input too.
-  const botCard = page.getByRole("region", { name: "Bots" }).locator(".crew-side-card").first();
+  const botCard = page.getByRole("region", { name: "Bots" }).locator(".crew-side-bot").first();
   await botCard.click();
   await page.locator(".crew-detail .hq-sessions-btn").waitFor();
   await page.locator(".crew-detail .timeline-body").waitFor();

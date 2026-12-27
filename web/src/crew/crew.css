@@ -1435,6 +1435,118 @@
   font-size: var(--fs-xs);
   line-height: 1.45;
 }
+/* The head's "N hidden" toggle: shows the tucked-away bots, dimmed, in the grid (hiddenBots.ts). */
+.crew-side-bots-reveal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-4);
+  font: inherit;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.crew-side-bots-reveal:hover,
+.crew-side-bots-reveal:focus-visible,
+.crew-side-bots-reveal[aria-pressed="true"] {
+  background: var(--row-hover);
+  color: var(--text);
+}
+/* The Bots as compact tiles (after Grok's macOS sidebar): the robot over its name, three across at the default width,
+   more or fewer as the list is resized. Everything else is the tile's tooltip. */
+.crew-side-bots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 2px;
+  margin-top: 4px;
+}
+.crew-side-bot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+.crew-side-bot:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text-strong);
+}
+.crew-side-bot:is([data-state="failed"], [data-state="approval"], [data-state="question"], [data-state="asking"]) {
+  background: color-mix(in srgb, var(--crew-state) 9%, transparent);
+}
+.crew-side-bot[aria-current="true"] {
+  border-color: color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel-raised));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%), 0 4px 12px -6px rgb(0 0 0 / 28%);
+  color: var(--text-strong);
+}
+.crew-side-bot:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.crew-side-bot[data-hidden] {
+  opacity: 0.55;
+}
+.crew-side-bot[data-hidden]:is(:hover, :focus-visible, [aria-current="true"]) {
+  opacity: 0.85;
+}
+.crew-side-bot-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+/* An unread reply: the gold dot on the avatar's corner, opposite its state mark. */
+.crew-side-bot-unread {
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--crew-done);
+  box-shadow: 0 0 0 2px var(--panel-2, var(--panel));
+}
+.crew-side-bot-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1.3;
+}
+.crew-side-bot[data-state="done"] .crew-side-bot-name {
+  color: var(--text-strong);
+  font-weight: var(--fw-semibold);
+}
+/* A Bot tile's right-click menu, at the pointer. */
+.crew-side-bot-menu {
+  position: fixed;
+  bottom: auto;
+  z-index: 60;
+  min-width: 160px;
+}
 /* Then by: each group's inner groups, their heads a step in (kept small so cards stay readable at 240 px). */
 .crew-side-subgroups {
   margin-top: 2px;
@@ -1531,19 +1643,19 @@
     opacity var(--dur-1) var(--ease-out);
 }
 /* Keep non-selected conversations comfortably legible (gently recessed) while the active one stands out clearly. */
-.crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]) {
+.crew-side:has(:is(.crew-side-card, .crew-side-bot)[aria-current="true"]) .crew-side-card:not([aria-current="true"]) {
   opacity: 0.78;
 }
-.crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]):hover,
-.crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]):focus-visible {
+.crew-side:has(:is(.crew-side-card, .crew-side-bot)[aria-current="true"]) .crew-side-card:not([aria-current="true"]):hover,
+.crew-side:has(:is(.crew-side-card, .crew-side-bot)[aria-current="true"]) .crew-side-card:not([aria-current="true"]):focus-visible {
   opacity: 1;
 }
-.crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]) + .crew-tree {
+.crew-side:has(:is(.crew-side-card, .crew-side-bot)[aria-current="true"]) .crew-side-card:not([aria-current="true"]) + .crew-tree {
   opacity: 0.82;
   transition: opacity var(--dur-1) var(--ease-out);
 }
-.crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]) + .crew-tree:hover,
-.crew-side:has(.crew-side-card[aria-current="true"]) .crew-side-card:not([aria-current="true"]) + .crew-tree:focus-within {
+.crew-side:has(:is(.crew-side-card, .crew-side-bot)[aria-current="true"]) .crew-side-card:not([aria-current="true"]) + .crew-tree:hover,
+.crew-side:has(:is(.crew-side-card, .crew-side-bot)[aria-current="true"]) .crew-side-card:not([aria-current="true"]) + .crew-tree:focus-within {
   opacity: 1;
 }
 .crew-side-card[data-state="running"] {

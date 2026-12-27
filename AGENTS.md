@@ -206,11 +206,20 @@ and GitHub publication; report the published version and release link.
   `hq` mode or an `hq` menu action or `paseo:mode` is Command). Every active bot thread is a card in a **Bots** section pinned
   at the top of Command's crew list (`CrewSide.tsx` `bots`, built in CrewMap's `botItems`: by project, then age), above the
   sessions whatever the Display menu says; its head folds it (`bots` in `crew:sideCollapsed`) and its + adds a bot (the
-  `HQDialog`; disabled with why on hover while offline or no project is free; ⌘K "Add bot…"). A card: its robot, its title
-  (`hqThreadLabel`: the project for the first unnamed thread, "Project · Bot 2" for others, else the thread's own name with the
-  project in its meta), "Ready" while idle (never Idle or Closed), "Working…" with its bar, its model, host and last activity, and
-  its forks and subagents (`SideTree`). The list's search filters bots and sessions together; ↑/↓ and J/K walk the bots, then the
-  sessions, as shown. Command keeps one selection (`selection` in main): a bot opens in place (`openLead`) with its tiling
+  `HQDialog`; disabled with why on hover while offline or no project is free; ⌘K "Add bot…"). The bots are compact tiles in a
+  grid (the user's ask, after Grok's macOS sidebar: `.crew-side-bots-grid`, `repeat(auto-fill, minmax(76px, 1fr))`, three across at
+  the default width): each only its `Portrait` (44 px: glow, mark, drones; an unread reply's gold dot on its corner) over its
+  one-line title (`hqThreadLabel`: the project for the first unnamed thread, "Project · Bot 2" for others, else the thread's own
+  name), the selected one a soft raised card. Everything else is the tile's tooltip (`data-tip`): its title; "Ready" while idle
+  (never Idle or Closed), else its state, and its model; its project (a named thread's), host and last activity. No forks or
+  subagents rows (they're in the bot's tabs and header once open). Hidden bots (the user's ask: tuck rarely used ones away, never
+  archiving them; `web/src/crew/hiddenBots.ts`, `crew:hiddenBots` in localStorage, by `Agent.id`: `SideCard.ids.client`,
+  `HQSession.botId`): a tile's right-click menu, Bot options (`HQMenu`) and ⌘K ("Hide bot from sidebar" / "Show bot in sidebar",
+  the open bot's, `hq-hide`) hide or show one. A hidden bot still shows while it's running, has an unread reply, or needs you
+  (approval, question, asking, failed; `SURFACES`) or is open, and tucks away again once idle (`shownBots`, pure, `hiddenBots.test.ts`).
+  While any are tucked away the head says "N hidden", which shows them in the grid dimmed until "Hide" (right-click → Show in Bots
+  unhides one). The list's search finds every bot, hidden ones too, and filters bots and sessions together; ↑/↓ and J/K walk the
+  tiles shown, then the sessions, as shown (←/→ and ↑/↓ move across and down the grid). Command keeps one selection (`selection` in main): a bot opens in place (`openLead`) with its tiling
   (`tiledHQ` is a tiled agent whose `agent.hq` is set): its sibling threads, the Roster tab (`HQRoster`; a worker opens in
   Command), `HQTools` and `HQMenu` (Bot options: Edit bot instructions & linked projects, New bot thread, Clear, Reset bot,
   Remove bot, Dispatch reply). Add bot requires an explicit project and provider, with optional name, model and instructions.

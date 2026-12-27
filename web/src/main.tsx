@@ -6,6 +6,7 @@ import { useMapBridge } from "./mapBridge";
 import { conversationOrder } from "./conversationOrder";
 import { inSideOrder, useSideOrder } from "./crew/sideOrder";
 import { hostRank, resetHostOrder, stepHost, useHostOrder } from "./crew/hostOrder";
+import { toggleBotHidden, useHiddenBots } from "./crew/hiddenBots";
 import {
   browserFollowsSetting,
   setBrowserFollows,
@@ -2266,6 +2267,7 @@ function App() {
       const wsKey = `hq:${pk}`;
       const pTab = agentTabId(targetAgent.id);
       return {
+        botId: targetAgent.id,
         project: lead.project,
         others: hqWorkers,
         pulse: lead.pulse,
@@ -2318,6 +2320,7 @@ function App() {
   );
   const hq: HQSession | undefined =
     agent && hqProject && !subagent ? hqSessionFor(agent) : undefined;
+  const hiddenBotIds = useHiddenBots();
   hqCmdRef.current = { spawn: hq?.spawn, clear: hq?.clear };
   // The command palette (Cmd+K): what the app's keys and buttons do, for
   // what is open now, then (found by searching) every agent and place.
@@ -2762,6 +2765,12 @@ function App() {
     ...(hq?.remove ? [{
       id: "remove-hq", page: "Command" as const, group: "Actions", label: "Remove bot…",
       keywords: "hq archive remove project lead bots", run: hq.remove,
+    }] : []),
+    ...(hq ? [{
+      id: "hq-hide", page: "Command" as const, group: "Actions",
+      label: hiddenBotIds.includes(hq.botId) ? "Show bot in sidebar" : "Hide bot from sidebar",
+      keywords: "bot hq sidebar hide show tuck unhide crew list bots",
+      run: () => toggleBotHidden(hq.botId),
     }] : []),
     ...(hq?.reset ? [{
       id: "reset-hq", page: "Command" as const, group: "Actions", label: "Reset bot…",
