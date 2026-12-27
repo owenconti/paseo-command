@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { monitoredProjects, projectRepo, sanitizeHQConfig, sanitizeHQConfigs } from "./hqConfig";
+import { botConfigKey, botIdOf, botTilingKey, isBotId, monitoredProjects, projectRepo, sanitizeHQConfig, sanitizeHQConfigs } from "./hqConfig";
 
 test("sanitizeHQConfig validates bounds, deduplicates linkedProjects, and rejects corrupt values", () => {
   assert.equal(sanitizeHQConfig(null), null);
@@ -49,4 +49,25 @@ test("monitoredProjects auto-matches same Git repo across hosts and merges expli
   const hub = monitoredProjects(projects[0], projects, workspaces, ["prj_diag_local", "prj_diag_remote@lab-1", "prj_hq"]);
   assert.deepEqual([...hub.keys].sort(), ["prj_diag_local", "prj_diag_remote@lab-1", "prj_hq"]);
   assert.deepEqual([...hub.linkedKeys].sort(), ["prj_diag_local", "prj_diag_remote@lab-1"]);
+});
+
+test("each bot keys its settings and tab bar by its own id; a bot made before bots had one keeps its project's", () => {
+  assert.equal(isBotId("bot_0123456789ab"), true);
+  assert.equal(isBotId("prj_app"), false);
+  assert.equal(botIdOf({ botId: "bot_0123456789ab", projectId: "prj_app" }), "bot_0123456789ab");
+  assert.equal(botIdOf({ projectId: "prj_app" }), "prj_app");
+  assert.equal(botConfigKey(undefined, "bot_0123456789ab"), "local|bot_0123456789ab");
+  assert.equal(botConfigKey("srv_1", "bot_0123456789ab"), "srv_1|bot_0123456789ab");
+  // Legacy: exactly the key every bot had (`projectKey`), so its linked projects and instructions stay.
+  assert.equal(botConfigKey(undefined, "prj_app"), "prj_app");
+  assert.equal(botConfigKey("srv_1", "prj_app"), "prj_app@srv_1");
+  assert.equal(botTilingKey(undefined, "bot_0123456789ab"), "bot:local:bot_0123456789ab");
+  assert.equal(botTilingKey("srv_1", "prj_app"), "hq:prj_app@srv_1");
+  assert.notEqual(botTilingKey(undefined, "bot_aaaaaaaaaaaa"), botTilingKey(undefined, "bot_bbbbbbbbbbbb"));
+});
+
+test("a personality up to 16,000 characters survives sanitizing", () => {
+  const long = "x".repeat(16000);
+  assert.equal(sanitizeHQConfig({ instructions: long })?.instructions, long);
+  assert.deepEqual(sanitizeHQConfig({ instructions: long + "x" }), {});
 });

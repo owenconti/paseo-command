@@ -13,6 +13,7 @@ export type AppCommand =
   | "workspace-next-tab"
   | "workspace-prev-tab"
   | "hq-roster"
+  | "hq-memory"
   | "hq-edit"
   | "hq-new"
   | "hq-clear"

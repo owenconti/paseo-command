@@ -20,6 +20,7 @@ import { orderHosts, placeHost, showHosts, stepHost, useHostOrder } from "./host
 import { Medals, Portrait, useCrewData, type CrewFleet } from "./parts";
 import { CrewSide, type SideCard } from "./CrewSide";
 import { hqThreadLabel } from "../ProjectHQ";
+import { botIdOf, botTilingKey } from "../hqConfig";
 import { setSideOrder } from "./sideOrder";
 import { readCrewSideWidth, setCrewSideHidden, toggleCrewSide, useCrewSideHidden, writeCrewSideWidth } from "./sideStore";
 import { onAppCommand } from "../appCommands";
@@ -323,17 +324,29 @@ export function CrewMap(props: Props) {
       const pid = r.projectId ?? props.workspaces.find((w) => w.workspaceId === r.workspaceId && (w.host || "") === (r.host || ""))?.projectId;
       return pid ? props.projects.find((p) => p.projectId === pid && (p.host || "") === (r.host || "")) : undefined;
     };
-    const withProject = bots.map((b) => ({ ...b, project: projectOfRow(b.row) }));
+    // Several bots can share a folder: each bot's threads (`botTilingKey`) stay together, bots in the order they were made.
+    const withProject = bots.map((b) => {
+      const id = botIdOf(b.row);
+      return { ...b, project: projectOfRow(b.row), bot: id ? botTilingKey(b.row.host, id) : b.row.id };
+    });
+    const born = new Map<string, string>();
+    for (const b of withProject) {
+      const at = b.row.createdAt || "";
+      const was = born.get(b.bot);
+      if (was === undefined || at < was) born.set(b.bot, at);
+    }
     withProject.sort(
       (x, y) =>
         (x.project?.name ?? "").localeCompare(y.project?.name ?? "") ||
         (x.project ? projectKey(x.project) : "").localeCompare(y.project ? projectKey(y.project) : "") ||
+        (born.get(x.bot) ?? "").localeCompare(born.get(y.bot) ?? "") ||
+        x.bot.localeCompare(y.bot) ||
         (x.row.createdAt || "").localeCompare(y.row.createdAt || "") ||
         x.row.id.localeCompare(y.row.id),
     );
-    const botItems = withProject.map(({ card, row, project }) => {
+    const botItems = withProject.map(({ card, row, project, bot }) => {
       if (!project) return { ...card, bot: { title: card.agent.name, showProject: false } };
-      const siblings = withProject.filter((o) => o.project && projectKey(o.project) === projectKey(project)).map((o) => o.row);
+      const siblings = withProject.filter((o) => o.bot === bot).map((o) => o.row);
       const labels = hqThreadLabel(row, project, siblings);
       return {
         ...card,

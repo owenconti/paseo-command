@@ -18,6 +18,7 @@ import { helperCandidates, runHelper } from "../helpers";
 import { replyAsks } from "../asks";
 import { probeRoute } from "../probe";
 import { readVisualPage } from "../visual";
+import { deleteBotMemory, readBotMemory, saveBotMemory, saveBotPersonality, type BotMemoryDeps } from "../botMemory";
 import { linearRoute } from "../linear/route";
 import { activityRoute } from "../activity/route";
 import { glanceRoute } from "../glance";
@@ -206,6 +207,7 @@ export async function handleApi(
   void importClaudeCodeOnce();
   if (url.pathname === "/api/skill-usage") return skillUsageRoute(req, reply);
   startLive();
+  if (url.pathname.startsWith("/api/bots/")) return botsRoute(req, url, reply);
   try {
     const parts = url.pathname.split("/").filter(Boolean).slice(1);
     let result: unknown;
@@ -603,6 +605,45 @@ export async function handleApi(
     reply(200, result);
   } catch (error) {
     // Daemon errors can quote what they were given: never pass a secret on.
+    reply(400, { error: errorText(error) });
+  }
+}
+
+/**
+ * A Bot's Memory tab (botMemory.ts, the bot-memory plugin on the bot's host): `GET /api/bots/:botId/memory?host=`,
+ * `POST /api/bots/:botId/personality` and `…/memories` (`{host, …}`), `DELETE /api/bots/:botId/memories/:key?host=`.
+ */
+async function botsRoute(req: IncomingMessage, url: URL, reply: ReturnType<typeof replier>) {
+  try {
+    const parts = url.pathname.split("/").filter(Boolean).slice(2).map((p) => decodeURIComponent(p));
+    const [botId, what, key] = parts;
+    const depsFor = async (rawHost: unknown): Promise<BotMemoryDeps> => {
+      const host = await resolveHost(rawHost ?? null);
+      return {
+        host: host?.serverId,
+        invoke: async (plugin, method, input) => {
+          if (host) assertReachable(host.serverId, host.label);
+          const client = await sdk(host);
+          return client.invokePluginRpc(plugin, method, input);
+        },
+      };
+    };
+    if (req.method === "GET" && parts.length === 2 && what === "memory")
+      return reply(200, await readBotMemory(botId, await depsFor(url.searchParams.get("host"))));
+    if (req.method === "DELETE" && parts.length === 3 && what === "memories")
+      return reply(200, await deleteBotMemory(botId, key, await depsFor(url.searchParams.get("host"))));
+    if (req.method !== "POST") return reply(parts.length >= 2 ? 405 : 404, { error: parts.length >= 2 ? "Method not allowed" : "Unknown endpoint" });
+    if (!req.headers["content-type"]?.startsWith("application/json"))
+      return reply(415, { error: "JSON required" });
+    const body = await bodyOf(req, 96 * 1024);
+    if (parts.length === 2 && what === "personality")
+      return reply(200, await saveBotPersonality(botId, body, await depsFor(body.host)));
+    if (parts.length === 2 && what === "memories")
+      return reply(200, await saveBotMemory(botId, body, await depsFor(body.host)));
+    if (parts.length === 3 && what === "memories" && key === "delete")
+      return reply(200, await deleteBotMemory(botId, body.key, await depsFor(body.host)));
+    return reply(404, { error: "Unknown endpoint" });
+  } catch (error) {
     reply(400, { error: errorText(error) });
   }
 }

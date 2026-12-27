@@ -55,7 +55,9 @@ import {
 } from "lucide-react";
 import { HQDialog, hqThreadLabel, type HQSession, type HQAction, type HQPulse, type Lead } from "./ProjectHQ";
 import { HQRoster, type RosterWorker } from "./HQRoster";
-import { monitoredProjects } from "./hqConfig";
+import { botConfigKey, botIdOf, botTilingKey, monitoredProjects } from "./hqConfig";
+import { BotMemory } from "./BotMemory";
+import { useBotMemoryCount } from "./botMemoryStore";
 import { getHQConfig, useHQConfigs } from "./hqConfigStore";
 import { ArchiveWorkspaceDialog } from "./ArchiveWorkspaceDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
@@ -146,6 +148,7 @@ import {
   parseTabId,
   reconcileLayout,
   rosterTabId,
+  memoryTabId,
   toolTabId,
   totalTabs,
   type TabId,
@@ -290,6 +293,9 @@ function parsePermissions(value: unknown): PendingPermission[] {
 
 /** Focus the chat input on screen (the focused tile's, else #composer, else any visible tiled conversation);
  * false when none is shown. */
+/** A Bot's identity on the page (`botTilingKey`): its threads share one tab bar, apart from other bots in its folder. */
+const botKeyOf = (a: Agent) => botTilingKey(a.host, botIdOf(a) ?? a.id);
+
 function focusComposer() {
   const usable = (el: HTMLTextAreaElement | null) =>
     !!el && !el.disabled && !el.closest("[inert]") && el.getClientRects().length > 0;
@@ -638,16 +644,28 @@ function App() {
   const appMode = useAppMode();
   const settingsShown = useSettingsShown(appMode);
   // The Bots (HQ leads, `agent.hq`): pinned above the sessions in Command's crew list, by project then age.
-  const rawLeads = useMemo(() => active.flatMap((agent) => {
-    if (!agent.hq) return [];
-    const project = projectOf(agent);
-    return project ? [{ agent, project }] : [];
-  }).sort((a, b) =>
-    a.project.name.localeCompare(b.project.name) ||
-    projectKey(a.project).localeCompare(projectKey(b.project)) ||
-    (a.agent.createdAt || "").localeCompare(b.agent.createdAt || "") ||
-    a.agent.id.localeCompare(b.agent.id),
-  ), [active, projectOf]);
+  // Several bots can share a project folder: each bot's threads stay together, the bots in the order they were made.
+  const rawLeads = useMemo(() => {
+    const list = active.flatMap((agent) => {
+      if (!agent.hq) return [];
+      const project = projectOf(agent);
+      return project ? [{ agent, project, bot: botKeyOf(agent) }] : [];
+    });
+    const born = new Map<string, string>();
+    for (const l of list) {
+      const at = l.agent.createdAt || "";
+      const was = born.get(l.bot);
+      if (was === undefined || at < was) born.set(l.bot, at);
+    }
+    return list.sort((a, b) =>
+      a.project.name.localeCompare(b.project.name) ||
+      projectKey(a.project).localeCompare(projectKey(b.project)) ||
+      (born.get(a.bot) ?? "").localeCompare(born.get(b.bot) ?? "") ||
+      a.bot.localeCompare(b.bot) ||
+      (a.agent.createdAt || "").localeCompare(b.agent.createdAt || "") ||
+      a.agent.id.localeCompare(b.agent.id),
+    );
+  }, [active, projectOf]);
   const select = useCallback((s: Selection) => {
     if (s) setFocusRevision((revision) => revision + 1);
     setSelection(s);
@@ -877,14 +895,11 @@ function App() {
   const crewBrowsing = tiledActive && macApp();
   const wsKeyOfAgent = useCallback(
     (a: Agent) => {
-      if (a.hq) {
-        const p = projectOf(a);
-        if (p) return `hq:${projectKey(p)}`;
-      }
+      if (a.hq && botIdOf(a)) return botKeyOf(a);
       const ws = workspaceOf(a);
       return ws ? `ws:${workspaceKey(ws)}` : `agent:${a.id}`;
     },
-    [workspaceOf, projectOf],
+    [workspaceOf],
   );
   const tilingWsKey = agent ? wsKeyOfAgent(agent) : undefined;
   const primaryTabId = agent ? agentTabId(agent.id) : undefined;
@@ -892,22 +907,18 @@ function App() {
   const storedLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
   const maximizedPaneId = useMaximizedPane(tilingWsKey);
 
-  // All workspace agents; for a Bot, all its project's active Bot threads (workers live in the Project Roster tab).
+  // All workspace agents; for a Bot, its own threads (not other bots in the same folder; workers live in the Roster tab).
   const wsAgents = useMemo(() => {
     if (!agent) return [];
     if (agent.hq) {
-      const p = projectOf(agent);
-      if (!p) return [agent];
-      const pk = projectKey(p);
-      const list = rawLeads
-        .filter((l) => projectKey(l.project) === pk)
-        .map((l) => l.agent);
+      const bot = botKeyOf(agent);
+      const list = rawLeads.filter((l) => l.bot === bot).map((l) => l.agent);
       return list.some((a) => a.id === agent.id) ? list : [agent, ...list];
     }
     if (!agentWorkspace) return [agent];
     const list = agentsAt(workspaceKey(agentWorkspace)).filter((a) => !a.hq);
     return list.some((a) => a.id === agent.id) ? list : [agent, ...list];
-  }, [agent, agentWorkspace, agentsAt, projectOf, rawLeads]);
+  }, [agent, agentWorkspace, agentsAt, rawLeads]);
 
   const storedOpenTabsKey = storedLayout ? [...allOpenTabs(storedLayout.root)].sort().join("\0") : "";
   const storedOpenTabs = useMemo(
@@ -984,8 +995,9 @@ function App() {
   );
 
   const workersForHQProject = useCallback(
-    (p: Project) => {
-      const cfg = getHQConfig(hqConfigs, projectKey(p));
+    (p: Project, lead?: Agent) => {
+      const id = lead && botIdOf(lead);
+      const cfg = getHQConfig(hqConfigs, id ? botConfigKey(lead.host, id) : projectKey(p));
       const monitored = monitoredProjects(p, projects, workspaces, cfg.linkedProjects);
       const workers = active.filter((a) => {
         if (a.hq) return false;
@@ -1000,7 +1012,7 @@ function App() {
   const leads = useMemo<Lead[]>(
     () =>
       rawLeads.map(({ agent: leadAgent, project }) => {
-        const { pulse } = workersForHQProject(project);
+        const { pulse } = workersForHQProject(project, leadAgent);
         return {
           agent: leadAgent,
           project,
@@ -1015,8 +1027,8 @@ function App() {
 
   const hqProject = agent?.hq && !dispatchTarget && !addingProject ? projectOf(agent) : undefined;
   const hqScope = useMemo(
-    () => (hqProject ? workersForHQProject(hqProject) : null),
-    [hqProject, workersForHQProject],
+    () => (hqProject ? workersForHQProject(hqProject, agent) : null),
+    [hqProject, agent, workersForHQProject],
   );
   const hqWorkers = hqScope?.workers ?? [];
   const hqMonitoredList = useMemo(() => {
@@ -1055,6 +1067,7 @@ function App() {
     });
   }, [hqProject, hqWorkers, workspaceOf, projectOf, stateOfAgent, sessionStatus, hostLabelOf, permissions]);
 
+  const memoryCount = useBotMemoryCount(tiledHQ && agent ? botIdOf(agent) : undefined, agent?.host);
   const workspaceTabs = useMemo<WorkspaceTabItem[]>(() => {
     if (!agent) return [];
     const items: WorkspaceTabItem[] = [];
@@ -1077,6 +1090,13 @@ function App() {
         label: "Roster",
         tooltip: "Live project roster across monitored projects and hosts",
         ...(hqWorkers.length ? { badge: hqWorkers.length } : {}),
+      });
+      items.push({
+        id: memoryTabId(),
+        kind: "memory",
+        label: "Memory",
+        tooltip: "The bot’s personality and memories",
+        ...(memoryCount ? { badge: memoryCount } : {}),
       });
     }
     for (const a of wsAgents) {
@@ -1158,7 +1178,7 @@ function App() {
       }
     }
     return items;
-  }, [agent, wsAgents, hqProject, tiledHQ, hqWorkers.length, agentWorkspace?.branch, stateOfAgent, allForks, storedOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length, draftTargets]);
+  }, [agent, wsAgents, hqProject, tiledHQ, hqWorkers.length, memoryCount, agentWorkspace?.branch, stateOfAgent, allForks, storedOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length, draftTargets]);
 
   const workspaceTabIds = useMemo(() => workspaceTabs.map((t) => t.id), [workspaceTabs]);
   const rawLayout = useWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds);
@@ -1245,9 +1265,9 @@ function App() {
     // Keep the user's active tab on initial mount of a saved layout (reload / mode switch), when already viewing
     // a fork of this agent, or when viewing a tool/draft/roster split beside this visible agent.
     if (!selSub && focusedP) {
-      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && (focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "roster")) return;
+      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && (focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "roster" || focusedP.kind === "memory")) return;
       if (focusedP.kind === "fork" && focusedP.agentId === selId) return;
-      if ((focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "roster") && allPanes(current.root).some((p) => p.active === desired)) return;
+      if ((focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "roster" || focusedP.kind === "memory") && allPanes(current.root).some((p) => p.active === desired)) return;
     }
     if (focused !== desired) {
       openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", tabs);
@@ -1416,6 +1436,11 @@ function App() {
       if (!now.tiledHQ || !now.wsKey || !now.primaryTab) return;
       openWorkspaceTab(now.wsKey, now.primaryTab, rosterTabId(), "active", now.initialTabs);
     });
+    const offHQMemory = onAppCommand("hq-memory", () => {
+      const now = tilingRef.current;
+      if (!now.tiledHQ || !now.wsKey || !now.primaryTab) return;
+      openWorkspaceTab(now.wsKey, now.primaryTab, memoryTabId(), "active", now.initialTabs);
+    });
     const offHQNew = onAppCommand("hq-new", () => {
       hqCmdRef.current.spawn?.();
     });
@@ -1454,6 +1479,7 @@ function App() {
       offNextTab();
       offPrevTab();
       offHQRoster();
+      offHQMemory();
       offHQNew();
       offHQClear();
       offComposer();
@@ -2090,12 +2116,12 @@ function App() {
     setAddingProject(true);
     setFocusRevision((revision) => revision + 1);
   };
+  // Any online project takes another bot: a folder can hold several distinct bots.
   const availableProjects = projects.filter((p) => !p.stale && !removingProjects.has(projectKey(p))
-    && !leads.some((l) => projectKey(l.project) === projectKey(p))
     && (!p.host || hosts.some((h) => h.serverId === p.host && h.status === "online" && h.state !== "offline")));
   const addHQ = online && !loading && availableProjects.length ? () => setHQAction({ kind: "add" }) : undefined;
   // Why Add bot is off, for its tooltip in the crew list.
-  const addBotUnavailable = !online ? "Paseo is offline." : !projects.length ? "Add a project (⌘K) to add a bot." : "Every online project already has a bot.";
+  const addBotUnavailable = !online ? "Paseo is offline." : !projects.length ? "Add a project (⌘K) to add a bot." : "No project’s host is online.";
   const showMap = () => {
     if (!macApp()) select(null);
     showMode("crew");
@@ -2105,21 +2131,18 @@ function App() {
   const openLeadFromRail = useCallback(
     (a: Agent) => {
       openLead(a.id);
-      const p = projectOf(a);
-      if (p) {
-        const wsKey = `hq:${projectKey(p)}`;
-        if (wsKey === tilingWsKey) {
-          const tab = agentTabId(a.id);
-          openWorkspaceTab(wsKey, tab, tab, "active", workspaceTabIdsRef.current);
-        }
+      const wsKey = botKeyOf(a);
+      if (wsKey === tilingWsKey) {
+        const tab = agentTabId(a.id);
+        openWorkspaceTab(wsKey, tab, tab, "active", workspaceTabIdsRef.current);
       }
     },
-    [openLead, projectOf, tilingWsKey],
+    [openLead, tilingWsKey],
   );
   const spawnHQThread = useCallback(
     async (lead: Lead, paneId?: string, splitRight = false) => {
       if (!online || hqBusy) return;
-      const pk = projectKey(lead.project);
+      const pk = botKeyOf(lead.agent);
       setHQBusy(pk);
       try {
         const res = await api<{ agentId?: string; warning?: string }>("hq", {
@@ -2130,7 +2153,7 @@ function App() {
         });
         const nextId = res.agentId ? agentClientId(res.agentId, lead.project.host) : undefined;
         if (nextId) {
-          const wsKey = `hq:${pk}`;
+          const wsKey = pk;
           const nextTab = agentTabId(nextId);
           setPendingDispatched((prev) => (prev.includes(nextTab) ? prev : [...prev, nextTab]));
           openLead(nextId);
@@ -2159,7 +2182,7 @@ function App() {
   const clearHQThread = useCallback(
     async (lead: Lead) => {
       if (!online || hqBusy) return;
-      const pk = projectKey(lead.project);
+      const pk = botKeyOf(lead.agent);
       setHQBusy(lead.agent.id);
       try {
         const res = await api<{ agentId?: string; warning?: string }>("hq", {
@@ -2171,7 +2194,7 @@ function App() {
         });
         const nextId = res.agentId ? agentClientId(res.agentId, lead.project.host) : undefined;
         if (nextId) {
-          const wsKey = `hq:${pk}`;
+          const wsKey = pk;
           const oldTab = agentTabId(lead.agent.id);
           const nextTab = agentTabId(nextId);
           setPendingDispatched((prev) => (prev.includes(nextTab) ? prev : [...prev, nextTab]));
@@ -2194,8 +2217,8 @@ function App() {
   const archiveHQThread = useCallback(
     async (lead: Lead) => {
       if (!online || hqBusy) return;
-      const pk = projectKey(lead.project);
-      const siblings = leads.filter((l) => projectKey(l.project) === pk && l.agent.id !== lead.agent.id);
+      const pk = botKeyOf(lead.agent);
+      const siblings = leads.filter((l) => botKeyOf(l.agent) === pk && l.agent.id !== lead.agent.id);
       if (siblings.length === 0) {
         setHQAction({ kind: "remove", lead });
         return;
@@ -2209,7 +2232,7 @@ function App() {
           remove: true,
           confirm: true,
         });
-        const wsKey = `hq:${pk}`;
+        const wsKey = pk;
         const nextLead = siblings[0];
         const nextTab = agentTabId(nextLead.agent.id);
         closeWorkspaceTab(wsKey, nextTab, agentTabId(lead.agent.id), workspaceTabIdsRef.current);
@@ -2258,13 +2281,14 @@ function App() {
       if (!targetAgent.hq) return undefined;
       const lead = leads.find((l) => l.agent.id === targetAgent.id);
       if (!lead) return undefined;
-      const pk = projectKey(lead.project);
-      const projectThreads = leads.filter((l) => projectKey(l.project) === pk).map((l) => l.agent);
+      const pk = botKeyOf(targetAgent);
+      // This bot's threads only: another bot in the same folder is its own.
+      const projectThreads = leads.filter((l) => botKeyOf(l.agent) === pk).map((l) => l.agent);
       const labels = hqThreadLabel(targetAgent, lead.project, projectThreads);
       const canMutate = online && !targetAgent.stale;
       const idle = canMutate && !isWorking(targetAgent) && !permissionAgents.has(targetAgent.id);
       const busy = hqBusy === pk || hqBusy === targetAgent.id;
-      const wsKey = `hq:${pk}`;
+      const wsKey = pk;
       const pTab = agentTabId(targetAgent.id);
       return {
         botId: targetAgent.id,
@@ -2279,6 +2303,8 @@ function App() {
         open: (id) => choose({ type: "agent", id }),
         openRoster: () =>
           openWorkspaceTab(wsKey, pTab, rosterTabId(), "active", workspaceTabIdsRef.current),
+        openMemory: () =>
+          openWorkspaceTab(wsKey, pTab, memoryTabId(), "active", workspaceTabIdsRef.current),
         edit: canMutate ? () => setHQAction({ kind: "edit", lead }) : undefined,
         spawn: canMutate ? () => void spawnHQThread(lead) : undefined,
         reportReply: setHQReply,
@@ -2757,6 +2783,10 @@ function App() {
     ...(hq?.openRoster ? [{
       id: "hq-roster", page: "Command" as const, group: "Navigate", label: "Show the bot’s project roster",
       keywords: "hq project roster sessions workers active agents headquarters bots", run: hq.openRoster,
+    }] : []),
+    ...(hq?.openMemory ? [{
+      id: "hq-memory", page: "Command" as const, group: "Navigate", label: "Show bot memory",
+      keywords: "bot hq memory personality brain memories remember voice rules", run: hq.openMemory,
     }] : []),
     ...(hq?.archiveThread ? [{
       id: "archive-hq-thread", page: "Command" as const, group: "Actions", label: "Archive this bot thread",
@@ -3818,8 +3848,8 @@ function App() {
       run: () => choose({ type: "workspace", id: workspaceKey(w) }),
     })),
     ...leads.map(({ agent, project }) => {
-      const pk = projectKey(project);
-      const siblings = leads.filter((l) => projectKey(l.project) === pk).map((l) => l.agent);
+      const pk = botKeyOf(agent);
+      const siblings = leads.filter((l) => botKeyOf(l.agent) === pk).map((l) => l.agent);
       const labels = hqThreadLabel(agent, project, siblings);
       return {
         id: `hq:${agent.id}`,
@@ -4044,6 +4074,22 @@ function App() {
                 onDispatch={() => openHQDispatch(undefined, false)}
                 onEditLinks={() => hqLead && setHQAction({ kind: "edit", lead: hqLead })}
                 onRespondPermission={(p, allow) => void respond(p, allow)}
+              />
+            );
+          }
+          if (parsed.kind === "memory" && tiledHQ && agent.hq) {
+            const memoryBot = botIdOf(agent);
+            if (!memoryBot) return null;
+            const memoryLabels = hqProject ? hqThreadLabel(wsAgents[0] ?? agent, hqProject, wsAgents) : null;
+            return (
+              <BotMemory
+                botId={memoryBot}
+                host={agent.host}
+                botName={memoryLabels ? (memoryLabels.isDefault ? memoryLabels.heading : memoryLabels.threadLabel) : agentName(agent)}
+                hostLabel={hostLabelOf(agent)}
+                revision={wsAgents.map((a) => `${a.id}:${isWorking(a) ? 1 : 0}`).join(",")}
+                online={online && !agent.stale}
+                onNotice={setNotice}
               />
             );
           }
@@ -4427,7 +4473,7 @@ function App() {
               const prevAction = hqAction;
               setHQAction(null);
               if (id && prevAction?.kind === "reset") {
-                const wsKey = `hq:${projectKey(prevAction.lead.project)}`;
+                const wsKey = botKeyOf(prevAction.lead.agent);
                 const oldTab = agentTabId(prevAction.lead.agent.id);
                 const nextTab = agentTabId(id);
                 setPendingDispatched((prev) => (prev.includes(nextTab) ? prev : [...prev, nextTab]));

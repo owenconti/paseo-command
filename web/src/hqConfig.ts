@@ -1,7 +1,7 @@
 import type { Project, Workspace } from "./types";
 import { projectKey } from "./workspaces";
 
-/** Persisted per-HQ settings kept in settings.json under `hq[projectKey]`. */
+/** Persisted per-bot settings kept in settings.json under `hq[botConfigKey]`. */
 export type HQConfig = {
   /** Additional host-qualified project keys (`projectKey`) monitored by this HQ across any host. */
   linkedProjects?: string[];
@@ -15,9 +15,29 @@ export type HQConfig = {
 
 export type HQConfigMap = Record<string, HQConfig>;
 
+/** A bot made since bots had their own identity (`paseo-command.bot`); older bots are named by their project id. */
+export const isBotId = (botId: string) => /^bot_[a-zA-Z0-9._:-]{1,120}$/.test(botId);
+
+/** A Bot's identity: its `paseo-command.bot` label, else (a bot made before bots had one) its project id. */
+export const botIdOf = (agent: { botId?: string; projectId?: string }) => agent.botId || agent.projectId;
+
+/**
+ * Where a bot's settings live in settings.json's `hq`: `host|botId` (`local|bot_…` on this Mac), or for a bot made
+ * before bots had their own identity, its project's key (`projectKey`), as every bot's was, so nothing moves.
+ */
+export function botConfigKey(host: string | undefined, botId: string): string {
+  return isBotId(botId) ? `${host || "local"}|${botId}` : projectKey({ projectId: botId, ...(host ? { host } : {}) });
+}
+
+/** A bot's workspace tiling key: its threads share one tab bar, apart from other bots in the same folder. */
+export function botTilingKey(host: string | undefined, botId: string): string {
+  return isBotId(botId) ? `bot:${host || "local"}:${botId}` : `hq:${projectKey({ projectId: botId, ...(host ? { host } : {}) })}`;
+}
+
 const MAX_LINKED = 50;
 const MAX_KEY = 512;
-const MAX_INSTRUCTIONS = 4000;
+/** The bot-memory plugin keeps personalities up to 16,000 characters; the mirror here keeps as much. */
+export const MAX_INSTRUCTIONS = 16000;
 const MAX_OPT = 120;
 
 const cleanStr = (v: unknown, max: number): string | undefined => {

@@ -97,6 +97,9 @@ line (src/app.ts:12), which they can click to open there.
 </paseo_command_files>`;
 
 export const HQ_LABEL = "paseo-command.hq";
+/** A bot's own identity (`bot_…`), shared by its threads, kept across clears and resets; several bots can share a
+ * project folder. Legacy bots have none: their `HQ_LABEL` project id names them. The bot-memory plugin reads both. */
+export const BOT_LABEL = "paseo-command.bot";
 export const HANDOFF_LABEL = "paseo-command.handoff";
 /** Marks short-lived background metadata helpers (`runHelper` in helpers.ts). */
 export const SUMMARY_LABEL = "paseo-command-summary";

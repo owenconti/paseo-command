@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { fleet, get, install, post, register } from "../fake-daemon";
-import { HANDOFF_LABEL, HQ_LABEL } from "../agentPrompt";
+import { fakeBotMemory, fleet, get, install, post, register } from "../fake-daemon";
+import { BOT_LABEL, HANDOFF_LABEL, HQ_LABEL } from "../agentPrompt";
 import { publish } from "../fleet";
 import { hostRows } from "../live/hostRows";
 
@@ -19,13 +19,13 @@ after(() => {
   setTimeout(() => process.exit(0), 50).unref();
 });
 
-test("HQ opens once per host and project, stays in the checkout and survives renames", async () => {
+test("a bot opens once per add, stays in the checkout and survives renames", async () => {
   assert.equal((await post("hq", { projectId })).status, 400);
   assert.equal((await post("hq", { projectId, provider: "codex" })).status, 400);
   assert.equal(local.workspaces.size, 0);
   const opens = await Promise.all([
-    post("hq", { projectId, provider: "claude" }),
-    post("hq", { projectId, provider: "claude" }),
+    post("hq", { projectId, provider: "claude", clientKey: "add-1" }),
+    post("hq", { projectId, provider: "claude", clientKey: "add-1" }),
   ]);
   for (const r of opens) assert.equal(r.status, 200, JSON.stringify(r.data));
   const { agentId } = opens[0].data;
@@ -36,11 +36,12 @@ test("HQ opens once per host and project, stays in the checkout and survives ren
   assert.equal(created.cwd, "/repo");
   assert.equal(created.initialPrompt, undefined);
   assert.equal(created.labels[HQ_LABEL], projectId);
+  assert.match(created.labels[BOT_LABEL], /^bot_[a-f0-9]{12}$/);
   assert.match(created.systemPrompt, /create_workspace/);
   assert.match(created.systemPrompt, /list_agents/);
   assert.ok(created.systemPrompt.includes(HANDOFF_LABEL));
   local.renameProject(projectId, "New name");
-  assert.equal((await post("hq", { projectId, provider: "claude" })).data.agentId, agentId);
+  assert.equal((await post("hq", { projectId, provider: "claude", clientKey: "add-1" })).data.agentId, agentId);
   const other = await post("hq", { projectId, host, provider: "claude" });
   assert.equal(other.status, 200);
   assert.equal(remote.agents.size, 1);
@@ -76,18 +77,13 @@ test("reset checks the current agent, confirmation and running state before repl
   assert.equal(replaced.status, 200, JSON.stringify(replaced.data));
   assert.ok(local.agents.get(agentId)?.archivedAt);
   assert.notEqual(replaced.data.agentId, agentId);
-  assert.equal((await post("hq", { projectId: p, provider: "claude" })).data.agentId, replaced.data.agentId);
   const created = local.callsOf("createAgent").at(-1)!.args[0];
   assert.equal(created.model, "opus");
   assert.match(created.systemPrompt, /Prefer small changes/);
+  // A reset keeps the bot: the same identity, so its personality, memories and settings stay.
+  assert.equal(created.labels[BOT_LABEL], local.agents.get(agentId)!.labels[BOT_LABEL]);
+  assert.equal(replaced.data.botId, created.labels[BOT_LABEL]);
   assert.equal((await post("hq", { ...reset, confirm: true })).status, 400);
-  local.touch(replaced.data.agentId, {
-    createdAt: local.agents.get(agentId)!.createdAt,
-    archivedAt: new Date().toISOString(),
-  });
-  const recovered = await post("hq", { projectId: p, provider: "claude" });
-  assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
-  assert.notEqual(recovered.data.agentId, replaced.data.agentId);
 });
 
 test("a handoff remains a full, independently readable conversation after HQ resets", () => {
@@ -132,7 +128,8 @@ test("provider and archive failures preserve the conversation and a single pin",
     assert.equal(result.status, 200, JSON.stringify(result.data));
     assert.match(result.data.warning, /Previous HQ/);
     assert.equal(local.agents.get(agentId)?.labels[HQ_LABEL], "");
-    assert.equal((await post("hq", { projectId: p, provider: "claude" })).data.agentId, result.data.agentId);
+    assert.equal(local.agents.get(agentId)?.labels[BOT_LABEL], "");
+    assert.equal(local.agents.get(result.data.agentId)?.archivedAt, null);
   } finally {
     delete local.fail.archiveAgent;
   }
@@ -296,9 +293,12 @@ test("HQ supports spawning multiple conversations per project, quick clear/resta
   assert.equal(archivedOne.data.remaining, 1);
   assert.ok(local.agents.get(thirdId)?.archivedAt);
   assert.equal(local.agents.get(firstId)?.archivedAt, null);
+  const cfgKey = `local|${first.data.botId}`;
+  assert.equal(secondAgent.labels[BOT_LABEL], first.data.botId);
+  assert.equal(thirdAgent.labels[BOT_LABEL], first.data.botId);
   const cfgAfterOne = await get("hq");
-  assert.deepEqual(cfgAfterOne.data.hq[p]?.linkedProjects, [`${projectId}@${host}`]);
-  assert.equal(cfgAfterOne.data.hq[p]?.instructions, "Keep specs sharp.");
+  assert.deepEqual(cfgAfterOne.data.hq[cfgKey]?.linkedProjects, [`${projectId}@${host}`]);
+  assert.equal(cfgAfterOne.data.hq[cfgKey]?.instructions, "Keep specs sharp.");
 
   // Removing the final thread cleans up settings.json for this HQ project.
   const archivedLast = await post("hq", {
@@ -310,5 +310,117 @@ test("HQ supports spawning multiple conversations per project, quick clear/resta
   assert.equal(archivedLast.status, 200, JSON.stringify(archivedLast.data));
   assert.equal(archivedLast.data.remaining, 0);
   const cfgAfterLast = await get("hq");
-  assert.equal(cfgAfterLast.data.hq[p], undefined);
+  assert.equal(cfgAfterLast.data.hq[cfgKey], undefined);
+});
+
+test("one folder holds several distinct bots, each with its own threads, settings and memories", async () => {
+  const p = "prj_many";
+  local.addProject({ projectId: p, path: "/many", name: "Many" });
+  const memory = fakeBotMemory();
+  local.plugins["bot-memory"] = memory.handler;
+  try {
+    const scout = await post("hq", { projectId: p, provider: "claude", name: "Scout", instructions: "Look for risks." });
+    const writer = await post("hq", { projectId: p, provider: "claude", instructions: "Write release notes." });
+    for (const r of [scout, writer]) assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.notEqual(scout.data.agentId, writer.data.agentId);
+    assert.notEqual(scout.data.botId, writer.data.botId);
+    const scoutAgent = local.agents.get(scout.data.agentId)!;
+    const writerAgent = local.agents.get(writer.data.agentId)!;
+    // Both in the project's one checkout workspace, each labelled as its own bot; the unnamed one gets a name of its own.
+    assert.equal(scoutAgent.workspaceId, writerAgent.workspaceId);
+    assert.equal(writerAgent.title, "Bot 2");
+    assert.equal(scoutAgent.labels[BOT_LABEL], scout.data.botId);
+    assert.equal(writerAgent.labels[BOT_LABEL], writer.data.botId);
+    // Each new bot's personality is seeded on the plugin and kept apart in settings.json.
+    assert.equal(memory.bots.get(scout.data.botId)?.personality, "Look for risks.");
+    assert.equal(memory.bots.get(writer.data.botId)?.personality, "Write release notes.");
+    const cfg = (await get("hq")).data.hq;
+    assert.equal(cfg[`local|${scout.data.botId}`]?.instructions, "Look for risks.");
+    assert.equal(cfg[`local|${writer.data.botId}`]?.instructions, "Write release notes.");
+    // The fleet names each bot.
+    const rows = (await get("agents")).data.filter((a: any) => a.hq && a.projectId === p);
+    assert.deepEqual(new Set(rows.map((a: any) => a.botId)), new Set([scout.data.botId, writer.data.botId]));
+
+    // A new thread joins its own bot (personality, memories, settings), never the other one.
+    local.touch(scout.data.agentId, { status: "idle" });
+    local.touch(writer.data.agentId, { status: "idle" });
+    const thread = await post("hq", { projectId: p, spawn: true, from: writer.data.agentId });
+    assert.equal(thread.status, 200, JSON.stringify(thread.data));
+    assert.equal(local.agents.get(thread.data.agentId)?.labels[BOT_LABEL], writer.data.botId);
+    assert.match(local.callsOf("createAgent").at(-1)!.args[0].systemPrompt, /Write release notes/);
+    local.touch(thread.data.agentId, { status: "idle" });
+
+    // Editing a bot's instructions keeps the plugin in step.
+    const edited = await post("hq", { projectId: p, replace: writer.data.agentId, edit: true, instructions: "Write changelogs." });
+    assert.equal(edited.status, 200, JSON.stringify(edited.data));
+    assert.equal(memory.bots.get(writer.data.botId)?.personality, "Write changelogs.");
+
+    // A clear keeps the bot's identity.
+    const cleared = await post("hq", { projectId: p, replace: thread.data.agentId, confirm: true, quick: true });
+    assert.equal(cleared.status, 200, JSON.stringify(cleared.data));
+    assert.equal(local.agents.get(cleared.data.agentId)?.labels[BOT_LABEL], writer.data.botId);
+    local.touch(cleared.data.agentId, { status: "idle" });
+
+    // Removing a thread with siblings keeps the bot; removing its last thread forgets it, and only it.
+    const one = await post("hq", { projectId: p, replace: cleared.data.agentId, remove: true, confirm: true });
+    assert.equal(one.data.remaining, 1);
+    assert.ok(memory.bots.has(writer.data.botId));
+    assert.ok((await get("hq")).data.hq[`local|${writer.data.botId}`]);
+    const last = await post("hq", { projectId: p, replace: writer.data.agentId, remove: true, confirm: true });
+    assert.equal(last.data.remaining, 0);
+    assert.equal(memory.bots.has(writer.data.botId), false);
+    assert.equal((await get("hq")).data.hq[`local|${writer.data.botId}`], undefined);
+    assert.equal(memory.bots.get(scout.data.botId)?.personality, "Look for risks.");
+    assert.ok((await get("hq")).data.hq[`local|${scout.data.botId}`]);
+    assert.equal(local.agents.get(scout.data.agentId)?.archivedAt, null);
+  } finally {
+    delete local.plugins["bot-memory"];
+  }
+});
+
+test("a bot made before bots had their own label keeps its project id as its identity and settings key", async () => {
+  const p = "prj_legacy";
+  local.addProject({ projectId: p, path: "/legacy", name: "Legacy" });
+  local.addAgent({ id: "legacy-hq", cwd: "/legacy", provider: "claude", status: "idle", labels: { [HQ_LABEL]: p } });
+  const thread = await post("hq", { projectId: p, spawn: true, from: "legacy-hq" });
+  assert.equal(thread.status, 200, JSON.stringify(thread.data));
+  assert.equal(thread.data.botId, p);
+  const labels = local.agents.get(thread.data.agentId)!.labels;
+  assert.equal(labels[HQ_LABEL], p);
+  assert.equal(labels[BOT_LABEL], undefined);
+  const edited = await post("hq", { projectId: p, replace: "legacy-hq", edit: true, instructions: "Old ways." });
+  assert.equal(edited.status, 200, JSON.stringify(edited.data));
+  assert.equal((await get("hq")).data.hq[p]?.instructions, "Old ways.");
+  const row = (await get("agents")).data.find((a: any) => a.id === "legacy-hq");
+  assert.equal(row?.botId, p);
+});
+
+test("the Memory tab's routes reach the bot's host plugin, and answer gracefully without it", async () => {
+  const botId = "bot_routes00000";
+  const without = await get(`bots/${botId}/memory?host=${host}`);
+  assert.equal(without.status, 200, JSON.stringify(without.data));
+  assert.equal(without.data.available, false);
+  const mirrored = await post(`bots/${botId}/personality`, { host, personality: "Calm." });
+  assert.equal(mirrored.status, 200, JSON.stringify(mirrored.data));
+  assert.equal(mirrored.data.available, false);
+  assert.equal((await get("hq")).data.hq[`${host}|${botId}`]?.instructions, "Calm.");
+  assert.equal((await get(`bots/${botId}/memory?host=${host}`)).data.personality, "Calm.");
+
+  const memory = fakeBotMemory();
+  remote.plugins["bot-memory"] = memory.handler;
+  try {
+    const saved = await post(`bots/${botId}/memories`, { host, title: "Likes tea", category: "fact", content: "Earl Grey." });
+    assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    assert.equal(remote.callsOf("invokePluginRpc").at(-1)!.args[0], "bot-memory");
+    const read = await get(`bots/${botId}/memory?host=${host}`);
+    assert.equal(read.data.available, true);
+    assert.deepEqual(read.data.memories.map((m: any) => m.title), ["Likes tea"]);
+    assert.equal(read.data.personality, "Calm.");
+    const removed = await post(`bots/${botId}/memories/delete`, { host, key: saved.data.memory.key });
+    assert.deepEqual(removed.data, { deleted: true });
+    assert.equal((await get(`bots/..%2Fx/memory`)).status, 400);
+    assert.equal(local.callsOf("invokePluginRpc").filter((c) => c.args[1] !== "bot.get" && c.args[2]?.botId === botId).length, 0);
+  } finally {
+    delete remote.plugins["bot-memory"];
+  }
 });

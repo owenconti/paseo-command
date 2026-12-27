@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
+  Brain,
   Building2,
   Laptop,
   Link2,
@@ -17,7 +18,7 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
-import { api, errorMessage, removeStore, writeStore } from "./api";
+import { api, errorMessage, removeStore } from "./api";
 import { agentClientId, daemonAgentId } from "./agentIdentity";
 import { useFocusTrap } from "./focus";
 import { agentName, hostText, placeText } from "./names";
@@ -34,13 +35,15 @@ import {
 import { projectKey } from "./workspaces";
 import { type State as FleetState } from "./model/fleet";
 import { providerModes } from "./Dispatch";
-import { monitoredProjects, type HQConfigMap } from "./hqConfig";
+import { botConfigKey, botIdOf, isBotId, monitoredProjects, type HQConfigMap } from "./hqConfig";
+import { loadBotMemory, useBotMemory } from "./botMemoryStore";
 import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
 import { notifyTileLayout } from "./tiling/store";
 import "./hq.css";
 import { setBotHidden, useHiddenBots } from "./crew/hiddenBots";
 
 
+/** Where the page once kept a bot's instructions (before settings.json): only bots named by their project had them. */
 const settingsKey = (p: Project) => `hq:${projectKey(p)}`;
 const where = (p: Project, hostLabel?: string) =>
   `${placeText(p.name, "Project")} · ${hostLabel || (p.host ? hostText(p) : "local")}`;
@@ -72,7 +75,8 @@ const isDefaultHQName = (agent: Agent, project: Project) => {
   return !raw || raw === "-" || lower === "hq" || lower === "bot" || lower === projectName;
 };
 
-/** Computes clean, non-redundant display labels for a Bot's (an HQ lead's) thread within its project. */
+/** Computes clean, non-redundant display labels for a Bot's (an HQ lead's) thread among its bot's threads
+ * (`botThreads`: never another bot's in the same folder). An unnamed thread of a named bot is called after it. */
 export function hqThreadLabel(agent: Agent, project: Project, projectThreads: Agent[]) {
   const projectName = placeText(project.name, "Project");
   const raw = agentName(agent).trim();
@@ -88,6 +92,11 @@ export function hqThreadLabel(agent: Agent, project: Project, projectThreads: Ag
   }
   const unnamed = projectThreads.filter((a) => isDefaultHQName(a, project));
   const idx = unnamed.findIndex((a) => a.id === agent.id);
+  const named = projectThreads.find((a) => !isDefaultHQName(a, project));
+  if (named) {
+    const label = `${agentName(named).trim()} ${(idx < 0 ? 0 : idx) + 2}`;
+    return { isDefault: true, tabLabel: label, threadLabel: label, heading: `${projectName} · ${label}`, renameValue: label };
+  }
   const nth = idx > 0 ? idx + 1 : 1;
   return {
     isDefault: true,
@@ -114,6 +123,8 @@ export type HQSession = {
   status: (a: Agent) => string;
   open: (id: string) => void;
   openRoster?: () => void;
+  /** Show the bot's Memory tab (its personality and memories). */
+  openMemory?: () => void;
   edit?: () => void;
   /** Immediately spawn another HQ conversation for this project with the same settings. */
   spawn?: () => void;
@@ -253,7 +264,7 @@ export function HQMenu({ hq }: { hq: HQSession }) {
               <span>Clear &amp; restart</span>
             </button>
           )}
-          {(hq.spawn || hq.clear) && (hq.edit || hq.openRoster) && (
+          {(hq.spawn || hq.clear) && (hq.edit || hq.openRoster || hq.openMemory) && (
             <div className="hq-menu-sep" role="separator" />
           )}
           {hq.edit && (
@@ -282,6 +293,20 @@ export function HQMenu({ hq }: { hq: HQSession }) {
             >
               <Users size={13} aria-hidden="true" />
               <span>Open project roster</span>
+            </button>
+          )}
+          {hq.openMemory && (
+            <button
+              type="button"
+              role="menuitem"
+              className="hq-menu-item"
+              onClick={() => {
+                setOpen(false);
+                hq.openMemory?.();
+              }}
+            >
+              <Brain size={13} aria-hidden="true" />
+              <span>Personality &amp; memories</span>
             </button>
           )}
           <button
@@ -488,7 +513,13 @@ function HQForm({
   const editing = kind === "edit";
   const configuringModel = kind === "add" || kind === "reset";
   const pKey = projectKey(project);
-  const saved = useMemo(() => getHQConfig(configs, pKey), [configs, pKey]);
+  // A bot's own settings (`botConfigKey`); a new bot starts with none, whatever other bots in the folder have.
+  const botId = agent ? botIdOf(agent) : undefined;
+  const cfgKey = botId ? botConfigKey(agent?.host, botId) : undefined;
+  const saved = useMemo(() => (cfgKey ? getHQConfig(configs, cfgKey) : {}), [configs, cfgKey]);
+  // The bot can change its own personality (the bot-memory plugin): edit what it has now, not an older copy.
+  const memory = useBotMemory(editing ? botId : undefined, agent?.host);
+  const pluginPersonality = memory.data?.available ? memory.data.personality : undefined;
 
   const [providers, setProviders] = useState<Provider[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -500,8 +531,14 @@ function HQForm({
   const [mode, setMode] = useState(saved.mode ?? "");
   const [name, setName] = useState(agent?.name === "HQ" || agent?.name === "Bot" ? "" : (agent?.name ?? ""));
   const [instructions, setInstructions] = useState(saved.instructions ?? "");
+  const touchedInstructions = useRef(false);
+  useEffect(() => {
+    if (pluginPersonality !== undefined && !touchedInstructions.current) setInstructions(pluginPersonality);
+  }, [pluginPersonality]);
   const [linked, setLinked] = useState<string[]>(() => saved.linkedProjects ?? []);
   const [error, setError] = useState("");
+  // One add, one bot, even if the request is sent twice.
+  const clientKey = useRef(`add-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
   const query = hostQuery(project.host);
 
   const monitored = useMemo(
@@ -608,11 +645,13 @@ function HQForm({
         body.instructions = trimmedInstructions;
         body.linkedProjects = linked;
       }
-      const result = await api<{ agentId?: string; warning?: string; hq?: unknown }>("hq", body);
-      if (removing) removeStore(settingsKey(project));
-      else writeStore(settingsKey(project), { instructions: trimmedInstructions });
+      if (kind === "add") body.clientKey = clientKey.current;
+      const result = await api<{ agentId?: string; warning?: string; hq?: unknown; botId?: string }>("hq", body);
+      if (removing && botId && !isBotId(botId)) removeStore(settingsKey(project));
       if (result.hq !== undefined) patchHQConfigs(result.hq);
       else void refreshHQConfigs();
+      const savedBot = result.botId ?? botId;
+      if (savedBot && !removing && body.instructions !== undefined) void loadBotMemory(savedBot, project.host);
       done(result.agentId ? agentClientId(result.agentId, project.host) : undefined, result.warning);
     } catch (e) {
       setError(errorMessage(e));
@@ -792,18 +831,24 @@ function HQForm({
               )}
 
               <label className="hq-instructions">
-                Additional system instructions
+                Personality &amp; instructions
                 <textarea
                   rows={4}
-                  maxLength={4000}
+                  maxLength={16000}
                   disabled={busy}
                   value={instructions}
-                  onChange={(e) => setInstructions(e.target.value)}
+                  onChange={(e) => {
+                    touchedInstructions.current = true;
+                    setInstructions(e.target.value);
+                  }}
                   placeholder="For example, use Claude for reviews and Codex for implementation."
                 />
                 {editing && (
                   <span className="hq-field-note">
-                    Name and linked projects update immediately; updated instructions apply on the next reset.
+                    Name and linked projects update immediately.{" "}
+                    {pluginPersonality !== undefined
+                      ? "The personality is saved to the bot’s memory at once; new threads start with it."
+                      : "Updated instructions apply on the next reset."}
                   </span>
                 )}
               </label>

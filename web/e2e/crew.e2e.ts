@@ -1290,7 +1290,7 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   assert.ok(await create.isDisabled());
   await dialog.getByRole("combobox", { name: "Provider", exact: true }).selectOption("claude");
   await dialog.getByLabel("Agent name").fill("Scout");
-  await dialog.getByLabel("Additional system instructions").fill("Prioritize reliability.");
+  await dialog.getByLabel("Personality & instructions").fill("Prioritize reliability.");
   assert.equal(requests.length, 0);
   await create.click();
   // It opens right there in Command, no tab switch.
@@ -1364,7 +1364,7 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   // Bot options: Reset bot… opens the reset dialog and Cancel leaves history untouched.
   await page.getByRole("button", { name: "Bot options" }).click();
   await page.getByRole("menuitem", { name: "Reset bot…" }).click();
-  await page.getByLabel("Additional system instructions").fill("Discuss before dispatch.");
+  await page.getByLabel("Personality & instructions").fill("Discuss before dispatch.");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.equal(requests.length, 2);
 
@@ -1493,6 +1493,169 @@ test("Bots are compact avatar tiles; a bot hides (right-click, Bot options, ⌘K
   await palette(page).getByRole("combobox").fill("show bot in sidebar");
   await palette(page).getByRole("option", { name: /Show bot in sidebar/ }).click();
   await waitFor(() => page.evaluate(() => localStorage.getItem("paseo-command:crew:hiddenBots")), (v) => v === "[]", "⌘K unhid it");
+  await page.context().close();
+});
+
+test("Bots: two distinct bots in one project folder, each with its own tab bar, and a Memory tab for personality and memories", async () => {
+  const fleet = structuredClone(dungeon);
+  const project = fleet.projects[0];
+  const scout = {
+    ...fleet.agents[0],
+    id: "a-bot-scout",
+    projectId: project.projectId,
+    hq: true,
+    botId: "bot_aaaaaaaaaaaa",
+    name: "Scout",
+    status: "closed",
+    unread: false,
+    createdAt: "2026-12-18T10:00:00Z",
+  };
+  fleet.agents.push(scout);
+  const requests: any[] = [];
+  // The bot-memory plugin, as the server answers for it; off for the second bot's host until it's "installed".
+  let installed = true;
+  const memory: Record<string, { personality: string; memories: any[] }> = {
+    bot_aaaaaaaaaaaa: {
+      personality: "You scout for risks.",
+      memories: [
+        { key: "m1", title: "Prefers pnpm", category: "preference", content: "Use pnpm, never npm.", createdAt: "2026-12-18T10:00:00Z", updatedAt: "2026-12-18T10:00:00Z" },
+      ],
+    },
+  };
+  let n = 1;
+  const page = await open({
+    mac: true,
+    fleet,
+    accept: (path, body) => {
+      const b = body as any;
+      if (path === "/api/hq") {
+        requests.push(b);
+        const writer = { ...scout, id: "a-bot-writer", botId: "bot_bbbbbbbbbbbb", name: b.name || "Bot 2", createdAt: "2026-12-18T11:00:00Z" };
+        fleet.agents.push(writer);
+        memory[writer.botId] = { personality: b.instructions ?? "", memories: [] };
+        return { agentId: writer.id, botId: writer.botId };
+      }
+      const m = /^\/api\/bots\/([^/]+)\/(personality|memories)(\/delete)?$/.exec(path);
+      if (m) {
+        requests.push({ path, ...b });
+        const bot = (memory[decodeURIComponent(m[1])] ??= { personality: "", memories: [] });
+        if (m[2] === "personality") {
+          bot.personality = b.personality;
+          return { available: installed, personality: b.personality };
+        }
+        if (m[3]) {
+          bot.memories = bot.memories.filter((x) => x.key !== b.key);
+          return { deleted: true };
+        }
+        const at = `2026-12-18T12:0${n}:00Z`;
+        const was = bot.memories.find((x) => x.key === b.key);
+        const saved = { key: b.key || `m${++n}`, title: b.title, category: b.category ?? "note", content: b.content, createdAt: was?.createdAt ?? at, updatedAt: at };
+        bot.memories = [saved, ...bot.memories.filter((x) => x.key !== saved.key)];
+        return { memory: saved };
+      }
+      return true;
+    },
+  });
+  await page.route("**/api/bots/*/memory*", (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split("/")[3]);
+    const bot = memory[id] ?? { personality: "", memories: [] };
+    return route.fulfill({
+      json: installed
+        ? { available: true, personality: bot.personality, memories: bot.memories }
+        : { available: false, personality: bot.personality, memories: [], error: "Plugin bot-memory is not installed" },
+    });
+  });
+
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  const side = page.getByRole("navigation", { name: "Crew list" });
+  const botCards = side.getByRole("region", { name: "Bots" }).locator(".crew-side-bot");
+  await botCards.first().waitFor();
+
+  // A folder that already has a bot still takes another.
+  await side.getByRole("region", { name: "Bots" }).getByRole("button", { name: "Add bot" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add bot" });
+  const projectPicker = dialog.getByRole("combobox", { name: "Project", exact: true });
+  assert.ok((await projectPicker.locator("option").allTextContents()).some((t) => t.includes(project.name)));
+  await projectPicker.selectOption(project.projectId);
+  // A new bot starts with its own settings, not the other bot's.
+  assert.equal(await dialog.getByLabel("Personality & instructions").inputValue(), "");
+  await dialog.getByRole("combobox", { name: "Provider", exact: true }).selectOption("claude");
+  await dialog.getByLabel("Agent name").fill("Writer");
+  await dialog.getByLabel("Personality & instructions").fill("You write release notes.");
+  await dialog.getByRole("button", { name: "Create bot" }).click();
+  await page.getByRole("heading", { name: `${project.name} · Writer` }).waitFor();
+  assert.equal(requests[0].projectId, project.projectId);
+  assert.equal(requests[0].replace, undefined);
+  assert.equal(requests[0].spawn, undefined);
+  assert.match(requests[0].clientKey, /^add-/);
+  await waitFor(() => botCards.count(), (c) => c === 2, "two bots in the folder");
+  const titles = (await botCards.locator(".crew-side-bot-name").allTextContents()).map((t) => t.trim());
+  assert.deepEqual(titles, ["Scout", "Writer"]);
+  // Each bot's tab bar holds only its own threads.
+  assert.equal(await page.locator('.crew-map .wt-tab[data-kind="agent"]').count(), 1);
+  await page.locator('.crew-map .wt-tab[data-tab-id="agent:a-bot-writer"]').waitFor();
+  assert.equal(await page.locator('.crew-map .wt-tab[data-tab-id="agent:a-bot-scout"]').count(), 0);
+
+  // Scout's Memory tab: its personality and memories, from ⌘K.
+  await botCards.first().click();
+  await page.locator('.crew-map .wt-tab[data-tab-id="agent:a-bot-scout"]').waitFor();
+  assert.equal(await page.locator('.crew-map .wt-tab[data-tab-id="agent:a-bot-writer"]').count(), 0);
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("bot memory");
+  await palette(page).getByRole("option", { name: /Show bot memory/ }).click();
+  const tab = page.getByRole("region", { name: "Bot memory" });
+  const personality = tab.getByRole("textbox", { name: "Personality" });
+  await personality.waitFor();
+  assert.equal(await personality.inputValue(), "You scout for risks.");
+  await tab.getByText("Prefers pnpm").waitFor();
+  // The tab bar counts its memories once read.
+  await waitFor(() => page.locator('.crew-map .wt-tab[data-tab-id="memory"]').textContent(), (t) => /1/.test(t ?? ""), "memory count");
+
+  // Edit the personality: unsaved until ⌘S.
+  await personality.fill("You scout for risks and say so plainly.");
+  await tab.getByText("Unsaved").waitFor();
+  await personality.press("Meta+s");
+  await waitFor(() => Promise.resolve(requests.filter((r) => r.path?.endsWith("/personality")).length), (c) => c === 1, "personality saved");
+  assert.equal(requests.at(-1).personality, "You scout for risks and say so plainly.");
+  assert.equal(requests.at(-1).path, "/api/bots/bot_aaaaaaaaaaaa/personality");
+  await tab.getByText("Unsaved").waitFor({ state: "detached" });
+
+  // Add, edit and delete a memory.
+  await tab.getByRole("button", { name: "Add memory" }).click();
+  const form = tab.getByRole("form", { name: "Add memory" });
+  await form.getByLabel("Title").fill("Release day");
+  await form.getByRole("combobox", { name: "Category" }).selectOption("decision");
+  await form.getByLabel("Content").fill("We ship on Tuesdays.");
+  await form.getByRole("button", { name: "Add memory" }).click();
+  await tab.locator(".hq-memory-card", { hasText: "We ship on Tuesdays." }).waitFor();
+  assert.equal(await tab.locator(".hq-memory-card").count(), 2);
+  await tab.getByRole("button", { name: "Decision" }).click();
+  assert.equal(await tab.locator(".hq-memory-card").count(), 1);
+  await tab.getByRole("button", { name: "All" }).click();
+  await tab.getByRole("searchbox", { name: "Search memories" }).fill("pnpm");
+  assert.equal(await tab.locator(".hq-memory-card").count(), 1);
+  await tab.getByRole("searchbox", { name: "Search memories" }).fill("");
+  await tab.getByRole("button", { name: "Edit “Release day”" }).click();
+  const edit = tab.getByRole("form", { name: "Save memory" });
+  await edit.getByLabel("Content").fill("We ship on Wednesdays.");
+  await edit.getByRole("button", { name: "Save memory" }).click();
+  await tab.locator(".hq-memory-card", { hasText: "We ship on Wednesdays." }).waitFor();
+  assert.equal(requests.filter((r) => r.path?.endsWith("/memories")).at(-1).key, "m2");
+  await tab.getByRole("button", { name: "Delete “Prefers pnpm”" }).click();
+  await tab.locator(".hq-memory-card").getByRole("button", { name: "Delete", exact: true }).click();
+  await tab.getByText("Prefers pnpm").waitFor({ state: "detached" });
+  assert.equal(requests.at(-1).path, "/api/bots/bot_aaaaaaaaaaaa/memories/delete");
+  assert.equal(requests.at(-1).key, "m1");
+
+  // Without the plugin on the bot's host: a calm note, and the personality still saves (to the bot's settings).
+  installed = false;
+  await tab.getByRole("button", { name: "Refresh memory" }).click();
+  await tab.getByText(/bot-memory\s*plugin isn’t running/).waitFor();
+  assert.equal(await tab.getByRole("button", { name: "Add memory" }).count(), 0);
+  await personality.fill("Offline-safe personality.");
+  await tab.getByRole("button", { name: "Save", exact: true }).click();
+  await waitFor(() => Promise.resolve(requests.filter((r) => r.path?.endsWith("/personality")).length), (c) => c === 2, "personality saved without the plugin");
   await page.context().close();
 });
 

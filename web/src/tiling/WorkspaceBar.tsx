@@ -1,16 +1,16 @@
 /**
  * Shared metadata types and icon glyphs for workspace tiling tabs
- * (agents, reply forks, Files, Terminal, and Browser).
+ * (agents, reply forks, a Bot's Roster and Memory, Files, Terminal, and Browser).
  */
 import type { CSSProperties } from "react";
-import { FolderTree, GitFork, Globe, SquarePen, Terminal, Users } from "lucide-react";
+import { Brain, FolderTree, GitFork, Globe, SquarePen, Terminal, Users } from "lucide-react";
 import type { State } from "../model/fleet";
 import { ProviderIcon } from "../ui";
 import type { TabId, ToolKind } from "./layout";
 
 export type WorkspaceTabItem = {
   id: TabId;
-  kind: "agent" | "fork" | "tool" | "roster" | "draft";
+  kind: "agent" | "fork" | "tool" | "roster" | "memory" | "draft";
   label: string;
   tooltip?: string;
   /** Agent live state (drives the status dot colour and pulse). */
@@ -32,6 +32,9 @@ export function TabGlyph({ item }: { item: WorkspaceTabItem }) {
   }
   if (item.kind === "roster") {
     return <Users size={13} aria-hidden="true" className="wt-glyph-icon" />;
+  }
+  if (item.kind === "memory") {
+    return <Brain size={13} aria-hidden="true" className="wt-glyph-icon" />;
   }
   if (item.kind === "tool") {
     if (item.tool === "files") return <FolderTree size={13} aria-hidden="true" className="wt-glyph-icon" />;

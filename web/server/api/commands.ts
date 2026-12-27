@@ -6,11 +6,11 @@ import {
   images as validImages,
   permissionResponse,
 } from "../daemon";
-import { HQ_LABEL } from "../agentPrompt";
+import { BOT_LABEL, HQ_LABEL } from "../agentPrompt";
+import { botConfigKey } from "../../src/hqConfig";
 import { TUNING, snapshotHosts, view } from "../fleet";
 import { monitoredProjects } from "../../src/hqConfig";
 import { withProjectStatus } from "../../src/hqContext";
-import { projectKey } from "../../src/workspaces";
 import type { Agent, PendingPermission, Project, Workspace } from "../../src/types";
 import { hqConfigs } from "../settings";
 import { archiveForkHelpers, forkHost } from "../forks";
@@ -110,7 +110,7 @@ async function agentPost(
         const ownAgents = view(ownHost, "agents");
         const ownPerms = view(ownHost, "permissions");
         if (ownAgents && !ownAgents.stale && ownPerms && !ownPerms.stale) {
-          const hqKey = projectKey({ projectId, host: host?.serverId });
+          const hqKey = botConfigKey(host?.serverId, snapshot.labels?.[BOT_LABEL] || projectId);
           const cfg = hqConfigs()[hqKey];
           const allAgents: Agent[] = [];
           const allPerms: PendingPermission[] = [];

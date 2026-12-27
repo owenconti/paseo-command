@@ -214,6 +214,8 @@ export class FakeDaemon {
   delay: Record<string, number | "hang"> = {};
   /** Methods that fail (with this message). */
   fail: Record<string, string> = {};
+  /** Installed plugins' RPC handlers by plugin id (`invokePluginRpc`); a missing one is refused as the daemon does. */
+  plugins: Record<string, (method: string, input: any) => unknown> = {};
   /** Delay pushed events by this long (an event arriving after the RPC answer). */
   eventDelayMs = 0;
   /** Deliver every pushed event twice. */
@@ -1736,6 +1738,12 @@ export class FakeClient {
     this.agent(agentId);
     this.daemon.touch(agentId, { status: "idle", pendingPermissions: [] });
   }
+  async invokePluginRpc(plugin: string, method: string, input: unknown) {
+    await this.gate("invokePluginRpc", plugin, method, input);
+    const handler = this.daemon.plugins[plugin];
+    if (!handler) throw new Error(`Plugin ${plugin} is not installed`);
+    return handler(method, input);
+  }
   async archiveAgent(agentId: string) {
     await this.gate("archiveAgent", agentId);
     const at = iso();
@@ -2251,4 +2259,42 @@ export async function until(fn: () => unknown, ms = 5000, what = "condition") {
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
     await sleep(10);
   }
+}
+
+/** The bot-memory plugin's RPCs over an in-memory store, as its `shared/memory.ts` contract says. */
+export function fakeBotMemory() {
+  const bots = new Map<string, { personality: string; memories: Map<string, any> }>();
+  let n = 0;
+  const bot = (id: string) => {
+    let b = bots.get(id);
+    if (!b) bots.set(id, (b = { personality: "", memories: new Map() }));
+    return b;
+  };
+  const handler = (method: string, input: any) => {
+    switch (method) {
+      case "bot.get": {
+        const b = bots.get(input.botId);
+        return { botId: input.botId, personality: b?.personality ?? "", memories: [...(b?.memories.values() ?? [])] };
+      }
+      case "bot.setPersonality":
+        bot(input.botId).personality = input.personality;
+        return { botId: input.botId, personality: input.personality };
+      case "bot.saveMemory": {
+        const b = bot(input.botId);
+        const at = new Date(Date.UTC(2026, 0, 1, 0, 0, ++n)).toISOString();
+        const key = input.key || `m${n}-${String(input.title).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}`;
+        const was = b.memories.get(key);
+        const memory = { key, title: input.title, category: input.category ?? was?.category ?? "note", content: input.content, createdAt: was?.createdAt ?? at, updatedAt: at };
+        b.memories.set(key, memory);
+        return { memory };
+      }
+      case "bot.deleteMemory":
+        return { deleted: bots.get(input.botId)?.memories.delete(input.key) ?? false };
+      case "bot.delete":
+        return { deleted: bots.delete(input.botId) };
+      default:
+        throw new Error(`Unknown method ${method}`);
+    }
+  };
+  return { bots, handler };
 }

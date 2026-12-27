@@ -204,13 +204,13 @@ and GitHub publication; report the published version and release link.
   `paseo-command.hq`, `settings.json`'s `hq`, `POST /api/hq`, `web/src/ProjectHQ.tsx`, `web/server/api/hq.ts` and the `hq-*` palette
   ids and CSS stay, so existing leads, prompts and linked projects carry over). There is no HQ tab (`Mode.hq` is gone; a saved
   `hq` mode or an `hq` menu action or `paseo:mode` is Command). Every active bot thread is a card in a **Bots** section pinned
-  at the top of Command's crew list (`CrewSide.tsx` `bots`, built in CrewMap's `botItems`: by project, then age), above the
+  at the top of Command's crew list (`CrewSide.tsx` `bots`, built in CrewMap's `botItems`: by project, then bot, then age), above the
   sessions whatever the Display menu says; its head folds it (`bots` in `crew:sideCollapsed`) and its + adds a bot (the
-  `HQDialog`; disabled with why on hover while offline or no project is free; ⌘K "Add bot…"). The bots are compact tiles in a
+  `HQDialog`; disabled with why on hover while offline or no project's host is online; ⌘K "Add bot…"). The bots are compact tiles in a
   grid (the user's ask, after Grok's macOS sidebar: `.crew-side-bots-grid`, `repeat(auto-fill, minmax(76px, 1fr))`, three across at
   the default width): each only its `Portrait` (44 px: glow, mark, drones; an unread reply's gold dot on its corner) over its
-  one-line title (`hqThreadLabel`: the project for the first unnamed thread, "Project · Bot 2" for others, else the thread's own
-  name), the selected one a soft raised card. Everything else is the tile's tooltip (`data-tip`): its title; "Ready" while idle
+  one-line title (`hqThreadLabel`, among its own bot's threads: the project for the first unnamed thread, "Project · Bot 2" for
+  others, an unnamed thread of a named bot after it ("Scout 2"), else the thread's own name), the selected one a soft raised card. Everything else is the tile's tooltip (`data-tip`): its title; "Ready" while idle
   (never Idle or Closed), else its state, and its model; its project (a named thread's), host and last activity. No forks or
   subagents rows (they're in the bot's tabs and header once open). Hidden bots (the user's ask: tuck rarely used ones away, never
   archiving them; `web/src/crew/hiddenBots.ts`, `crew:hiddenBots` in localStorage, by `Agent.id`: `SideCard.ids.client`,
@@ -221,14 +221,38 @@ and GitHub publication; report the published version and release link.
   unhides one). The list's search finds every bot, hidden ones too, and filters bots and sessions together; ↑/↓ and J/K walk the
   tiles shown, then the sessions, as shown (←/→ and ↑/↓ move across and down the grid). Command keeps one selection (`selection` in main): a bot opens in place (`openLead`) with its tiling
   (`tiledHQ` is a tiled agent whose `agent.hq` is set): its sibling threads, the Roster tab (`HQRoster`; a worker opens in
-  Command), `HQTools` and `HQMenu` (Bot options: Edit bot instructions & linked projects, New bot thread, Clear, Reset bot,
-  Remove bot, Dispatch reply). Add bot requires an explicit project and provider, with optional name, model and instructions.
+  Command), the Memory tab (below), `HQTools` and `HQMenu` (Bot options: Edit bot instructions & linked projects, New bot
+  thread, Clear, Personality & memories, Reset bot, Remove bot, Dispatch reply). Add bot requires an explicit project and provider, with optional name, model and instructions.
   The daemon label `paseo-command.hq` holds the project ID on that host. Ordinary archive protects a bot's conversation and its
   workspace. Reset bot replaces it and Remove bot archives it, both after confirmation. ⌘K's bot entries (page Command) keep
   `hq` among their keywords. Only bots get `hqPrompt` and a current project roster on sends (`src/hqContext.ts`, up to 40 names and statuses).
   Paseo tool handoffs with `paseo-command.handoff=true` count as independent conversations even when the
   daemon records a parent. Dispatch reply opens an editable New agent brief with its own draft.
-  Tests include `server/api/hq.test.ts` and `e2e/crew.e2e.ts`.
+  Several bots per project folder (the user's ask): each bot has its own identity, the daemon label `paseo-command.bot`
+  (`BOT_LABEL` in `agentPrompt.ts`, `bot_` and 12 hex characters), beside `paseo-command.hq` (its project); the fleet's rows carry it as
+  `Agent.botId` (`hostRows.ts`), else, for a bot made before bots had one, its project id (`botIdOf` in `src/hqConfig.ts`). Add bot
+  offers every online project, even one with bots, and always makes a new bot (`openHQ`: a fresh id; the dialog's `clientKey` makes
+  a repeated request the same bot; an unnamed new bot in a folder with others is titled "Bot 2", "Bot 3"…). New bot thread inherits
+  its source's id, Clear and Reset keep it (and so its settings, personality and memories), and Remove deletes the bot's settings and
+  calls the plugin's `bot.delete` only with the bot's last thread. Each bot's settings are `settings.json`'s `hq[botConfigKey]`:
+  `host|botId` (`local|bot_…` on this Mac), or for a legacy bot its project's key (`projectKey`), as every bot's was, so nothing
+  moves. Its tiling key (`botTilingKey`): `bot:<host>:<botId>`, legacy `hq:<projectKey>`, so each bot's threads share a tab bar
+  apart from other bots in the folder; the crew list, the tab bar, ⌘K and the roster's linked projects group by it (`botKeyOf` in main).
+  The Memory tab (`memoryTabId()`, `web/src/BotMemory.tsx`, `botMemoryStore.ts`, `.hq-memory` in `hq.css`; ⌘K "Show bot memory",
+  `hq-memory`; the tab bar counts its memories once read): the bot's personality (role, voice, standing rules; Save or ⌘S, an
+  "Unsaved" mark) and its memories (category pills All/Preference/Decision/Project/Fact/Note, search, Add memory, edit and delete
+  with a confirm on each card), kept by the bot-memory Paseo plugin on the bot's host (github.com/owenconti/paseo-cc-plugins,
+  `plugins/bot-memory`, installed per daemon as `visual-replies` is; it names a bot by `paseo-command.bot`, else
+  `paseo-command.hq`, and gives its agents tools to save memories and update their personality). `web/server/botMemory.ts` bridges
+  it over `invokePluginRpc("bot-memory", …)` (`bot.get`, `bot.setPersonality`, `bot.saveMemory`, `bot.deleteMemory`, `bot.delete`;
+  10 s; answers checked): `GET /api/bots/:botId/memory?host=` (`{available, personality, memories, error?}`), `POST
+  /api/bots/:botId/personality|memories` and `…/memories/delete` (`{host, …}`; `DELETE /api/bots/:botId/memories/:key` too). A
+  host without the plugin answers `available: false` with `settings.json`'s instructions as the personality: the tab says so calmly
+  and still saves the personality there. Every personality save, the Edit bot dialog's instructions (prefilled from the plugin's
+  personality, as the bot may have changed it) and a new bot's instructions go to the plugin (best effort) and are mirrored into
+  `hq[botConfigKey].instructions` (up to 16,000 characters). The tab reads again as a thread of the bot finishes a turn (what it
+  saved shows), as the window comes back, and with its refresh button.
+  Tests include `server/api/hq.test.ts`, `server/botMemory.test.ts`, `src/hqConfig.test.ts` and `e2e/crew.e2e.ts`.
 - The last user message stays above the input in conversations, bots and reply forks (`web/src/composer/LastMessage.tsx`).
   Click the row or use ⌘K to expand or collapse it. The focused pane owns that command. The preview follows sent messages,
   including pending sends, and leaves drafts and queued messages alone. When the latest turn fills the whole timeline window,

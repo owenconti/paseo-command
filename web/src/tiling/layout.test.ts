@@ -23,6 +23,7 @@ import {
   reconcileLayout,
   replaceTab,
   rosterTabId,
+  memoryTabId,
   setSplitRatio,
   toolTabId,
   totalTabs,
@@ -37,6 +38,7 @@ test("tab ID encoding round-trips agents, forks, and tools even with colons and 
   assert.deepEqual(parseTabId(toolTabId("terminal")), { kind: "tool", tool: "terminal" });
   assert.deepEqual(parseTabId(toolTabId("browser")), { kind: "tool", tool: "browser" });
   assert.deepEqual(parseTabId(rosterTabId()), { kind: "roster" });
+  assert.deepEqual(parseTabId(memoryTabId()), { kind: "memory" });
   assert.deepEqual(parseTabId(draftTabId("d:1")), { kind: "draft", draftId: "d:1" });
   assert.equal(parseTabId("garbage"), null);
 });

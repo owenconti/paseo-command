@@ -17,6 +17,7 @@ import { FORK_LABEL } from "../../src/forks/types";
 import { isBackgroundHelperTitle } from "../../src/model/fleet";
 import {
   HANDOFF_LABEL,
+  BOT_LABEL,
   HQ_LABEL,
   ORCHESTRATED_LABEL,
   SUMMARY_LABEL,
@@ -278,7 +279,7 @@ export function hostRows(input: {
       ...row,
       ...(projectId ? { projectId } : {}),
       ...(label(e.agent, HQ_LABEL) === projectId && projectId
-        ? { hq: true, name: row.name === "-" ? "HQ" : row.name }
+        ? { hq: true, botId: label(e.agent, BOT_LABEL) || projectId, name: row.name === "-" ? "HQ" : row.name }
         : title ? { title } : {}),
       ...(child ? { child } : {}),
       ...(subagentsRunning ? { subagentsRunning } : {}),
