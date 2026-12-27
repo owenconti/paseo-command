@@ -1199,9 +1199,11 @@ test("Bots are compact avatar tiles; a bot hides (right-click, Bot options, ⌘K
   await waitFor(() => tiles.count(), (n) => n === 2, "two bot tiles");
   // A grid of tiles side by side: each its robot over its one-line name, the rest in its tooltip.
   assert.equal(await bots.locator(".crew-side-bots-grid").evaluate((el) => getComputedStyle(el).display), "grid");
+  // At the list's default 300 px only one ~150 px column fits: the two stack, each the whole width.
   const [b1, b2] = [(await tiles.nth(0).boundingBox())!, (await tiles.nth(1).boundingBox())!];
-  assert.ok(Math.abs(b1.y - b2.y) < 1 && b2.x > b1.x, "tiles share a row");
-  assert.ok(Math.abs(b1.width - b2.width) < 1, `two tiles, half each (${b1.width}, ${b2.width})`);
+  assert.ok(Math.abs(b1.x - b2.x) < 1 && b2.y > b1.y, "tiles stack in a narrow list");
+  assert.ok(Math.abs(b1.width - b2.width) < 1, `two tiles, the same width (${b1.width}, ${b2.width})`);
+  assert.equal(await bots.locator(".crew-side-bots-grid").getAttribute("data-cols"), "1");
   assert.equal(await tiles.nth(0).locator(".crew-portrait").count(), 1);
   assert.equal(((await rareTile.textContent()) ?? "").trim(), "Rarely used");
   assert.equal(await rareTile.locator(".crew-side-bot-name").evaluate((el) => getComputedStyle(el).whiteSpace), "nowrap");
@@ -1273,7 +1275,7 @@ test("Bots are compact avatar tiles; a bot hides (right-click, Bot options, ⌘K
   await page.context().close();
 });
 
-test("the Bots grid fills the crew list's width, up to three across, whether it's narrow or wide; the arrow keys follow its rows", async () => {
+test("the Bots grid fills the crew list's width in ~150 px columns, 3 → 2 → 1 as it narrows; the arrow keys follow its rows", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
   const base = { ...fleet.agents[0], projectId: project.projectId, hq: true, status: "closed", unread: false };
@@ -1302,37 +1304,39 @@ test("the Bots grid fills the crew list's width, up to three across, whether it'
     await tiles.last().click({ button: "right" });
     await page.getByRole("menuitem", { name: "Hide from Bots" }).click();
   };
-  const check = async (count: number, why: string) => {
+  const rowsOf = (count: number, cols: number) => Array.from({ length: Math.ceil(count / cols) }, (_, i) => Math.min(cols, count - i * cols));
+  const check = async (count: number, fit: number, why: string) => {
     await waitFor(() => tiles.count(), (n) => n === count, `${why}: ${count} tiles`);
     const l = await layout();
-    const cols = Math.min(count, 3);
+    const cols = Math.min(count, fit);
     assert.equal(l.cols, cols, `${why}: ${cols} column(s): ${JSON.stringify(l)}`);
-    assert.deepEqual(l.perRow, count === 4 ? [3, 1] : [count], `${why}: rows of up to three`);
+    assert.deepEqual(l.perRow, rowsOf(count, cols), `${why}: rows of up to ${cols}`);
     assert.ok(Math.abs(l.filled - l.width) <= 1, `${why}: the first row fills the grid's width (${l.filled} of ${l.width})`);
     assert.ok(Math.max(...l.widths) - Math.min(...l.widths) <= 1, `${why}: equal tiles ${l.widths}`);
-    if (count === 4) assert.equal(l.lefts[3], l.lefts[0], `${why}: the second row lines up under the first`);
+    if (count > cols) assert.equal(l.lefts[cols], l.lefts[0], `${why}: the second row lines up under the first`);
+    if (cols > 1) assert.ok(Math.min(...l.widths) >= 148, `${why}: no tile narrower than ~150 px (${l.widths})`);
     return l;
   };
-  const sizes = async (why: string) => {
-    const four = await check(4, why);
+  const sizes = async (fit: number, why: string) => {
+    const four = await check(4, fit, why);
     // ↓ from the first tile goes to the one under it, ↑ back; ←/→ step in reading order and stay in the grid.
     await tiles.nth(0).focus();
     await page.keyboard.press("ArrowDown");
-    assert.equal(await tiles.nth(3).evaluate((el) => el === document.activeElement), true, `${why}: ↓ to the tile beneath`);
+    assert.equal(await tiles.nth(fit).evaluate((el) => el === document.activeElement), true, `${why}: ↓ to the tile beneath`);
     await page.keyboard.press("ArrowUp");
     assert.equal(await tiles.nth(0).evaluate((el) => el === document.activeElement), true, `${why}: ↑ back`);
     await tiles.nth(2).focus();
     await page.keyboard.press("ArrowRight");
-    assert.equal(await tiles.nth(3).evaluate((el) => el === document.activeElement), true, `${why}: → on to the next row`);
+    assert.equal(await tiles.nth(3).evaluate((el) => el === document.activeElement), true, `${why}: → on to the next tile`);
     await page.keyboard.press("ArrowRight");
     assert.equal(await tiles.nth(3).evaluate((el) => el === document.activeElement), true, `${why}: → stops at the last tile`);
     assert.equal(await bots.locator('.crew-side-bot[aria-current="true"]').count(), 0, `${why}: moving through the grid opens nothing`);
     await hide();
-    await check(3, why);
+    await check(3, fit, why);
     await hide();
-    await check(2, why);
+    const two = await check(2, fit, why);
     await hide();
-    const one = await check(1, why);
+    const one = await check(1, fit, why);
     await tiles.nth(0).focus();
     await page.keyboard.press("ArrowRight");
     assert.equal(await tiles.nth(0).evaluate((el) => el === document.activeElement), true, `${why}: → stays on a lone tile`);
@@ -1344,16 +1348,30 @@ test("the Bots grid fills the crew list's width, up to three across, whether it'
     }
     await waitFor(() => bots.locator(".crew-side-bot:not([data-hidden])").count(), (n) => n === 4, `${why}: four again`);
     await waitFor(() => bots.locator(".crew-side-bots-reveal").count(), (n) => n === 0, `${why}: nothing hidden`);
-    return { four, one };
+    return { four, two, one };
   };
-  const narrow = await sizes("default width");
-  // Dragged wide (the list's widest), still three across at most.
-  await side.getByRole("separator", { name: "Resize the crew list" }).focus();
-  for (let i = 0; i < 30; i++) await page.keyboard.press("Shift+ArrowRight");
-  await waitFor(() => side.evaluate((el) => el.getBoundingClientRect().width), (w) => w >= 470, "the list widened");
-  const wide = await sizes("wide");
-  assert.ok(wide.four.widths[0]! > narrow.four.widths[0]! + 40, `wider tiles when wide (${narrow.four.widths[0]} → ${wide.four.widths[0]})`);
-  assert.ok(wide.one.width > narrow.one.width + 100, "a lone bot fills the wider list");
+  const edge = side.getByRole("separator", { name: "Resize the crew list" });
+  const width = () => side.evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  const resize = async (key: string, times: number, ok: (w: number) => boolean, why: string) => {
+    await edge.focus();
+    for (let i = 0; i < times; i++) await page.keyboard.press(key);
+    await waitFor(width, ok, why);
+  };
+  // The default 300 px: one column.
+  assert.equal(await width(), 300);
+  const def = await sizes(1, "default width");
+  // Narrowest (240 px): still one column, each tile the whole width.
+  await resize("Shift+ArrowLeft", 2, (w) => w === 240, "the list narrowest");
+  const narrow = await sizes(1, "narrow");
+  assert.ok(Math.abs(narrow.four.widths[0]! - narrow.four.width) <= 1, "one column fills the grid");
+  // Medium (368 px): two columns.
+  await resize("ArrowRight", 8, (w) => w === 368, "the list medium");
+  const medium = await sizes(2, "medium");
+  // Widest (480 px): three across, never more.
+  await resize("Shift+ArrowRight", 3, (w) => w === 480, "the list widest");
+  const wide = await sizes(3, "wide");
+  assert.ok(wide.one.width > def.one.width + 100, "a lone bot fills the wider list");
+  assert.ok(Math.abs(medium.two.widths[0]! - wide.two.widths[0]!) > 20, "two bots split the width between them, wide or medium");
   await page.context().close();
 });
 

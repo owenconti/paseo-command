@@ -762,11 +762,11 @@
   color: var(--text);
 }
 /* The Bots as compact tiles (after Grok's macOS sidebar): the robot over its name, filling the list's width up to three
-   across. Everything else is the tile's tooltip. */
+   across (fewer as it narrows). Everything else is the tile's tooltip. */
 .crew-side-bots-grid {
   display: grid;
-  /* As many equal columns as tiles shown, up to three (CrewSide.tsx sets --bot-cols): one bot the whole width, two
-     half each, three or more a third each, in rows of three however wide the list is dragged. */
+  /* Equal columns, as many ~150 px ones as fit the list, at most three and no more than the tiles shown (CrewSide.tsx sets
+     --bot-cols from botColumns in botGrid.ts): 3 → 2 → 1 as the list narrows, fewer bots filling the width between them. */
   grid-template-columns: repeat(var(--bot-cols, 3), minmax(0, 1fr));
   gap: 2px;
   margin-top: 4px;

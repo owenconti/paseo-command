@@ -21,6 +21,7 @@ import type { RosterAgent, RosterWorkspace } from "./roster";
 import { groupItems, type SideGroupOf, type SideItem } from "./sideList";
 import { SideTree } from "./SideTree";
 import { setBotHidden, shownBots, useHiddenBots } from "./hiddenBots";
+import { botColumns } from "./botGrid";
 import { clearShownFork, forkAgentKey, showFork, useAllForks, useShownForkAnywhere } from "../forks/store";
 import type { Subagent } from "../types";
 import { SIDE, SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, setCrewSideThen, thenChoices, useCrewSide, type SideGroup } from "./sideStore";
@@ -68,8 +69,7 @@ type Props = {
   onOrder?: (keys: string[] | null) => void;
 };
 
-/** The Bots grid's most columns: fewer bots shown fill the width between them. */
-export const BOT_COLS = 3;
+export { BOT_COLS } from "./botGrid";
 
 /** What ↑/↓ walk: the Bot tiles, cards, group heads and tree rows, in the order shown. */
 const ROWS = ".crew-side-bot, .crew-side-card, .crew-side-group-head, .crew-tree-row";
@@ -130,6 +130,15 @@ export function CrewSide(props: Props) {
   const hiddenIds = useHiddenBots();
   const [reveal, setReveal] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  // The list's content width (less its padding and any scrollbar), for the Bots grid's columns (botColumns).
+  const [listInner, setListInner] = useState(0);
+  useEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([entry]) => setListInner(Math.round(entry?.contentRect.width ?? 0)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // What is open stays in view (chosen here, with J/K, ⌘K or a notification).
   useEffect(() => {
     if (props.selected) list.current?.querySelector(`[data-key="${CSS.escape(props.selected)}"]`)?.scrollIntoView({ block: "nearest" });
@@ -198,6 +207,7 @@ export function CrewSide(props: Props) {
     reveal,
     searching: !!q,
   });
+  const botCols = botColumns(props.width, botTiles.length, listInner || undefined);
   // Nothing left tucked away: the toggle goes, and the next bot hidden tucks away at once.
   useEffect(() => {
     if (!tucked && !q) setReveal(false);
@@ -531,8 +541,12 @@ export function CrewSide(props: Props) {
               </button>
             </div>
             {!botsShut && botTiles.length > 0 && (
-              // As many columns as tiles, up to three: they always fill the list's width.
-              <div className="crew-side-bots-grid" style={{ "--bot-cols": Math.min(botTiles.length, BOT_COLS) } as CSSProperties}>
+              // As many ~150 px columns as fit, up to three and no more than the tiles: they always fill the list's width.
+              <div
+                className="crew-side-bots-grid"
+                data-cols={botCols}
+                style={{ "--bot-cols": botCols } as CSSProperties}
+              >
                 {botTiles.map(botTile)}
               </div>
             )}
