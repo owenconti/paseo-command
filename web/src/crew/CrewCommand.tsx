@@ -25,6 +25,8 @@ import { setSideOrder } from "./sideOrder";
 import { readCrewSideWidth, setCrewSideHidden, toggleCrewSide, useCrewSideHidden, writeCrewSideWidth } from "./sideStore";
 import { onAppCommand } from "../appCommands";
 import { modalOpen } from "../focus";
+import { notifyTileLayout } from "../tiling/store";
+import { readBotRosterWidth, useBotRosterHidden, writeBotRosterWidth, BOT_ROSTER } from "./botRosterStore";
 import "./crew.css";
 
 type Props = CrewFleet & {
@@ -34,6 +36,8 @@ type Props = CrewFleet & {
   detail: ReactNode;
   /** Tiled workspace view (agents, forks, subagents, Files, Terminal, Browser) shown while an agent is open. */
   tiledWorkspace?: ReactNode;
+  /** A selected Bot's roster (HQRoster), attached between the crew list and the working panel while it isn't tucked away. */
+  botRoster?: ReactNode;
   /** Focus an agent's tab in the workspace layout when its card in CrewSide is clicked. */
   onFocusAgent?: (agentId: string) => void;
   /** Open a fork tab in the workspace layout when clicked in CrewSide's tree. */
@@ -81,15 +85,25 @@ export function CrewCommand(props: Props) {
   const sideHidden = useCrewSideHidden();
   const sideShown = !sideHidden;
   const [sideWidth, setSideWidth] = useState(readCrewSideWidth);
-  const sideW = sideShown ? sideWidth : 0;
+  const sideListW = sideShown ? sideWidth : 0;
+  // A selected Bot's roster sits right of the crew list; the working panel and its tools step right of both (--crew-side
+  // is their sum, so the native terminal and browser follow).
+  const rosterHidden = useBotRosterHidden();
+  const rosterShown = open && !!props.tiledWorkspace && !!props.botRoster && !rosterHidden;
+  const [rosterWidth, setRosterWidth] = useState(readBotRosterWidth);
+  const rosterW = rosterShown ? rosterWidth : 0;
+  const sideW = sideListW + rosterW;
   useLayoutEffect(() => {
     const frame = root.current?.parentElement;
     if (!frame) return;
     frame.style.setProperty("--crew-side", `${sideW}px`);
+    frame.style.setProperty("--crew-side-list", `${sideListW}px`);
+    notifyTileLayout();
     return () => {
       frame.style.removeProperty("--crew-side");
+      frame.style.removeProperty("--crew-side-list");
     };
-  }, [sideW]);
+  }, [sideW, sideListW]);
   // ⌘S hides or shows it wherever the keyboard is on Command, but the Files tab (where ⌘S saves) and dialogs.
   useEffect(() => {
     const key = (e: globalThis.KeyboardEvent) => {
@@ -270,6 +284,21 @@ export function CrewCommand(props: Props) {
           onNewAgent={props.onNewAgent}
           onOrder={onSideOrder}
         />
+      )}
+      {rosterShown && (
+        <aside className="crew-bot-roster" id="crew-bot-roster" aria-label="Bot roster" style={{ width: rosterWidth }}>
+          {props.botRoster}
+          <ResizeEdge
+            label="Resize the bot roster"
+            controls="crew-bot-roster"
+            value={rosterWidth}
+            min={BOT_ROSTER.min}
+            max={BOT_ROSTER.max}
+            grows="right"
+            onResize={(w) => setRosterWidth(writeBotRosterWidth(w))}
+            onReset={() => setRosterWidth(writeBotRosterWidth(null))}
+          />
+        </aside>
       )}
       {!open && (
         <div className="crew-command-empty">

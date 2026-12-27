@@ -23,7 +23,6 @@ export type ParsedTab =
   | { kind: "agent"; agentId: string }
   | { kind: "fork"; agentId: string; forkId: string }
   | { kind: "tool"; tool: ToolKind }
-  | { kind: "roster" }
   | { kind: "memory" }
   | { kind: "draft"; draftId: string };
 
@@ -62,7 +61,6 @@ export const agentTabId = (agentId: string): TabId => `agent:${encodeURIComponen
 export const forkTabId = (agentId: string, forkId: string): TabId =>
   `fork:${encodeURIComponent(agentId)}:${encodeURIComponent(forkId)}`;
 export const toolTabId = (tool: ToolKind): TabId => `tool:${tool}`;
-export const rosterTabId = (): TabId => "roster";
 /** A Bot's Memory tab: its personality and memories (BotMemory.tsx). */
 export const memoryTabId = (): TabId => "memory";
 export const draftTabId = (draftId: string): TabId => `draft:${encodeURIComponent(draftId)}`;
@@ -79,7 +77,6 @@ export function parseTabId(id: TabId): ParsedTab | null {
   if (id === "tool:files") return { kind: "tool", tool: "files" };
   if (id === "tool:terminal") return { kind: "tool", tool: "terminal" };
   if (id === "tool:browser") return { kind: "tool", tool: "browser" };
-  if (id === "roster") return { kind: "roster" };
   if (id === "memory") return { kind: "memory" };
   if (id.startsWith("agent:")) {
     const agentId = decode(id.slice("agent:".length));

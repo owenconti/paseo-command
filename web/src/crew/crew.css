@@ -1303,3 +1303,25 @@
     transition: none;
   }
 }
+
+/* A selected Bot's roster (HQRoster.tsx), attached right of the crew list while a Bot is open on Command: its width is
+   added to --crew-side, so the working panel and its tools (and the native terminal and browser) step right of it. */
+.crew-bot-roster {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  left: var(--crew-side-list, 0px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-right: 1px solid var(--line-soft);
+  background: var(--panel);
+}
+.crew-bot-roster > .resize-edge {
+  right: -4px;
+}
+.crew-bot-roster > .hq-roster {
+  flex: 1;
+  min-height: 0;
+}

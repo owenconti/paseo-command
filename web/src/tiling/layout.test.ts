@@ -22,7 +22,6 @@ import {
   parseTabId,
   reconcileLayout,
   replaceTab,
-  rosterTabId,
   memoryTabId,
   setSplitRatio,
   toolTabId,
@@ -37,7 +36,8 @@ test("tab ID encoding round-trips agents, forks, and tools even with colons and 
   assert.deepEqual(parseTabId(toolTabId("files")), { kind: "tool", tool: "files" });
   assert.deepEqual(parseTabId(toolTabId("terminal")), { kind: "tool", tool: "terminal" });
   assert.deepEqual(parseTabId(toolTabId("browser")), { kind: "tool", tool: "browser" });
-  assert.deepEqual(parseTabId(rosterTabId()), { kind: "roster" });
+  // The old Roster tab is a sidebar now: a stored "roster" tab is no tab.
+  assert.equal(parseTabId("roster"), null);
   assert.deepEqual(parseTabId(memoryTabId()), { kind: "memory" });
   assert.deepEqual(parseTabId(draftTabId("d:1")), { kind: "draft", draftId: "d:1" });
   assert.equal(parseTabId("garbage"), null);
@@ -350,4 +350,18 @@ test("cycleTab rotates forward and backward within the focused pane, wrapping ar
   assert.equal(findPaneWithTab(mixed.root, a1)!.active, files);
   mixed = cycleTab(mixed, 1);
   assert.equal(findPaneWithTab(mixed.root, a1)!.active, a1);
+});
+
+test("reconcileLayout silently prunes a legacy Roster tab (the roster is an attached sidebar now)", () => {
+  const bot = agentTabId("bot");
+  const memory = memoryTabId();
+  const files = toolTabId("files");
+  // A layout saved while the Roster was a tab: open beside the bot, and once closed.
+  const split = openTab(defaultLayout(bot, [bot, "roster", memory]), "roster", "side");
+  const saved = { ...split, closed: ["roster"] };
+  const next = reconcileLayout(saved, [bot, memory, files], bot);
+  assert.ok(!allOpenTabs(next.root).has("roster"));
+  assert.ok(!(next.closed ?? []).includes("roster"));
+  assert.ok(allOpenTabs(next.root).has(bot));
+  assert.ok(allOpenTabs(next.root).has(memory));
 });

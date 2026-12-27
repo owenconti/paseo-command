@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import {
-  ArrowUpRight,
   Check,
   GitBranch,
   GitPullRequest,
   Laptop,
   Link2,
+  PanelLeftClose,
   Plus,
   Server,
   Users,
@@ -16,6 +16,8 @@ import { modelName, type State as FleetState } from "./model/fleet";
 import type { Agent, PendingPermission, Project, Workspace } from "./types";
 import { projectKey } from "./workspaces";
 import { ProviderIcon } from "./ui";
+import { Robot } from "./crew/parts";
+import { robotColorOf } from "./crew/sheets";
 
 export type RosterWorker = {
   agent: Agent;
@@ -43,23 +45,42 @@ function sectionOf(state: FleetState): SectionKey {
   return "idle";
 }
 
+/** The selected Bot, pinned at the roster's top: one click back to its own conversation. */
+export type RosterBot = {
+  agent: Agent;
+  name: string;
+  state: FleetState;
+  statusLabel: string;
+};
+
+/** A Bot's project roster, attached as a sidebar between the crew list and the working panel while the Bot is selected:
+ *  the Bot itself on top, then its workers by state. Picking one swaps only the working panel to it. */
 export function HQRoster({
   hqProject,
   monitoredList,
   workers,
   online,
+  bot,
+  selectedWorkerId,
+  onOpenBot,
   onOpen,
   onDispatch,
   onEditLinks,
+  onHide,
   onRespondPermission,
 }: {
   hqProject: Project;
   monitoredList: { project: Project; hostLabel: string; auto?: boolean; own?: boolean }[];
   workers: RosterWorker[];
   online: boolean;
+  bot?: RosterBot;
+  /** The worker shown in the working panel (null: the Bot's own). */
+  selectedWorkerId?: string | null;
+  onOpenBot?: () => void;
   onOpen: (agentId: string) => void;
   onDispatch: () => void;
   onEditLinks: () => void;
+  onHide?: () => void;
   onRespondPermission?: (permission: PendingPermission, allow: boolean) => void;
 }) {
   const grouped = useMemo(() => {
@@ -86,7 +107,23 @@ export function HQRoster({
       <header className="hq-roster-head">
         <div className="hq-roster-head-top">
           <div className="hq-roster-title">
-            <h3>Project roster</h3>
+            <h3>Roster</h3>
+            <span className="hq-roster-total" data-tip="Sessions in this bot’s projects">
+              {workers.length}
+            </span>
+            {onHide && (
+              <button
+                type="button"
+                className="icon-btn hq-roster-hide"
+                aria-label="Hide roster"
+                data-tip="Hide roster"
+                onClick={onHide}
+              >
+                <PanelLeftClose size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {(attentionCount > 0 || workingCount > 0 || unreadCount > 0) && (
             <div className="hq-roster-counts">
               {attentionCount > 0 && (
                 <span className="hq-pill attention">{attentionCount} needs you</span>
@@ -97,11 +134,8 @@ export function HQRoster({
               {unreadCount > 0 && (
                 <span className="hq-pill done">{unreadCount} unread</span>
               )}
-              <span className="hq-pill">
-                {workers.length} session{workers.length === 1 ? "" : "s"}
-              </span>
             </div>
-          </div>
+          )}
           <div className="hq-roster-actions">
             <button
               type="button"
@@ -145,6 +179,27 @@ export function HQRoster({
       </header>
 
       <div className="hq-roster-body">
+        {bot && (
+          <button
+            type="button"
+            className="hq-roster-bot"
+            data-state={bot.state}
+            aria-current={!selectedWorkerId || undefined}
+            data-selected={!selectedWorkerId || undefined}
+            data-tip={selectedWorkerId ? `Back to ${bot.name}` : undefined}
+            onClick={onOpenBot}
+          >
+            <span className="hq-roster-bot-robot">
+              <Robot color={robotColorOf(bot.agent.provider)} state={bot.state} size={26} />
+            </span>
+            <span className="hq-roster-bot-info">
+              <b>{bot.name}</b>
+              <span className="hq-worker-state" data-state={bot.state}>
+                {bot.statusLabel}
+              </span>
+            </span>
+          </button>
+        )}
         {workers.length === 0 ? (
           <div className="hq-roster-empty">
             <Users size={28} strokeWidth={1.5} aria-hidden="true" />
@@ -188,15 +243,19 @@ export function HQRoster({
                       !permission.questions?.length &&
                       !!onRespondPermission &&
                       online;
+                    const current = selectedWorkerId === agent.id;
                     return (
                       <div
                         key={agent.id}
                         className="hq-worker-card"
+                        data-agent={agent.id}
                         data-state={state}
+                        data-selected={current || undefined}
                       >
                         <button
                           type="button"
                           className="hq-worker-main"
+                          aria-current={current || undefined}
                           onClick={() => onOpen(agent.id)}
                         >
                           <span className="hq-worker-glyph">
@@ -209,7 +268,6 @@ export function HQRoster({
                               <span className="hq-worker-state" data-state={state}>
                                 {statusLabel}
                               </span>
-                              <ArrowUpRight size={13} className="hq-worker-open" aria-hidden="true" />
                             </span>
                             <span className="hq-worker-meta">
                               <span className="hq-worker-chip">

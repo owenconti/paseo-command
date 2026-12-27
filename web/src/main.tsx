@@ -55,6 +55,7 @@ import {
 } from "lucide-react";
 import { HQDialog, hqThreadLabel, type HQSession, type HQAction, type HQPulse, type Lead } from "./ProjectHQ";
 import { HQRoster, type RosterWorker } from "./HQRoster";
+import { setBotRosterHidden, toggleBotRoster, useBotRosterHidden } from "./crew/botRosterStore";
 import { botConfigKey, botIdOf, botTilingKey, monitoredProjects } from "./hqConfig";
 import { BotMemory } from "./BotMemory";
 import { useBotMemoryCount } from "./botMemoryStore";
@@ -147,7 +148,6 @@ import {
   isDraftTab,
   parseTabId,
   reconcileLayout,
-  rosterTabId,
   memoryTabId,
   toolTabId,
   totalTabs,
@@ -395,6 +395,9 @@ function App() {
   });
   // One selection for everything Command opens: a Bot (an HQ lead) or any other session, a workspace, a project.
   const [selection, setSelection] = useState<Selection>(initial.selection);
+  // While a Bot is selected, the worker from its roster shown in the working panel (null: the Bot's own conversation).
+  // The Bot stays the selection (its tile lit in the crew list, its roster attached beside the panel).
+  const [rosterWorker, setRosterWorker] = useState<{ id: string; subagent?: string } | null>(null);
   // Kept in the URL: a new selection is a new history entry (Back returns to
   // the last); a subagent's opening or closing replaces the current one.
   const shownPlace = useRef(placeKey(initial.selection));
@@ -668,6 +671,8 @@ function App() {
   const select = useCallback((s: Selection) => {
     if (s) setFocusRevision((revision) => revision + 1);
     setSelection(s);
+    // Any choice (the selected Bot again too) returns the working panel to what was chosen.
+    setRosterWorker(null);
     // Choosing anything leaves a new agent unstarted (its draft is kept).
     setDispatchTarget(null);
     setAddingProject(false);
@@ -680,6 +685,8 @@ function App() {
   }, [select]);
   const selected = useRef<Selection>(null);
   selected.current = selection;
+  /** What the working panel shows (a roster worker's selection while one shows), for listeners. */
+  const viewSelected = useRef<Selection>(null);
   /** The user chose something (in the list, the world or a notification). */
   const choose = useCallback(
     (s: Selection) => {
@@ -732,10 +739,44 @@ function App() {
   const forkLayout = useForkLayout();
   const filesWrap = useWrapSetting();
   const crewSideHidden = crewSide.hidden;
+  // The selected agent (a Bot's lit tile stays selected while one of its workers is viewed), and the worker from the
+  // Bot's roster shown in the working panel, while it is still in the fleet.
+  const selectedAgent =
+    selection?.type === "agent"
+      ? agents.find((a) => a.id === selection.id)
+      : undefined;
+  const botAgent = selectedAgent?.hq ? selectedAgent : undefined;
+  const rosterWorkerAgent =
+    botAgent && rosterWorker && !dispatchTarget && !addingProject
+      ? active.find((a) => a.id === rosterWorker.id && !a.hq)
+      : undefined;
+  // What the working panel shows: the roster's worker (and its subagent), else the selection.
+  const viewSelection: Selection = rosterWorkerAgent
+    ? { type: "agent", id: rosterWorkerAgent.id, ...(rosterWorker?.subagent ? { subagent: rosterWorker.subagent } : {}) }
+    : selection;
+  // A worker archived or gone from the fleet falls back to the Bot (one dispatched a moment ago may not be listed yet).
+  const rosterWorkerSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!rosterWorker) {
+      rosterWorkerSeen.current = null;
+      return;
+    }
+    if (rosterWorkerAgent) rosterWorkerSeen.current = rosterWorker.id;
+    else if (rosterWorkerSeen.current === rosterWorker.id || !botAgent) setRosterWorker(null);
+  }, [rosterWorker, rosterWorkerAgent, botAgent]);
+  // Another selection (whichever way it came: Back, a dispatch, an archive) returns the panel to it.
+  const selectionPlace = selection ? `${selection.type}:${selection.id}` : "";
+  const lastSelectionPlace = useRef(selectionPlace);
+  useEffect(() => {
+    if (lastSelectionPlace.current === selectionPlace) return;
+    lastSelectionPlace.current = selectionPlace;
+    setRosterWorker(null);
+  }, [selectionPlace]);
   // Reading an agent's conversation views it: Crew's drawer, or the session panel while it isn't hidden.
+  viewSelected.current = viewSelection;
   const viewing =
-    selection?.type === "agent" && (crewShown || (!macApp() && !floatingVisibility.collapsed))
-      ? selection.id
+    viewSelection?.type === "agent" && (crewShown || (!macApp() && !floatingVisibility.collapsed))
+      ? viewSelection.id
       : undefined;
   // As in the Paseo app, listed subagents never notify or count as unread.
   const notifying = useMemo(() => agents.filter((a) => !a.child), [agents]);
@@ -765,6 +806,31 @@ function App() {
   const { markSeen } = attention;
   const agentsNow = useRef(agents);
   agentsNow.current = agents;
+  /** Move within the working panel (a subagent, a sibling's tab): while a roster worker shows, its own navigation stays
+   *  inside the Bot's view (the Bot selected, its roster beside); otherwise as `choose`. */
+  const rosterViewRef = useRef<string | null>(null);
+  rosterViewRef.current = rosterWorkerAgent?.id ?? null;
+  /** The selected Bot's id, for listeners and async dispatches. */
+  const botAgentRef = useRef<string | null>(null);
+  botAgentRef.current = botAgent?.id ?? null;
+  /** The selected Bot's roster can show beside the working panel (set once the panel is known, below). */
+  const rosterAvailableRef = useRef(false);
+  /** Show a worker from the selected Bot's roster in the working panel, the Bot staying selected. */
+  const openRosterWorker = useCallback((id: string) => {
+    if (!botAgentRef.current) return;
+    soundEvent("selected");
+    setRosterWorker({ id });
+  }, []);
+  const chooseView = useCallback(
+    (s: Selection) => {
+      if (rosterViewRef.current && s?.type === "agent" && !agentsNow.current.find((a) => a.id === s.id)?.hq) {
+        setRosterWorker(s.subagent ? { id: s.id, subagent: s.subagent } : { id: s.id });
+        return;
+      }
+      choose(s);
+    },
+    [choose],
+  );
   /** Mark agents read here and, where the daemon flagged them, in Paseo too. */
   const markRead = useCallback(
     (ids: string[]) => {
@@ -872,10 +938,8 @@ function App() {
     else setNotice("All clear — nothing needs you right now.");
   }, [order, attentionAgents, selection, choose, rank]);
 
-  const agent =
-    selection?.type === "agent"
-      ? agents.find((a) => a.id === selection.id)
-      : undefined;
+  // The working panel's agent: a roster worker while one shows, else the selected agent (a Bot's own too).
+  const agent = rosterWorkerAgent ?? selectedAgent;
   const agentWorkspace = agent ? workspaceOf(agent) : undefined;
   const agentHasRealWorkspace = !!(
     agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
@@ -1021,10 +1085,11 @@ function App() {
     [rawLeads, workersForHQProject, stateOfAgent, sessionStatus, hostLabelOf],
   );
 
-  const hqProject = agent?.hq && !dispatchTarget && !addingProject ? projectOf(agent) : undefined;
+  // The selected Bot's scope (its roster), whichever agent the working panel shows.
+  const hqProject = botAgent && !dispatchTarget && !addingProject ? projectOf(botAgent) : undefined;
   const hqScope = useMemo(
-    () => (hqProject ? workersForHQProject(hqProject, agent) : null),
-    [hqProject, agent, workersForHQProject],
+    () => (hqProject ? workersForHQProject(hqProject, botAgent) : null),
+    [hqProject, botAgent, workersForHQProject],
   );
   const hqWorkers = hqScope?.workers ?? [];
   const hqMonitoredList = useMemo(() => {
@@ -1080,13 +1145,6 @@ function App() {
           provider: a.provider,
         });
       }
-      items.push({
-        id: rosterTabId(),
-        kind: "roster",
-        label: "Roster",
-        tooltip: "Live project roster across monitored projects and hosts",
-        ...(hqWorkers.length ? { badge: hqWorkers.length } : {}),
-      });
       items.push({
         id: memoryTabId(),
         kind: "memory",
@@ -1174,7 +1232,7 @@ function App() {
       }
     }
     return items;
-  }, [agent, wsAgents, hqProject, tiledHQ, hqWorkers.length, memoryCount, agentWorkspace?.branch, stateOfAgent, allForks, storedOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length, draftTargets]);
+  }, [agent, wsAgents, hqProject, tiledHQ, memoryCount, agentWorkspace?.branch, stateOfAgent, allForks, storedOpenTabs, agentHasRealWorkspace, agentBrowser?.tabs.length, draftTargets]);
 
   const workspaceTabIds = useMemo(() => workspaceTabs.map((t) => t.id), [workspaceTabs]);
   const rawLayout = useWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds);
@@ -1239,10 +1297,10 @@ function App() {
         : null;
 
   // When selection switches via CrewSide (its Bots too) / J-K / ⌘K, show the parent tab even for subagent conversations.
-  // Only react to actual navigation changes (never workspaceTabIds updates or mode toggles), so clicking Roster / Files / Terminal / Browser
+  // Only react to actual navigation changes (never workspaceTabIds updates or mode toggles), so clicking Memory / Files / Terminal / Browser
   // or any other tab in a pane stays on that tab just like an agent tab.
-  const selId = selection?.type === "agent" ? selection.id : undefined;
-  const selSub = selection?.type === "agent" ? selection.subagent : undefined;
+  const selId = viewSelection?.type === "agent" ? viewSelection.id : undefined;
+  const selSub = viewSelection?.type === "agent" ? viewSelection.subagent : undefined;
   const workspaceTabIdsRef = useRef(workspaceTabIds);
   workspaceTabIdsRef.current = workspaceTabIds;
   const lastSyncedByWsRef = useRef<Map<string, string>>(new Map());
@@ -1259,11 +1317,11 @@ function App() {
     const focused = activeTabInFocusedPane(current);
     const focusedP = parseTabId(focused);
     // Keep the user's active tab on initial mount of a saved layout (reload / mode switch), when already viewing
-    // a fork of this agent, or when viewing a tool/draft/roster split beside this visible agent.
+    // a fork of this agent, or when viewing a tool/draft/memory split beside this visible agent.
     if (!selSub && focusedP) {
-      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && (focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "roster" || focusedP.kind === "memory")) return;
+      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && (focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "memory")) return;
       if (focusedP.kind === "fork" && focusedP.agentId === selId) return;
-      if ((focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "roster" || focusedP.kind === "memory") && allPanes(current.root).some((p) => p.active === desired)) return;
+      if ((focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "memory") && allPanes(current.root).some((p) => p.active === desired)) return;
     }
     if (focused !== desired) {
       openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", tabs);
@@ -1369,7 +1427,7 @@ function App() {
 
   const syncSelectionForTab = useCallback((layout: WorkspaceLayout) => {
     const tab = parseTabId(activeTabInFocusedPane(layout));
-    const cur = selected.current;
+    const cur = viewSelected.current;
     let id: string;
     if (tab?.kind === "agent" || tab?.kind === "fork") {
       id = tab.agentId;
@@ -1383,7 +1441,9 @@ function App() {
       const key = tilingRef.current.wsKey;
       if (key) lastSyncedByWsRef.current.set(key, `${id}|`);
     }
-    setSelection({ type: "agent", id });
+    // A roster worker's own tabs stay inside the Bot's view.
+    if (rosterViewRef.current && !agentsNow.current.find((a) => a.id === id)?.hq) setRosterWorker({ id });
+    else setSelection({ type: "agent", id });
   }, []);
 
   // ⇧⌘F, ⇧⌘T, ⇧⌘B, ⌥⌘B, ⌘E/⇧⌘E, and ⇧⌘D (from anywhere, including the macOS app's View menu).
@@ -1427,10 +1487,9 @@ function App() {
     };
     const offNextTab = onAppCommand("workspace-next-tab", () => cycleTab(1));
     const offPrevTab = onAppCommand("workspace-prev-tab", () => cycleTab(-1));
+    // The selected Bot's attached roster: shown or tucked away.
     const offHQRoster = onAppCommand("hq-roster", () => {
-      const now = tilingRef.current;
-      if (!now.tiledHQ || !now.wsKey || !now.primaryTab) return;
-      openWorkspaceTab(now.wsKey, now.primaryTab, rosterTabId(), "active", now.initialTabs);
+      if (rosterAvailableRef.current) toggleBotRoster();
     });
     const offHQMemory = onAppCommand("hq-memory", () => {
       const now = tilingRef.current;
@@ -1560,8 +1619,8 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [crewBrowsing, agent?.id, worktreeUrl, agentTabs, browsersKnown]);
   // An open subagent conversation; gone (archived) falls back to the agent's.
-  const subagent = selection?.subagent
-    ? agent?.subagents?.find((s) => s.id === selection.subagent)
+  const subagent = viewSelection?.subagent
+    ? agent?.subagents?.find((s) => s.id === viewSelection.subagent)
     : undefined;
   const workspace =
     selection?.type === "workspace"
@@ -1645,8 +1704,8 @@ function App() {
   const contextTarget = useCallback(
     (): DispatchTarget => {
       const a =
-        selection?.type === "agent"
-          ? agents.find((x) => x.id === selection.id)
+        viewSelection?.type === "agent"
+          ? agents.find((x) => x.id === viewSelection.id)
           : undefined;
       const ws = a ? workspaceOf(a) : workspace;
       if (ws && realWorkspaceIds.has(workspaceKey(ws)))
@@ -1658,7 +1717,7 @@ function App() {
       return p ? { projectId: projectKey(p) } : {};
     },
     [
-      selection,
+      viewSelection,
       agents,
       workspaceOf,
       projectOf,
@@ -1680,11 +1739,13 @@ function App() {
   );
   // Open a New agent tab directly inside a workspace pane without replacing the tiling canvas.
   const draftSeqRef = useRef(0);
+  /** New agent tabs opened to dispatch a worker for the selected Bot (Dispatch worker, Dispatch reply…). */
+  const hqDraftTabs = useRef(new Set<TabId>());
   const openWorkspaceDraft = useCallback(
     (paneId?: string, splitRight?: boolean, target?: DispatchTarget) => {
       if (!tilingWsKey || !primaryTabId) {
         openDispatch(target);
-        return;
+        return undefined;
       }
       const tab = draftTabId(`${Date.now().toString(36)}-${++draftSeqRef.current}`);
       if (target) {
@@ -1695,6 +1756,7 @@ function App() {
       } else {
         openWorkspaceTab(tilingWsKey, primaryTabId, tab, splitRight ? "side" : "active", workspaceTabIdsRef.current);
       }
+      return tab;
     },
     [tilingWsKey, primaryTabId, openDispatch],
   );
@@ -1705,7 +1767,7 @@ function App() {
   const [githubView, setGithubView] = useState<GithubViewState | undefined>();
   // The workspace whose files and changes the Files tab shows: the selected one, or the selected agent's.
   const githubWorkspace = useMemo<SelectedWorkspace | undefined>(() => {
-    const a = selection?.type === "agent" ? agents.find((x) => x.id === selection.id) : undefined;
+    const a = viewSelection?.type === "agent" ? agents.find((x) => x.id === viewSelection.id) : undefined;
     const ws = a ? workspaceOf(a) : workspace;
     if (!ws || !realWorkspaceIds.has(workspaceKey(ws))) return undefined;
     return {
@@ -1715,7 +1777,7 @@ function App() {
       branch: ws.branch,
       pr: ws.pr ? { number: ws.pr.number, url: ws.pr.url, title: ws.pr.title } : ws.pr,
     };
-  }, [selection, agents, workspaceOf, workspace, realWorkspaceIds]);
+  }, [viewSelection, agents, workspaceOf, workspace, realWorkspaceIds]);
   // What the macOS app hears of the map’s place: the fleet is in, and where the place is.
   useMapBridge(!loading, worldFrame);
   // PR list indicators and Open Paseo agent both use the fleet's registered workspaces.
@@ -1749,8 +1811,8 @@ function App() {
   );
   // What is open, for the screen capture send panel, which opens there (capture/appCapture.ts).
   useEffect(() => {
-    if (macApp()) rememberOpenPlace(selection ? { type: selection.type, id: selection.id } : null);
-  }, [selection?.type, selection?.id]);
+    if (macApp()) rememberOpenPlace(viewSelection ? { type: viewSelection.type, id: viewSelection.id } : null);
+  }, [viewSelection?.type, viewSelection?.id]);
   // The screen capture send panel's asks (capture/appCapture.ts): the conversation it sent to, or New agent (in a
   // workspace, or a new workspace of a project) with the capture as its first message.
   useEffect(
@@ -1882,9 +1944,9 @@ function App() {
           setMaximizedPane(tilingWsKey, null);
           return;
         }
-        if (!selection?.subagent && !dispatchTarget && !addingProject) return;
+        if (!viewSelection?.subagent && !dispatchTarget && !addingProject) return;
         e.preventDefault();
-        if (selection?.subagent) return select({ ...selection, subagent: undefined });
+        if (viewSelection?.subagent) return chooseView({ ...viewSelection, subagent: undefined });
         setDispatchTarget(null);
         setAddingProject(false);
         return;
@@ -1919,7 +1981,7 @@ function App() {
           return;
         // A subagent's conversation goes back to its agent's; an agent's
         // conversation stays open.
-        if (selection?.subagent) select({ ...selection, subagent: undefined });
+        if (viewSelection?.subagent) chooseView({ ...viewSelection, subagent: undefined });
         else if (selection && selection.type !== "agent") select(null);
       } else if (key === "d") {
         e.preventDefault();
@@ -1958,6 +2020,8 @@ function App() {
     dispatchTarget,
     addingProject,
     selection,
+    viewSelection,
+    chooseView,
     select,
     step,
     nextAttention,
@@ -2110,7 +2174,7 @@ function App() {
   const addHQ = online && !loading && availableProjects.length ? () => setHQAction({ kind: "add" }) : undefined;
   // Why Add bot is off, for its tooltip in the crew list.
   const addBotUnavailable = !online ? "Paseo is offline." : !projects.length ? "Add a project (⌘K) to add a bot." : "No project’s host is online.";
-  const hqLead = agent && hqProject ? leads.find((l) => l.agent.id === agent.id) : undefined;
+  const hqLead = botAgent && hqProject ? leads.find((l) => l.agent.id === botAgent.id) : undefined;
   const [hqBusy, setHQBusy] = useState<string | null>(null);
   const openLeadFromRail = useCallback(
     (a: Agent) => {
@@ -2249,16 +2313,19 @@ function App() {
     },
     [hqProject, hqMonitoredList],
   );
+  // A worker for the selected Bot: a New agent tab in the working panel (the Bot's, or the roster worker's shown), the
+  // Bot and its roster staying beside it; once dispatched the panel shows the new worker.
   const openHQDispatch = useCallback(
     (brief?: { key: string; text: string }, splitRight = true) => {
       const target = hqDefaultDispatchTarget(brief);
-      if (tiledHQ && target) {
-        openWorkspaceDraft(undefined, splitRight, target);
+      if (tiledActive && target) {
+        const tab = openWorkspaceDraft(undefined, splitRight, target);
+        if (tab) hqDraftTabs.current.add(tab);
       } else {
         openDispatch(target);
       }
     },
-    [hqDefaultDispatchTarget, tiledHQ, openWorkspaceDraft, openDispatch],
+    [hqDefaultDispatchTarget, tiledActive, openWorkspaceDraft, openDispatch],
   );
   const hqSessionFor = useCallback(
     (targetAgent: Agent): HQSession | undefined => {
@@ -2284,9 +2351,8 @@ function App() {
         labels,
         busy,
         status: sessionStatus,
-        open: (id) => choose({ type: "agent", id }),
-        openRoster: () =>
-          openWorkspaceTab(wsKey, pTab, rosterTabId(), "active", workspaceTabIdsRef.current),
+        open: (id) => openRosterWorker(id),
+        openRoster: () => toggleBotRoster(),
         openMemory: () =>
           openWorkspaceTab(wsKey, pTab, memoryTabId(), "active", workspaceTabIdsRef.current),
         edit: canMutate ? () => setHQAction({ kind: "edit", lead }) : undefined,
@@ -2320,7 +2386,7 @@ function App() {
       hqWorkers,
       hqMonitoredList.length,
       sessionStatus,
-      choose,
+      openRosterWorker,
       spawnHQThread,
       clearHQThread,
       archiveHQThread,
@@ -2330,6 +2396,40 @@ function App() {
   );
   const hq: HQSession | undefined =
     agent && hqProject && !subagent ? hqSessionFor(agent) : undefined;
+  // The selected Bot's roster, attached between the crew list and the working panel (whichever agent that shows).
+  const botRosterHidden = useBotRosterHidden();
+  const rosterAvailable = tiledActive && !!hqProject && !!botAgent;
+  rosterAvailableRef.current = rosterAvailable;
+  const wsAgentsOfBot = useMemo(() => {
+    if (!botAgent) return [];
+    const bot = botKeyOf(botAgent);
+    return rawLeads.filter((l) => l.bot === bot).map((l) => l.agent);
+  }, [botAgent, rawLeads]);
+  const botRosterNode =
+    rosterAvailable && hqProject && botAgent ? (
+      <HQRoster
+        hqProject={hqProject}
+        monitoredList={hqMonitoredList}
+        workers={hqRosterWorkers}
+        online={online}
+        bot={{
+          agent: botAgent,
+          name: (() => {
+            const l = hqThreadLabel(botAgent, hqProject, wsAgentsOfBot);
+            return l.isDefault ? l.heading : l.threadLabel;
+          })(),
+          state: stateOfAgent(botAgent),
+          statusLabel: sessionStatus(botAgent),
+        }}
+        selectedWorkerId={rosterWorkerAgent?.id ?? null}
+        onOpenBot={() => setRosterWorker(null)}
+        onOpen={openRosterWorker}
+        onDispatch={() => openHQDispatch(undefined, false)}
+        onEditLinks={() => hqLead && setHQAction({ kind: "edit", lead: hqLead })}
+        onHide={() => setBotRosterHidden(true)}
+        onRespondPermission={(p, allow) => void respond(p, allow)}
+      />
+    ) : undefined;
   const hiddenBotIds = useHiddenBots();
   hqCmdRef.current = { spawn: hq?.spawn, clear: hq?.clear };
   // The command palette (Cmd+K): what the app's keys and buttons do, for
@@ -2418,7 +2518,7 @@ function App() {
         : []),
       // Preset prompts (settings.json) into the open conversation's message box, as its / menu does.
       // Sent at once, as the tray's buttons do (only when its {{pr}} has a pull request to name).
-      ...(live && !isArchived(a) && !selection?.subagent
+      ...(live && !isArchived(a) && !viewSelection?.subagent
         ? [
             ...presets.flatMap((p, i) => [
               {
@@ -2513,7 +2613,7 @@ function App() {
               : []),
           ]
         : []),
-      ...(asking && !selection?.subagent
+      ...(asking && !viewSelection?.subagent
         ? [
             {
               id: "toggle-question",
@@ -2763,9 +2863,13 @@ function App() {
       id: "edit-hq", page: "Command" as const, group: "Actions", label: "Edit bot instructions & linked projects…",
       keywords: "hq project lead rename link hosts cross-host instructions settings headquarters bots", run: hq.edit,
     }] : []),
-    ...(hq?.openRoster ? [{
-      id: "hq-roster", page: "Command" as const, group: "Navigate", label: "Show the bot’s project roster",
-      keywords: "hq project roster sessions workers active agents headquarters bots", run: hq.openRoster,
+    ...(rosterAvailable ? [{
+      id: "hq-roster", page: "Command" as const, group: "Navigate", label: botRosterHidden ? "Show bot roster" : "Hide bot roster",
+      keywords: "hq project roster sessions workers active agents headquarters bots sidebar toggle", run: toggleBotRoster,
+    }] : []),
+    ...(rosterAvailable && rosterWorkerAgent && botAgent ? [{
+      id: "hq-roster-bot", page: "Command" as const, group: "Navigate", label: "Show the bot’s conversation",
+      keywords: "hq bot roster back conversation lead headquarters bots", run: () => setRosterWorker(null),
     }] : []),
     ...(hq?.openMemory ? [{
       id: "hq-memory", page: "Command" as const, group: "Navigate", label: "Show bot memory",
@@ -2971,17 +3075,15 @@ function App() {
             id: "back",
             group: "Navigate",
             page: "Command" as const,
-            label: selection.subagent
+            label: viewSelection?.subagent
               ? "Back to the parent agent"
               : "Close the open item",
             keys: [["Esc"]],
             keywords: "back deselect",
             run: () =>
-              select(
-                selection.subagent
-                  ? { ...selection, subagent: undefined }
-                  : null,
-              ),
+              viewSelection?.subagent
+                ? chooseView({ ...viewSelection, subagent: undefined })
+                : select(null),
           },
         ]
       : []),
@@ -3203,7 +3305,7 @@ function App() {
           },
         ]
       : []),
-    ...(macApp() && githubWorkspace && agent && !selection?.subagent
+    ...(macApp() && githubWorkspace && agent && !viewSelection?.subagent
       ? [
           {
             id: "files-workspace-changes",
@@ -3861,8 +3963,8 @@ function App() {
       subagent={subagent}
       parentName={agentName(agent, agentWorkspace?.branch)}
       hostName={hostLabelOf(agentWorkspace ?? agent)}
-      onParent={() => choose({ type: "agent", id: agent.id })}
-      onOpen={(id) => choose({ type: "agent", id: agent.id, subagent: id })}
+      onParent={() => chooseView({ type: "agent", id: agent.id })}
+      onOpen={(id) => chooseView({ type: "agent", id: agent.id, subagent: id })}
       onNotice={setNotice}
     />
   ) : null;
@@ -3945,7 +4047,7 @@ function App() {
                         }}
                         onNewAgent={() => openDispatch()}
                         onOpenSubagent={(id) =>
-                          choose({ type: "agent", id: agent.id, subagent: id })
+                          chooseView({ type: "agent", id: agent.id, subagent: id })
                         }
                       />
                     </PeersContext.Provider>
@@ -4022,9 +4124,10 @@ function App() {
         onLayoutChange={changeWorkspaceLayout}
         onToggleMaximize={(paneId) => setMaximizedPane(tilingWsKey, paneId)}
         onResetLayout={() => resetWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds)}
-        onNewAgent={(paneId, splitRight) =>
-          openWorkspaceDraft(paneId, splitRight, tiledHQ ? hqDefaultDispatchTarget() : undefined)
-        }
+        onNewAgent={(paneId, splitRight) => {
+          const tab = openWorkspaceDraft(paneId, splitRight, tiledHQ ? hqDefaultDispatchTarget() : undefined);
+          if (tab && tiledHQ) hqDraftTabs.current.add(tab);
+        }}
         onNewHQThread={
           tiledHQ && hqLead && online
             ? (paneId, splitRight) => void spawnHQThread(hqLead, paneId, splitRight)
@@ -4034,20 +4137,6 @@ function App() {
         renderTab={(tabId, { paneId, focused, visible }) => {
           const parsed = parseTabId(tabId);
           if (!parsed) return null;
-          if (parsed.kind === "roster" && tiledHQ && hqProject) {
-            return (
-              <HQRoster
-                hqProject={hqProject}
-                monitoredList={hqMonitoredList}
-                workers={hqRosterWorkers}
-                online={online}
-                onOpen={(id) => choose({ type: "agent", id })}
-                onDispatch={() => openHQDispatch(undefined, false)}
-                onEditLinks={() => hqLead && setHQAction({ kind: "edit", lead: hqLead })}
-                onRespondPermission={(p, allow) => void respond(p, allow)}
-              />
-            );
-          }
           if (parsed.kind === "memory" && tiledHQ && agent.hq) {
             const memoryBot = botIdOf(agent);
             if (!memoryBot) return null;
@@ -4103,6 +4192,7 @@ function App() {
                 onNotice={setNotice}
                 onDispatched={async (rawId, host, dispatchedWsKey) => {
                   const id = rawId ? agentClientId(rawId, host) : undefined;
+                  const dispatchBot = botAgentRef.current;
                   soundEvent("dispatched");
                   setDraftTargets((prev) => {
                     if (!(tabId in prev)) return prev;
@@ -4110,11 +4200,18 @@ function App() {
                     delete rest[tabId];
                     return rest;
                   });
-                  if (tiledHQ) {
+                  if (hqDraftTabs.current.has(tabId) || tiledHQ) {
+                    hqDraftTabs.current.delete(tabId);
                     closeWorkspaceTab(tilingWsKey, primaryTabId, tabId, workspaceTabIdsRef.current);
                     await refresh();
-                    openWorkspaceTab(tilingWsKey, primaryTabId, rosterTabId(), "active", workspaceTabIdsRef.current);
-                    setNotice("Dispatched worker — now live in Project roster.");
+                    // Still the same Bot: watch the new worker in the panel, the Bot and its roster beside it.
+                    if (id && botAgentRef.current && botAgentRef.current === dispatchBot) {
+                      setRosterWorker({ id });
+                      setBotRosterHidden(false);
+                      setNotice("Dispatched worker — now live in the roster.");
+                    } else if (id && !botAgentRef.current) {
+                      setSelection({ type: "agent", id });
+                    }
                     return;
                   }
                   if (id && dispatchedWsKey === tilingWsKey) {
@@ -4187,7 +4284,7 @@ function App() {
                       });
                     }}
                     onNewAgent={() => openWorkspaceDraft(paneId, false, tiledHQ ? hqDefaultDispatchTarget() : undefined)}
-                    onOpenSubagent={(subId) => choose({ type: "agent", id: tabAgent.id, subagent: subId })}
+                    onOpenSubagent={(subId) => chooseView({ type: "agent", id: tabAgent.id, subagent: subId })}
                   />
                 </PeersContext.Provider>
               </AgentTileDecor>
@@ -4301,6 +4398,7 @@ function App() {
                 select={choose}
                 detail={detailView}
                 tiledWorkspace={tiledWorkspaceNode}
+                botRoster={botRosterNode}
                 onFocusAgent={focusAgentTab}
                 onOpenFork={openForkTab}
                 focusedFork={focusedFork}

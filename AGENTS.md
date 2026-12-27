@@ -223,9 +223,24 @@ and GitHub publication; report the published version and release link.
   While any are tucked away the head says "N hidden", which shows them in the grid dimmed until "Hide" (right-click → Show in Bots
   unhides one). The list's search finds every bot, hidden ones too, and filters bots and sessions together; ↑/↓ and J/K walk the
   tiles shown, then the sessions, as shown (←/→ and ↑/↓ move across and down the grid). Command keeps one selection (`selection` in main): a bot opens in place (`openLead`) with its tiling
-  (`tiledHQ` is a tiled agent whose `agent.hq` is set): its sibling threads, the Roster tab (`HQRoster`; a worker opens in
-  Command), the Memory tab (below), `HQTools` and `HQMenu` (Bot options: Edit bot instructions & linked projects, New bot
-  thread, Clear, Personality & memories, Reset bot, Remove bot, Dispatch reply). Add bot requires an explicit project and provider, with optional name, model and instructions.
+  (`tiledHQ` is a tiled agent whose `agent.hq` is set): its sibling threads, the Memory tab (below), `HQTools` and `HQMenu`
+  (Bot options: Edit bot instructions & linked projects, New bot thread, Clear, Personality & memories, Show or hide the
+  roster, Reset bot, Remove bot, Dispatch reply).
+  The bot's roster (the user's ask: it was a Roster tab) is a sidebar attached between the crew list and the working panel
+  whenever a bot is selected (`HQRoster`, CrewCommand's `botRoster`, `.crew-bot-roster` in `crew.css`, sidebar styles in `hq.css`):
+  the bot pinned on top (its robot, name and state; `aria-current` while its own conversation shows), then its workers by
+  state, the one shown marked. Picking a worker keeps the bot the selection (its tile lit) and the roster open, and swaps
+  only the working panel to the worker's own workspace (its conversation, tabs, Files, Terminal, Browser, forks,
+  subagents, ⌘E and its ⌘K entries): main's `rosterWorker` (`{id, subagent?}`), `botAgent` (the selection: roster, `hqProject`,
+  `hqScope`, `hqLead`) and `agent`/`viewSelection` (the panel: the worker, else the selection; `viewing` marks the worker read).
+  Navigation inside a worker's panel (a subagent, a tab of its workspace) goes through `chooseView`, staying in the bot's view.
+  The bot's row, or its tile again, returns the panel to the bot; any other selection, or the worker archived or gone,
+  clears it. Dispatch worker (the roster, the pane's +) and Dispatch reply… open a New agent tab in the working panel
+  (`hqDraftTabs`); once dispatched the panel shows the new worker. The roster is resized on its right edge (220–440 px,
+  280 by default, `crew:botRosterWidth`) and tucked away by its header's button, the bot header's sessions pill (a toggle)
+  or ⌘K "Show bot roster" / "Hide bot roster" (`hq-roster`), kept as `crew:botRosterHidden` (`crew/botRosterStore.ts`);
+  its width adds to `--crew-side`, so the panel and the native terminal and browser step right of it (`notifyTileLayout`).
+  ⌘K "Show the bot’s conversation" (`hq-roster-bot`) while a worker shows. A saved layout's old `roster` tab is pruned. Add bot requires an explicit project and provider, with optional name, model and instructions.
   The daemon label `paseo-command.hq` holds the project ID on that host. Ordinary archive protects a bot's conversation and its
   workspace. Reset bot replaces it and Remove bot archives it, both after confirmation. ⌘K's bot entries (page Command) keep
   `hq` among their keywords. Only bots get `hqPrompt` and a current project roster on sends (`src/hqContext.ts`, up to 40 names and statuses).

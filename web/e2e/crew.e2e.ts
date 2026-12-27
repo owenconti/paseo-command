@@ -922,7 +922,7 @@ test("the crew list holds each agent's forks and subagents, folded; each opens i
   await page.context().close();
 });
 
-test("Bots sit above the sessions in Command's crew list: add one, open it in place with its Roster and tools, edit and link, dispatch, and remove", async () => {
+test("Bots sit above the sessions in Command's crew list: add one, open it in place with its roster sidebar and tools, view a worker beside the bot, edit and link, dispatch, and remove", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
   const otherProject = fleet.projects[1];
@@ -1004,9 +1004,21 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   assert.equal(await sessions.filter({ hasText: "Scout" }).count(), 0);
   assert.ok((await botCards.first().boundingBox())!.y < (await sessions.first().boundingBox())!.y, "bots above sessions");
   assert.ok((await page.locator(".crew-map .badge", { hasText: /ready/i }).count()) >= 1);
-  // A bot's workspace has the Roster tab beside Files, Terminal and Browser.
-  await page.locator('.crew-map .wt-tab[data-tab-id="roster"]').waitFor();
+  // A bot's workspace has Files, Terminal and Browser, and no Roster tab: its roster is a sidebar attached between the
+  // crew list and the working panel.
   await page.locator('.crew-map .wt-tab[data-tab-id="tool:files"]').waitFor();
+  assert.equal(await page.locator('.crew-map .wt-tab[data-tab-id="roster"]').count(), 0);
+  const roster = page.locator(".crew-bot-roster");
+  await roster.waitFor();
+  const [sideBox, rosterBox, panelBox] = await Promise.all([
+    side.boundingBox(),
+    roster.boundingBox(),
+    page.locator(".crew-map .wt-workspace").first().boundingBox(),
+  ]);
+  assert.ok(rosterBox!.x >= sideBox!.x + sideBox!.width - 2, "the roster sits right of the crew list");
+  assert.ok(panelBox!.x >= rosterBox!.x + rosterBox!.width - 2, "the working panel sits right of the roster");
+  const botRow = roster.locator(".hq-roster-bot");
+  assert.equal(await botRow.getAttribute("aria-current"), "true");
   await page.locator('.crew-map .wt-tab[data-tab-id="tool:terminal"]').waitFor();
   await page.locator('.crew-map .wt-tab[data-tab-id="tool:browser"]').waitFor();
   // No misplaced local-checkout "+" button or Archive button on a bot.
@@ -1025,16 +1037,53 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   assert.equal(await side.getByText("No matching agents.").count(), 0);
   await search.fill("");
 
-  // The session pulse button opens the Roster tile; a worker opens right here in Command.
-  await page.locator(".hq-sessions-btn").click();
-  await page.locator(".hq-roster").waitFor();
-  await page.locator(".hq-worker-card").first().waitFor();
-  await page.locator(".hq-worker-main").first().click();
-  await sessions.and(page.locator("[aria-current=true]")).waitFor();
-  assert.equal(await botCards.first().getAttribute("aria-current"), null);
-  // Its card takes you back to the bot's conversation.
+  // A worker in the roster: the bot stays selected and the roster stays, only the working panel swaps to the worker's
+  // conversation and its workspace's tabs (no Memory tab).
+  const workerCard = roster.locator(".hq-worker-card").first();
+  await workerCard.waitFor();
+  const workerId = (await workerCard.getAttribute("data-agent"))!;
+  const workerTab = page.locator(`.crew-map .wt-tab[data-tab-id="agent:${encodeURIComponent(workerId)}"]`);
+  const memoryTab = page.locator('.crew-map .wt-tab[data-tab-id="memory"]');
+  await memoryTab.waitFor();
+  await workerCard.locator(".hq-worker-main").click();
+  await workerTab.waitFor();
+  await waitFor(() => workerCard.locator(".hq-worker-main").getAttribute("aria-current"), (v) => v === "true", "worker marked");
+  assert.equal(await botCards.first().getAttribute("aria-current"), "true");
+  assert.equal(await botRow.getAttribute("aria-current"), null);
+  assert.equal(await memoryTab.count(), 0);
+  assert.equal(await title.count(), 0);
+  assert.equal(await sessions.and(page.locator("[aria-current=true]")).count(), 0);
+  await roster.waitFor();
+  // The roster's Bot row takes the panel back to the bot's conversation and Memory tab.
+  await botRow.click();
+  await title.waitFor();
+  await memoryTab.waitFor();
+  assert.equal(await botRow.getAttribute("aria-current"), "true");
+  // So does the bot's tile in the crew list.
+  await workerCard.locator(".hq-worker-main").click();
+  await workerTab.waitFor();
   await botCards.first().click();
   await title.waitFor();
+  await memoryTab.waitFor();
+  // The roster tucks away (its ×), and comes back from the sessions pill and ⌘K.
+  await roster.getByRole("button", { name: "Hide roster" }).click();
+  await roster.waitFor({ state: "hidden" });
+  await page.locator(".hq-sessions-btn").click();
+  await roster.waitFor();
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("hide bot roster");
+  await palette(page).getByRole("option", { name: /Hide bot roster/ }).click();
+  await roster.waitFor({ state: "hidden" });
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("show bot roster");
+  await palette(page).getByRole("option", { name: /Show bot roster/ }).click();
+  await roster.waitFor();
+  // A regular session has no roster beside it.
+  await sessions.first().click();
+  await roster.waitFor({ state: "hidden" });
+  await botCards.first().click();
+  await title.waitFor();
+  await roster.waitFor();
 
   // Bot options: Edit renames & links another project in place, without archiving.
   await page.getByRole("button", { name: "Bot options" }).click();
@@ -1074,12 +1123,13 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   assert.equal(requests[2].projectId, project.projectId);
   assert.equal(requests[2].prompt, "Add keyboard shortcuts for Files.");
   assert.ok(requests[2].branch);
-  // Stays with the bot and surfaces the Roster tab after dispatch.
-  await page.locator(".hq-roster").waitFor();
+  // Stays with the bot, its roster beside, and shows the new worker in the working panel.
+  await roster.locator(".hq-worker-card[data-selected]").waitFor();
+  assert.equal(await botCards.first().getAttribute("aria-current"), "true");
   assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:draft:dispatch")), JSON.stringify("Unrelated draft"));
 
-  // Back to Scout's tab, and remove the bot from its menu.
-  await page.locator('.crew-map .wt-tab[data-kind="agent"] .wt-tab-btn').first().click();
+  // Back to Scout from the roster, and remove the bot from its menu.
+  await botRow.click();
   await title.waitFor();
   await page.getByRole("button", { name: "Bot options" }).click();
   await page.getByRole("menuitem", { name: "Remove bot…" }).click();
@@ -1088,6 +1138,47 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   assert.equal(requests[3].remove, true);
   // There's no Crew map to go to.
   assert.equal(await side.getByRole("button", { name: "Show the crew map" }).count(), 0);
+  await page.context().close();
+});
+
+test("Bots: a roster worker's subagent opens inside the bot's view, and an archived worker falls back to the bot", async () => {
+  const fleet = structuredClone(dungeon);
+  const project = fleet.projects[0];
+  const base = { ...fleet.agents[0], projectId: project.projectId, hq: true, status: "closed", unread: false };
+  delete (base as { subagents?: unknown }).subagents;
+  fleet.agents.push({ ...base, id: "a-hq-scout", name: "Scout", createdAt: "2026-12-18T10:00:00Z" });
+  const page = await open({ mac: true, fleet });
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  const bot = page.locator(".crew-side-bot").first();
+  await bot.click();
+  const roster = page.locator(".crew-bot-roster");
+  await roster.waitFor();
+  // A worker with subagents: its subagent opens in the working panel, the bot still selected and the roster beside.
+  const worker = roster.locator(".hq-worker-card", { hasText: "api agent 1" });
+  const workerId = (await worker.getAttribute("data-agent"))!;
+  await worker.locator(".hq-worker-main").click();
+  await page.locator(".crew-map .subagents-trigger").click();
+  await page.locator(".crew-map .subagent-row").first().click();
+  await page.locator(".crew-map .subagent-session").waitFor();
+  assert.equal(await bot.getAttribute("aria-current"), "true");
+  assert.equal(await worker.locator(".hq-worker-main").getAttribute("aria-current"), "true");
+  await roster.waitFor();
+  // Back to the worker from its subagent, still in the bot's view.
+  await page.locator(".crew-map .subagent-back").click();
+  await page.locator(".crew-map .subagent-session").waitFor({ state: "detached" });
+  await page.locator(`.crew-map .wt-tab[data-tab-id="agent:${encodeURIComponent(workerId)}"]`).waitFor();
+  assert.equal(await bot.getAttribute("aria-current"), "true");
+  // An idle worker archived: the panel falls back to the bot.
+  const idle = roster.locator(".hq-worker-card", { hasText: "api agent 2" });
+  const idleId = (await idle.getAttribute("data-agent"))!;
+  await idle.locator(".hq-worker-main").click();
+  await page.locator(`.crew-map .wt-tab[data-tab-id="agent:${encodeURIComponent(idleId)}"][data-selected]`).waitFor();
+  await page.locator(".crew-map .session-tools").getByRole("button", { name: "Archive agent" }).click();
+  await page.locator(".inline-confirm").getByRole("button", { name: "Archive agent" }).click();
+  await page.getByRole("heading", { name: `${project.name} · Scout` }).waitFor();
+  await page.locator('.crew-map .wt-tab[data-tab-id="memory"]').waitFor();
+  assert.equal(await roster.locator(".hq-roster-bot").getAttribute("aria-current"), "true");
+  assert.equal(await roster.locator(`.hq-worker-card[data-agent="${idleId}"]`).count(), 0);
   await page.context().close();
 });
 
@@ -1499,7 +1590,7 @@ test("Bots: several threads per project as cards above the sessions, clear/resta
   assert.doesNotMatch((await heading.textContent()) ?? "", new RegExp(`${project.name}\\s*·\\s*${project.name}`));
   assert.equal(await page.getByRole("button", { name: "Archive bot thread" }).count(), 0);
 
-  // A bot's subagents stay inside its tab. Managing roster/tool tabs never changes the bot's threads.
+  // A bot's subagents stay inside its tab. Managing tool tabs never changes the bot's threads.
   const leadTab = page.locator('.crew-map .wt-tab[data-tab-id="agent:a-hq-1"]');
   await page.locator(".crew-map .subagents-trigger").click();
   await page.locator(".crew-map .subagent-row").first().click();
@@ -1523,11 +1614,11 @@ test("Bots: several threads per project as cards above the sessions, clear/resta
   await waitFor(() => Promise.resolve(requests.length), (n) => n === 1, "spawned thread");
   assert.equal(requests[0].spawn, true);
   assert.equal(requests[0].from, "a-hq-1");
-  // Two cards in the Bots section, the second "Project · Bot 2"; the tab bar has both threads + ONE Roster tab.
+  // Two cards in the Bots section, the second "Project · Bot 2"; the tab bar has both threads and no Roster tab.
   await waitFor(() => botCards.count(), (n) => n === 2, "two bot cards");
   assert.equal(((await botCards.nth(1).locator(".crew-side-bot-name").textContent()) ?? "").trim(), `${project.name} · Bot 2`);
   assert.equal(await page.locator('.crew-map .wt-tab[data-kind="agent"]').count(), 2);
-  assert.equal(await page.locator('.crew-map .wt-tab[data-tab-id="roster"]').count(), 1);
+  assert.equal(await page.locator('.crew-map .wt-tab[data-tab-id="roster"]').count(), 0);
   // Several threads surface the 1-click Archive bot thread button.
   await page.getByRole("button", { name: "Archive bot thread" }).waitFor();
 

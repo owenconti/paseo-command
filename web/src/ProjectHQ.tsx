@@ -39,6 +39,7 @@ import { botConfigKey, botIdOf, isBotId, monitoredProjects, type HQConfigMap } f
 import { loadBotMemory, useBotMemory } from "./botMemoryStore";
 import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
 import { notifyTileLayout } from "./tiling/store";
+import { useBotRosterHidden } from "./crew/botRosterStore";
 import "./hq.css";
 import { setBotHidden, useHiddenBots } from "./crew/hiddenBots";
 
@@ -122,6 +123,7 @@ export type HQSession = {
   busy?: boolean;
   status: (a: Agent) => string;
   open: (id: string) => void;
+  /** Show or hide the attached roster sidebar. */
   openRoster?: () => void;
   /** Show the bot's Memory tab (its personality and memories). */
   openMemory?: () => void;
@@ -142,6 +144,7 @@ export type HQSession = {
 /** Compact live session pulse + Dispatch reply action inside the HQ conversation header. */
 export function HQTools({ hq }: { hq: HQSession }) {
   const { pulse } = hq;
+  const rosterHidden = useBotRosterHidden();
   return (
     <div className="hq-tools">
       {pulse.total > 0 ? (
@@ -150,7 +153,8 @@ export function HQTools({ hq }: { hq: HQSession }) {
           className="hq-sessions-btn"
           data-attention={pulse.attention > 0 || undefined}
           onClick={hq.openRoster}
-          data-tip="Open the Project roster tile"
+          aria-pressed={hq.openRoster ? !rosterHidden : undefined}
+          data-tip={rosterHidden ? "Show the bot roster" : "Hide the bot roster"}
         >
           <Users size={12} aria-hidden="true" />
           <span>
@@ -191,7 +195,7 @@ export function HQTools({ hq }: { hq: HQSession }) {
   );
 }
 
-/** Overflow menu (`⋯`) in HQ's top toolbar row for Edit, Roster, Reset, and Remove. */
+/** Overflow menu (`⋯`) in HQ's top toolbar row for Edit, the roster sidebar, Reset, and Remove. */
 export function HQMenu({ hq }: { hq: HQSession }) {
   const [open, setOpen] = useState(false);
   const hidden = useHiddenBots().includes(hq.botId);
@@ -292,7 +296,7 @@ export function HQMenu({ hq }: { hq: HQSession }) {
               }}
             >
               <Users size={13} aria-hidden="true" />
-              <span>Open project roster</span>
+              <span>Show or hide the roster</span>
             </button>
           )}
           {hq.openMemory && (
