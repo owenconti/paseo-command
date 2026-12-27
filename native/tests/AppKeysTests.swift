@@ -132,10 +132,10 @@ do {
     assert(!github.isHidden && !activity.isHidden)
     assert(github.toolTip?.hasSuffix("(⌘2, ⌘`)") == true && activity.toolTip?.hasSuffix("(⌘3, ⌘`)") == true)
     assert(find("HQ", in: modeBar) == nil && find("Command", in: modeBar)?.toolTip?.hasSuffix("(⌘1, ⌘`)") == true)
-    // The Crew map lights Command's tab (it's reached from Command).
-    modeBar.mode = .crew
-    assert(modeBar.state()["lit"] as? String == "command", "\(modeBar.state())")
+    // Command lights its tab, Settings (the gear's) none; there's no Crew mode any more (a saved `crew` is no mode).
     modeBar.mode = .command
+    assert(modeBar.state()["lit"] as? String == "command", "\(modeBar.state())")
+    assert(Mode(rawValue: "crew") == nil && Mode.allCases == [.command, .github, .activity, .settings])
     modeBar.activityUnread = 4
     assert(activity.title.hasSuffix("4"))
     modeBar.activityUnread = 0

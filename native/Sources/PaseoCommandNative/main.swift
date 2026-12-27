@@ -208,7 +208,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   let id = try? String(contentsOfFile: (info as NSString).deletingPathExtension + ".capture", encoding: .utf8) else { return }
             self.capture.openPanel(id.trimmingCharacters(in: .whitespacesAndNewlines))
         }
-        listen("com.paseo.command.native.crew") { [weak self] in self?.main?.show(.crew) }
         listen("com.paseo.command.native.command") { [weak self] in self?.main?.show(.command) }
         listen("com.paseo.command.native.github") { [weak self] in self?.main?.show(.github) }
         listen("com.paseo.command.native.activity") { [weak self] in self?.main?.show(.activity) }
@@ -423,8 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let main else { return false }
         switch item.action {
         case #selector(showMode(_:)):
-            let tab = main.mode == .crew ? Mode.command : main.mode
-            item.state = item.representedObject as? String == tab.rawValue ? .on : .off
+            item.state = item.representedObject as? String == main.mode.rawValue ? .on : .off
             return (item.representedObject as? String).flatMap(Mode.init(rawValue:)).map(main.shownModes.contains) ?? false
         case #selector(toggleMode):
             item.title = "Next: " + main.shownModes.map(\.title).joined(separator: ", ")

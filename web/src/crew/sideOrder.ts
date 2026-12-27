@@ -1,7 +1,7 @@
 /**
  * The crew list's order as it shows (CrewSide.tsx: its groups and sort, folded groups left out), as agent ids, while
  * it shows; null otherwise. J/K, ↑/↓ and ‹ › in main walk it then, so the next agent is the card below (the user's
- * ask: they walked the map's roster, which the list's sort by last prompt doesn't follow).
+ * ask: they walked the roster, which the list's sort by last prompt doesn't follow).
  */
 import { useSyncExternalStore } from "react";
 

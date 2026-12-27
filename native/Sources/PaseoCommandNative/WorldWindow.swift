@@ -152,7 +152,7 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         }
         placeModeBar()
         // Where the user left it, across launches and app restarts.
-        if options.info == nil, let saved = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)), saved != .crew {
+        if options.info == nil, let saved = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)) {
             DispatchQueue.main.async { self.show(saved) }
         }
         // The old terminal panel's saved state (`terminalOpen`, `terminalDock`, its sizes) is left alone, unread.
@@ -261,9 +261,8 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
             case "activity": show(.activity)
             case "settings": show(.settings)
             case "settings-close": if mode == .settings { show(beforeSettings) }
-            // HQ was blended into Command (its leads are the crew list's Bots).
-            case "hq": show(.command)
-            case "crew": show(.crew)
+            // HQ was blended into Command (its leads are the crew list's Bots), and the Crew map was removed.
+            case "hq", "crew": show(.command)
             case "command": show(.command)
             case "reload": (NSApp.delegate as? AppDelegate)?.reloadApp(nil)
             case "check-updates": Updater.shared?.checkNow()

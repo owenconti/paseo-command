@@ -12,7 +12,7 @@ export type SideItem = {
   active?: string;
   project?: { key: string; name: string };
   host: { key: string; name: string; local: boolean };
-  /** The map's order: its place among the agents (host, project, workspace, age). */
+  /** The roster's order: its place among the agents (host, project, workspace, age). */
   order: number;
 };
 export type SideGroupOf<T> = { key: string; label: string; items: T[]; groups?: SideGroupOf<T>[] };
@@ -54,7 +54,7 @@ function bucket<T extends SideItem>(items: T[], group: Exclude<SideGroup, "none"
     g.first = Math.min(g.first, item.order);
     groups.set(key, g);
   }
-  // Projects by name (as the map has them within a host), "Without a project" last; hosts in the map's (the user's) order.
+  // Projects by name (as the roster has them within a host), "Without a project" last; hosts in the user's order.
   return [...groups.values()]
     .sort((a, b) =>
       group === "project" ? (a.key === "project:" ? 1 : b.key === "project:" ? -1 : a.label.localeCompare(b.label, undefined, { sensitivity: "base" })) : a.first - b.first,

@@ -29,15 +29,15 @@ macOS may ask you to confirm that you want to open an app downloaded from the in
 Connect and authenticate your hosts in Paseo first. Paseo Command reads those
 connections from Paseo's daemon.
 
-- Browse **Hosts** and **Projects**, or select a workspace or agent on the map.
+- Pick an agent or bot in **Command**'s crew list, grouped by project, status or host.
 - Open an agent to read its conversation and send messages.
 - Use **New agent** to start work in a project or worktree.
 - Press **⌘K** to find actions in the command palette, including navigation and settings.
 
-Alongside the map and conversations, the app includes your own editor (nvim, say) and a
+Alongside the crew list and conversations, the app includes your own editor (nvim, say) and a
 browser beside each agent's conversation, pull request status, an Activity feed of GitHub and
 Linear notifications and a GitHub view. Other links open in your default browser.
-The map requires the macOS app; conversations and panels also work in a regular browser.
+The crew list, conversations and panels also work in a regular browser.
 
 ## Bots
 
@@ -45,8 +45,8 @@ A bot watches over one project. In **Command**, the crew list keeps your bots in
 **Bots** section above your sessions. Click its **+** (or ⌘K **Add bot…**), pick a
 project and provider, then choose a model, name and instructions. Only projects you
 set up get a bot. Clicking a bot's card opens its conversation right there, beside
-its **Roster** of the project's sessions. The map button in the crew list opens the
-**Crew map**.
+its **Roster** of the project's sessions. Bots show as tiles that fill the list's width,
+up to three across.
 
 Discuss an idea, ask about other sessions, or say “Dispatch this plan to a new
 agent.” With Paseo tools, a bot can start the work directly. **Dispatch reply…** lets

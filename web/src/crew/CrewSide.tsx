@@ -1,18 +1,17 @@
-/** The crew as a list down the Command tab's left (the user's ask: a persistent sidebar beside the conversation; the Crew
- *  tab keeps the map). After Paseo's app and T3 Code: no host level; its agents grouped by project (across hosts, by
+/** The crew as a list down Command's left (the user's ask: a persistent sidebar beside the conversation). After Paseo's app and T3 Code: no host level; its agents grouped by project (across hosts, by
  *  name), status, host or not at all, optionally then by a second of those (Host then Project…), most recently active
  *  first or as created (its Display menu, ⌘K; `sideStore.ts`).
  *  Each agent is a card in the look of the strip above the message box: its robot with its glow, mark and drones, its
  *  name, its state in its colour and its model, what it is doing with a bar while it runs, its workspace (when not its
  *  own name), host (when not this Mac) and how long ago it was active, on a wash of its state's colour, its workspace's
- *  medallions in its corner. What is open is marked and kept in view; a click opens it, as the map's does. ⌘S (and ⌘K)
+ *  medallions in its corner. What is open is marked and kept in view; a click opens it. ⌘S (and ⌘K)
  *  hides or shows the list; its right edge resizes it.
  *  Above the sessions, pinned whatever the Display menu says, the Bots (HQ leads, blended into Command from the old HQ
- *  tab): a grid of compact tiles, one per active thread (its robot and name; the rest on hover), its + adding a bot (the
- *  HQ dialog). A bot can be hidden (right-click, Bot options, ⌘K; `hiddenBots.ts`): it comes back while active or open,
+ *  tab): a grid of compact tiles, one per active thread (its robot and name; the rest on hover), filling the list's width
+ *  up to three across (one bot shown takes the whole row, two half each), its + adding a bot (the HQ dialog). A bot can be hidden (right-click, Bot options, ⌘K; `hiddenBots.ts`): it comes back while active or open,
  *  and the head's "N hidden" shows the rest, dimmed. The search filters both, hidden bots too. */
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, Eye, EyeOff, Map as MapIcon, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Check, ChevronDown, Eye, EyeOff, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
@@ -48,8 +47,6 @@ type Props = {
   /** Add a bot (the HQ dialog), else why it can't be added now (its tooltip). */
   onAddBot?: () => void;
   addBotUnavailable?: string;
-  /** Show the Crew map. */
-  onShowMap?: () => void;
   /** The open agent's key, marked. */
   selected: string | null;
   open: (key: string) => void;
@@ -70,6 +67,9 @@ type Props = {
   /** Its cards' keys in the order shown (folded groups left out), or null as it goes. */
   onOrder?: (keys: string[] | null) => void;
 };
+
+/** The Bots grid's most columns: fewer bots shown fill the width between them. */
+export const BOT_COLS = 3;
 
 /** What ↑/↓ walk: the Bot tiles, cards, group heads and tree rows, in the order shown. */
 const ROWS = ".crew-side-bot, .crew-side-card, .crew-side-group-head, .crew-tree-row";
@@ -130,7 +130,7 @@ export function CrewSide(props: Props) {
   const hiddenIds = useHiddenBots();
   const [reveal, setReveal] = useState(false);
   const list = useRef<HTMLDivElement>(null);
-  // What is open stays in view (chosen here, on the map, with J/K, ⌘K or a notification).
+  // What is open stays in view (chosen here, with J/K, ⌘K or a notification).
   useEffect(() => {
     if (props.selected) list.current?.querySelector(`[data-key="${CSS.escape(props.selected)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [props.selected, group, then]);
@@ -145,7 +145,12 @@ export function CrewSide(props: Props) {
     const inGrid = at >= 0 && current.classList.contains("crew-side-bot");
     if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !inGrid) return;
     e.preventDefault();
+    // In the grid the arrows only move the keyboard (by the tiles' places, however many columns show): J/K's stepping
+    // (main.tsx, which takes ↓/↑/→/← too) walks the list's order, not the grid's rows, so it doesn't follow.
+    if (inGrid) e.stopPropagation();
     let next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : at < 0 ? 0 : at + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1);
+    // ←/→ step through the tiles in reading order (on to the next row's first), never off the grid.
+    if (inGrid && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !rows[next]?.classList.contains("crew-side-bot")) next = at;
     if (inGrid && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       // The nearest row above or below, then the tile in it nearest across (the rows below the grid are full width).
       const from = current.getBoundingClientRect();
@@ -459,11 +464,6 @@ export function CrewSide(props: Props) {
             <SquarePen size={14} aria-hidden="true" />
           </button>
         )}
-        {props.onShowMap && (
-          <button type="button" className="crew-side-hide crew-side-map" aria-label="Show the crew map" data-tip="Crew map" onClick={props.onShowMap}>
-            <MapIcon size={14} aria-hidden="true" />
-          </button>
-        )}
         <div className="crew-side-menu-wrap" ref={menuRef}>
           <button
             className="crew-side-hide"
@@ -530,7 +530,12 @@ export function CrewSide(props: Props) {
                 <Plus size={13} aria-hidden="true" />
               </button>
             </div>
-            {!botsShut && botTiles.length > 0 && <div className="crew-side-bots-grid">{botTiles.map(botTile)}</div>}
+            {!botsShut && botTiles.length > 0 && (
+              // As many columns as tiles, up to three: they always fill the list's width.
+              <div className="crew-side-bots-grid" style={{ "--bot-cols": Math.min(botTiles.length, BOT_COLS) } as CSSProperties}>
+                {botTiles.map(botTile)}
+              </div>
+            )}
             {!botsShut && allBots.length > 0 && !botTiles.length && !q && (
               <p className="crew-side-bots-empty">Every bot is hidden. They come back here while they work or need you.</p>
             )}

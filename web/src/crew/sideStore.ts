@@ -12,7 +12,7 @@ export const SIDE = { width: 300, min: 240, max: 480 };
 
 /** By project (across hosts, by name: the default), by state (those needing you first), by host, or not at all. */
 export type SideGroup = "project" | "status" | "host" | "none";
-/** Your most recent message first (the default), or as the map has them (oldest first). */
+/** Your most recent message first (the default), or as created (oldest first). */
 export type SideSort = "recent" | "created";
 export const SIDE_GROUPS: { value: SideGroup; label: string }[] = [
   { value: "project", label: "Project" },

@@ -5,16 +5,16 @@ import { useIntegrations } from "./integrationSettings";
 import { activityEnabled, type Integrations } from "./integrations";
 
 /** What stands in the map's place in the macOS app (its mode bar's tabs):
- * Command (its crew list with the Bots above the sessions, the open conversation, and the Crew map), or what the page draws itself: GitHub (pull requests), Activity (GitHub and
+ * Command (its crew list with the Bots above the sessions, and the open conversation), or what the page draws itself: GitHub (pull requests), Activity (GitHub and
  * Linear notifications together) and Settings (the bar's gear, not a tab). (The Linear tab was
- * removed: an old `linear` mode shows the map; so were Files, Terminal and Conquer, your editor and the agent's browser
- * beside its conversation having their places.) */
-export type AppMode = "crew" | "command" | "activity" | "github" | "settings";
+ * removed: an old `linear` mode shows Command; so were Files, Terminal and Conquer, your editor and the agent's browser
+ * beside its conversation having their places; so was the Crew map: an old `crew` mode is Command.) */
+export type AppMode = "command" | "activity" | "github" | "settings";
 
 /** The tabs in the mode bar's order (`Mode.tabs` in `native/…/ModeBar.swift`). */
 const TABS = ["command", "github", "activity"] as const;
 /** Every side the app reports, Settings (the gear's) among them. */
-const MODES: AppMode[] = [...TABS, "settings", "crew"];
+const MODES: AppMode[] = [...TABS, "settings"];
 
 /** The page's tabs whose integration is on. */
 export const appTabs = (i: Integrations) => ({ github: i.github, activity: activityEnabled(i) });
@@ -29,9 +29,9 @@ export function shownModes(i: Integrations): AppMode[] {
 export const modeKey = (i: Integrations, mode: AppMode): string[] => ["⌘", String(shownModes(i).indexOf(mode) + 1)];
 
 /** Browser tabs use the same mode event as the native bar. */
-export function showMode(mode: "command" | "crew") {
+export function showMode(mode: "command") {
   if (macApp()) postAppMenu(mode);
-  else window.dispatchEvent(new CustomEvent("paseo:mode", { detail: { mode: mode === "crew" ? "command" : mode } }));
+  else window.dispatchEvent(new CustomEvent("paseo:mode", { detail: { mode } }));
 }
 
 export function useAppMode(): AppMode {
@@ -40,13 +40,14 @@ export function useAppMode(): AppMode {
     configureAppIntegrations(appTabs(integrations));
     if (loaded) askAppMode();
   }, [integrations, loaded]);
-  // The native app restores its last tab (it says so as it loads). In a browser the map and conversation share Command.
+  // The native app restores its last tab (it says so as it loads). A browser starts on Command.
   const [mode, setMode] = useState<AppMode>("command");
   useEffect(() => {
     const receive = (event: Event) => {
       const raw = (event as CustomEvent).detail?.mode;
-      // HQ was blended into Command (its leads are the crew list's Bots): an old app's or page's `hq` is Command.
-      const next = raw === "hq" ? "command" : raw;
+      // HQ was blended into Command (its leads are the crew list's Bots), and the Crew map removed: an old app's or
+      // page's `hq` or `crew` is Command.
+      const next = raw === "hq" || raw === "crew" ? "command" : raw;
       if (MODES.includes(next)) setMode(next);
     };
     window.addEventListener("paseo:mode", receive);

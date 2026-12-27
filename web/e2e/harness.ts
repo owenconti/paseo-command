@@ -648,24 +648,23 @@ export const detailOf = (
   ...extra,
 });
 
-/** A mocked macOS app (a test's `window.webkit`) switches between its Crew and Command tabs as the page asks
- * (`postAppMenu("crew" | "command")`), as the real app does: the page opens on Crew and an agent it opens moves it to
- * Command; asked (`mode`), it says the tab it shows. Set wherever the test sets `window.webkit`, before or after this runs. */
+/** A mocked macOS app (a test's `window.webkit`) switches to its Command tab as the page asks (`postAppMenu("command")`),
+ * as the real app does (an old `hq` or `crew` ask is Command too: the HQ tab and the Crew map are gone); asked (`mode`), it
+ * says the tab it shows. Set wherever the test sets `window.webkit`, before or after this runs. */
 const ANSWER_MODES = `(() => {
   let value;
-  // As the app restores the tab the user left: the conversation when the page opens on an agent, else the crew.
-  let mode = new URLSearchParams(location.search).has("agent") ? "command" : "crew";
+  let mode = "command";
   const tell = () => setTimeout(() => window.dispatchEvent(new CustomEvent("paseo:mode", { detail: { mode } })));
-  // The tab a test switched to itself (GitHub, Settings…) is the one shown: only Crew and Command are this one's to switch.
-  window.addEventListener("paseo:mode", (e) => { if (e.detail && typeof e.detail.mode === "string") mode = e.detail.mode; });
+  // The tab a test switched to itself (GitHub, Settings…) is the one shown: only Command is this one's to switch to.
+  window.addEventListener("paseo:mode", (e) => { if (e.detail && typeof e.detail.mode === "string") mode = e.detail.mode === "crew" || e.detail.mode === "hq" ? "command" : e.detail.mode; });
   const wrap = (v) => {
     const h = v && v.messageHandlers && v.messageHandlers.paseoWorld;
     if (h && !h.__modes) {
       const post = h.postMessage.bind(h);
       h.postMessage = (m) => {
         post(m);
-        if (m && m.type === "menu" && (m.action === "hq" || m.action === "crew" || m.action === "command") && (mode === "hq" || mode === "crew" || mode === "command")) { mode = m.action; tell(); }
-        if (m && m.type === "mode" && (mode === "hq" || mode === "crew" || mode === "command")) tell();
+        if (m && m.type === "menu" && (m.action === "hq" || m.action === "crew" || m.action === "command") && mode === "command") tell();
+        if (m && m.type === "mode" && mode === "command") tell();
       };
       h.__modes = true;
     }

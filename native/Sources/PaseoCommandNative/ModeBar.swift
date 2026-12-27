@@ -1,18 +1,18 @@
 import AppKit
 
 /// The main pages: Command (the open conversation with its Bots and sessions list beside it, its editor, terminal and
-/// browser, and the Crew map), or what the page draws itself: GitHub (pull requests),
+/// browser), or what the page draws itself: GitHub (pull requests),
 /// Activity (GitHub and Linear notifications together) and Settings (the bar's gear, not a tab). (The Linear, Files,
 /// Terminal and Conquer tabs were removed at the user's request: an agent's files and terminal are its workspace's
 /// editor beside its conversation, and its browser is beside it too. A saved `linear`, `files`, `terminal` or
 /// `conquer` mode is no mode, so Command shows. The HQ tab was blended into Command, its leads now the crew list's
-/// Bots: a saved `hq` mode, or an `hq` menu action, is Command too.)
+/// Bots: a saved `hq` mode, or an `hq` menu action, is Command too. So is a saved `crew` mode or a `crew` action: the
+/// Crew map was removed at the user's request.)
 enum Mode: String, CaseIterable {
-    case command, github, activity, settings, crew
+    case command, github, activity, settings
 
     var title: String {
         switch self {
-        case .crew: "Crew"
         case .command: "Command"
         case .github: "GitHub"
         case .activity: "Activity"
@@ -21,7 +21,6 @@ enum Mode: String, CaseIterable {
     }
     var symbol: String {
         switch self {
-        case .crew: "map"
         case .command: "bubble.left.and.bubble.right"
         case .github: "arrow.triangle.pull"
         case .activity: "bell"
@@ -38,7 +37,6 @@ enum Mode: String, CaseIterable {
     /// What it shows; the bar's tooltip adds its keys (`keys(at:)`).
     var tip: String {
         switch self {
-        case .crew: "The crew: every host, project, workspace and agent"
         case .command: "Your bots and sessions, the open conversation and its tools"
         case .github: "Pull requests, in the map's place"
         case .activity: "GitHub and Linear notifications together, in the map's place"
@@ -344,8 +342,8 @@ final class ModeBar: NSView {
         if let name = sender.identifier?.rawValue { onAction?(name, sender) }
     }
 
-    /// The tab lit for the side shown: the Crew map is reached from Command, so Command's.
-    var litTab: Mode? { mode == .crew ? .command : Mode.tabs.contains(mode) ? mode : nil }
+    /// The tab lit for the side shown (none for Settings, the gear's).
+    var litTab: Mode? { Mode.tabs.contains(mode) ? mode : nil }
 
     /// What the page says the tools show (its `barState` message).
     func apply(_ state: [String: Any]) {

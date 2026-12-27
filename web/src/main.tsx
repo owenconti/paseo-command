@@ -130,7 +130,7 @@ import { TiledForkPane } from "./forks/ForkPane";
 import { setForkLayout, useForkLayout } from "./forks/layoutSetting";
 import { FILES_ASK_EVENT, askFilesTab, type FilesAsk } from "./code/filesAsks";
 import { useOpenAgentMode } from "./agentModeStore";
-import { CrewMap } from "./crew/CrewMap";
+import { CrewCommand } from "./crew/CrewCommand";
 import { Session } from "./Session";
 import { LastMessageContext } from "./composer/LastMessage";
 import { SubagentSession } from "./Subagents";
@@ -225,7 +225,6 @@ import { PeersContext, type Peers } from "./peers";
 installNativeLinks();
 // The palette's page for each of the mode bar's places (its entries for the page on screen win ties).
 const MODE_PAGES: Record<AppMode, Page> = {
-  crew: "Command",
   command: "Command",
   activity: "Activity",
   github: "GitHub",
@@ -722,11 +721,9 @@ function App() {
   useEffect(() => {
     if (macApp()) postBrowserHost(browserTools);
   }, [browserTools]);
-  // Crew, the map, on the Command tab (a chat app in the map's place, in a browser too): its drawer is where what is
-  // open shows, and the session panel is gone while it does. Beside the other tabs the session panel shows it instead.
-  // The macOS app opens the map from Command (its crew list's Crew map button, ⌘K). A browser shows the map and conversation together.
-  const crewShown = (appMode === "crew" || appMode === "command") && !settingsShown;
-  const crewPlace: "map" | "conversation" | "both" = !macApp() ? "both" : appMode === "crew" ? "map" : "conversation";
+  // Command (in a browser too): the crew list and what is open beside it, and the session panel is gone while it shows.
+  // Beside the other tabs the session panel shows what is open instead.
+  const crewShown = appMode === "command" && !settingsShown;
   const crewSide = useCrewSide();
   // The crew list's trees of forks and subagents (SideTree.tsx): how many show, and how many are unfolded.
   const crewTrees = useTreeCounts();
@@ -737,7 +734,7 @@ function App() {
   const crewSideHidden = crewSide.hidden;
   // Reading an agent's conversation views it: Crew's drawer, or the session panel while it isn't hidden.
   const viewing =
-    selection?.type === "agent" && ((crewShown && crewPlace !== "map") || (!macApp() && !floatingVisibility.collapsed))
+    selection?.type === "agent" && (crewShown || (!macApp() && !floatingVisibility.collapsed))
       ? selection.id
       : undefined;
   // As in the Paseo app, listed subagents never notify or count as unread.
@@ -887,7 +884,6 @@ function App() {
   // workspace adds its Roster tab and its sibling threads.
   const tiledActive =
     crewShown &&
-    crewPlace !== "map" &&
     !!agent &&
     !dispatchTarget &&
     !addingProject;
@@ -1242,7 +1238,7 @@ function App() {
         ? "browser"
         : null;
 
-  // When selection switches via CrewSide (its Bots too) / CrewMap / J-K / ⌘K, show the parent tab even for subagent conversations.
+  // When selection switches via CrewSide (its Bots too) / J-K / ⌘K, show the parent tab even for subagent conversations.
   // Only react to actual navigation changes (never workspaceTabIds updates or mode toggles), so clicking Roster / Files / Terminal / Browser
   // or any other tab in a pane stays on that tab just like an agent tab.
   const selId = selection?.type === "agent" ? selection.id : undefined;
@@ -1868,8 +1864,8 @@ function App() {
         target.blur();
         return;
       }
-      // On Crew, Escape closes what is open beside the map (a subagent goes back to its agent first), once menus,
-      // pickers and previews in it have closed.
+      // On Command, Escape leaves a subagent for its agent, and New agent or Add project unstarted, once menus,
+      // pickers and previews in it have closed; the conversation itself stays open.
       if (
         crewShown &&
         e.key === "Escape" &&
@@ -1886,19 +1882,11 @@ function App() {
           setMaximizedPane(tilingWsKey, null);
           return;
         }
-        // The macOS app’s Command tab stays open. Esc only leaves a
-        // subagent for its agent, and New agent or Add project unstarted, back to what was open.
-        if (crewPlace === "conversation" && !selection?.subagent && !dispatchTarget && !addingProject) return;
+        if (!selection?.subagent && !dispatchTarget && !addingProject) return;
         e.preventDefault();
         if (selection?.subagent) return select({ ...selection, subagent: undefined });
-        if (crewPlace === "conversation") {
-          setDispatchTarget(null);
-          setAddingProject(false);
-          return;
-        }
         setDispatchTarget(null);
         setAddingProject(false);
-        select(null);
         return;
       }
       if (editing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -2032,10 +2020,10 @@ function App() {
       ),
     [archiveJobs],
   );
-  /** Confirm archiving a workspace. `keep` leaves the selection (archiving from Crew's map keeps what is open). */
-  const openArchive = (w: Workspace, keep = false) => {
+  /** Confirm archiving a workspace. */
+  const openArchive = (w: Workspace) => {
     if (isArchiving(workspaceKey(w))) return;
-    if (!keep) select({ type: "workspace", id: workspaceKey(w) });
+    select({ type: "workspace", id: workspaceKey(w) });
     setDispatchTarget(null);
     setArchiveWorkspace(w);
   };
@@ -2122,10 +2110,6 @@ function App() {
   const addHQ = online && !loading && availableProjects.length ? () => setHQAction({ kind: "add" }) : undefined;
   // Why Add bot is off, for its tooltip in the crew list.
   const addBotUnavailable = !online ? "Paseo is offline." : !projects.length ? "Add a project (⌘K) to add a bot." : "No project’s host is online.";
-  const showMap = () => {
-    if (!macApp()) select(null);
-    showMode("crew");
-  };
   const hqLead = agent && hqProject ? leads.find((l) => l.agent.id === agent.id) : undefined;
   const [hqBusy, setHQBusy] = useState<string | null>(null);
   const openLeadFromRail = useCallback(
@@ -2565,7 +2549,6 @@ function App() {
   };
   // The mode bar's tabs shown, in order, for ⌘`'s entry.
   const modeNames: Record<AppMode, string> = {
-    crew: "crew",
     command: "Command",
     activity: "Activity",
     github: "GitHub",
@@ -3016,16 +2999,16 @@ function App() {
     ...(tiledActive ? browserEntries : []),
     // The top bar's glance: each count's menu.
     ...glanceEntries,
-    // Crew's host order (drag a host's head, or ⌥↑ / ⌥↓ on it): each host a step earlier or later, and back to the fleet's.
+    // The hosts' order (the crew list's host groups, J/K): each host a step earlier or later, and back to the fleet's.
     ...(crewShown && shownHosts.length > 1
       ? shownHosts.flatMap((key, i) => {
           const name = (key === "local" ? hosts.find((h) => h.local) : hosts.find((h) => h.serverId === key))?.label ?? key;
           return [
             ...(i > 0
-              ? [{ id: `host-earlier-${key}`, group: "Actions", page: "Command" as const, label: `Move host “${name}” earlier`, keywords: "reorder order hosts crew up first drag", run: () => stepHost(key, -1) }]
+              ? [{ id: `host-earlier-${key}`, group: "Actions", page: "Command" as const, label: `Move host “${name}” earlier`, keywords: "reorder order hosts crew list up first", run: () => stepHost(key, -1) }]
               : []),
             ...(i < shownHosts.length - 1
-              ? [{ id: `host-later-${key}`, group: "Actions", page: "Command" as const, label: `Move host “${name}” later`, keywords: "reorder order hosts crew down last drag", run: () => stepHost(key, 1) }]
+              ? [{ id: `host-later-${key}`, group: "Actions", page: "Command" as const, label: `Move host “${name}” later`, keywords: "reorder order hosts crew list down last", run: () => stepHost(key, 1) }]
               : []),
           ];
         })
@@ -3075,8 +3058,8 @@ function App() {
             keywords,
             run: () => postAppMenu(action),
           })),
-          // The crew list beside the Command tab's conversation (CrewSide.tsx), where it is (CrewMap's `sideHere`).
-          ...(crewShown && crewPlace === "conversation"
+          // The crew list beside the Command tab's conversation (CrewSide.tsx), where it is (CrewCommand.tsx).
+          ...(crewShown
             ? [
                 {
                   id: "crew-sidebar",
@@ -3139,18 +3122,6 @@ function App() {
                       },
                     ].filter((c) => c !== false)
                   : []),
-              ]
-            : []),
-          ...(appMode !== "crew"
-            ? [
-                {
-                  id: "crew-show",
-                  group: "App",
-                  page: "Command" as const,
-                  label: "Show the crew map",
-                  keywords: "crew map agents hosts projects workspaces mode tab",
-                  run: () => postAppMenu("crew"),
-                },
               ]
             : []),
           ...(appMode !== "command"
@@ -4317,7 +4288,7 @@ function App() {
         {native && (
           <div className="native-world-frame" ref={worldFrame}>
             {crewShown && (
-              <CrewMap
+              <CrewCommand
                 hosts={hosts}
                 projects={projects}
                 workspaces={workspaces}
@@ -4334,16 +4305,10 @@ function App() {
                 onOpenFork={openForkTab}
                 focusedFork={focusedFork}
                 empty={detailEmpty}
-                place={crewPlace}
-                onShowMap={showMap}
                 onAddBot={addHQ}
                 addBotUnavailable={addBotUnavailable}
-                onShowConversation={() => postAppMenu("command")}
-                loaded={!loading}
                 blocked={confirming}
                 onNewAgent={() => openDispatch()}
-                onArchive={(w) => openArchive(w, true)}
-                archiving={archiving}
               />
             )}
             {integrations.github && appMode === "github" && (

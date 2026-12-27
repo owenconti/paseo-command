@@ -115,12 +115,10 @@ test("dismissed questions stay dismissed for that reply", async () => {
 test("an agent whose reply waits on you shows so in the crew", async () => {
   const w = world([{ text: V1, kind: "yes_no" }]);
   const { page, close } = await open(w);
-  // Its conversation is open in focus (the map aside): back on the map, its robot says so.
-  const node = page.locator('.crew-node[data-state="asking"]');
-  await node.waitFor({ state: "attached" });
-  await page.locator(".crew-focus-back").click();
-  await node.waitFor();
-  assert.match((await node.textContent()) ?? "", /Reply waits on you/);
+  // Its conversation is open beside the crew list: its card there says so.
+  const card = page.locator('.crew-side-card[data-state="asking"]');
+  await card.waitFor();
+  assert.match((await card.textContent()) ?? "", /Reply waits on you/);
   await close();
 });
 
@@ -129,7 +127,7 @@ test("a reply that waits on nothing doesn't show so", async () => {
   const { page, close } = await open(w);
   await waitFor(() => w.posts.find((p) => p.path === "/api/agents/a1/asks"));
   await sleep(500);
-  assert.equal(await page.locator('.crew-node[data-state="asking"]').count(), 0);
+  assert.equal(await page.locator('.crew-side-card[data-state="asking"]').count(), 0);
   await close();
 });
 

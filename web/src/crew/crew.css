@@ -1,5 +1,5 @@
-/* The Crew map (CrewMap.tsx): a chat app in the map's place, in the panels' own tokens (Galaxy, or Light). The robots'
-   state colours are the map's (STATE_TILE in web/src/model/fleet.ts), the same in either theme. */
+/* Command (CrewCommand.tsx): the crew list and what is open beside it, in the map's place, in the panels' own tokens
+   (Galaxy, or Light). The robots' state colours are STATE_TILE's (web/src/model/fleet.ts), the same in either theme. */
 .crew-map {
   --crew-running: #3fbf86;
   --crew-approval: #ef9b1b;
@@ -129,302 +129,13 @@
   inset: 0;
 }
 
-/* The map: hosts, their projects, and each project's workspaces as panels of robots. */
-.crew-board {
-  /* Its own width decides how its tiles are laid out (below). */
-  container: crew-board / inline-size;
-  flex: 1;
-  min-width: 0;
-  overflow-y: auto;
-  padding: 22px 28px 40px;
-  outline: none;
-}
-.crew-board-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px 40px;
-  margin-bottom: 6px;
-}
-/* The title, with the glance beside it when there is one. New agent, Add project and finding things are ⌘K's. */
-.crew-board-title {
-  flex: 0 1 auto;
-  min-width: min(200px, 100%);
-}
-.crew-board-title h2 {
-  margin: 0;
-  font-size: var(--fs-xl);
-  color: var(--text-strong);
-}
-.crew-board-title p {
-  margin: 3px 0 0;
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-}
-.crew-fold {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-  padding: 0;
-}
-.crew-host {
-  position: relative;
-  margin-top: 22px;
-}
-/* Hosts reorder by dragging their heads (hostOrder.ts): a grip shows in the margin on hover, the one dragged dims, and
-   a bar marks where it would land, before or after the host under the pointer (reading order). */
-.crew-host-head[draggable="true"] {
-  cursor: grab;
-}
-.crew-host-grip {
-  position: absolute;
-  left: -16px;
-  color: var(--text-4);
-  opacity: 0;
-  transition: opacity 120ms ease-out;
-  pointer-events: none;
-}
-.crew-host-head:hover .crew-host-grip,
-.crew-host-head:focus-within .crew-host-grip {
-  opacity: 0.8;
-}
-.crew-host[data-dragging] {
-  opacity: 0.45;
-}
-.crew-host[data-drop]::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--accent);
-  pointer-events: none;
-}
-.crew-host[data-drop="before"]::before {
-  left: -9px;
-}
-.crew-host[data-drop="after"]::before {
-  right: -9px;
-}
-.crew-host-head {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 4px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-.crew-fold {
-  gap: 5px;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  color: inherit;
-}
-.crew-fold svg {
-  transition: rotate var(--dur-1, 120ms) ease;
-}
-.crew-fold[aria-expanded="false"] svg {
-  rotate: -90deg;
-}
-.crew-fold.small {
-  width: 18px;
-  height: 26px;
-  color: var(--text-4);
-}
-.crew-offline {
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--fill);
-  color: var(--text-3);
-  letter-spacing: 0.02em;
-  text-transform: none;
-}
-.crew-host[data-offline] .crew-ws {
-  opacity: 0.75;
-}
-.crew-project-head {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  margin-bottom: 8px;
-}
-.crew-head.project {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crew-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.crew-head:hover {
-  background: var(--row-hover);
-}
-.crew-head.project {
-  padding: 2px 8px 2px 4px;
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
-  color: var(--text-strong);
-}
-/* One grid of equal columns for the whole map (`--crew-cols`, from the map's width and a one-robot card's: CrewMap.tsx
-   `columnsFor`). Hosts, their projects and the projects' cards are subgrids of it, so every card keeps to the same
-   columns: a card spans as many as it has robots (at most all of them), never its text's length; a project the
-   columns its cards need, a host its projects' (`hostSpans` in roster.ts). So small hosts and projects sit side by
-   side rather than each taking a row; at each level items fill holes left earlier (dense), so only a row's end may
-   stay open. A row's cards are one height; inside, the tiles grow to fill their card. */
-.crew-hosts {
-  --crew-tile: 198px;
-  display: grid;
-  grid-template-columns: repeat(var(--crew-cols, 1), minmax(0, 1fr));
-  grid-auto-flow: row dense;
-  align-items: start;
-  column-gap: 14px;
-  row-gap: 26px;
-  margin-top: 22px;
-}
-.crew-hosts > .crew-host {
-  margin-top: 0;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: subgrid;
-  grid-auto-flow: row dense;
-  align-items: start;
-  column-gap: 14px;
-  row-gap: 18px;
-}
-.crew-hosts .crew-host-head {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin: 0;
-}
-.crew-hosts .crew-host-head .crew-fold {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crew-project {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: subgrid;
-  column-gap: 14px;
-}
-.crew-project-head {
-  grid-column: 1 / -1;
-}
-.crew-workspaces {
-  grid-column: 1 / -1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: subgrid;
-  grid-auto-flow: row dense;
-  align-items: stretch;
-  gap: 14px;
-}
-.crew-ws {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  overflow: hidden;
-}
-.crew-ws.camp {
-  border-style: dashed;
-  background: transparent;
-}
-.crew-head.workspace,
-.crew-ws-head {
-  /* Takes the card's width, never sets it. */
-  width: 0;
-  min-width: 100%;
-  min-height: 44px;
-  padding: 9px 12px;
-  border-radius: 0;
-  border-bottom: 1px solid var(--line-soft);
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-.crew-ws-head {
-  display: flex;
-  align-items: center;
-  color: var(--text-3);
-}
-/* A workspace's head and its Archive beside it (shown while the card is hovered or the button has the keyboard). */
-.crew-ws-top {
-  display: flex;
-  align-items: stretch;
-  min-width: 0;
-  border-bottom: 1px solid var(--line-soft);
-}
-.crew-ws-top .crew-head.workspace {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  border-bottom: 0;
-}
-.crew-ws-archive {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  border: 0;
-  background: transparent;
-  color: var(--text-4);
-  opacity: 0;
-  cursor: pointer;
-}
-.crew-ws:hover .crew-ws-archive,
-.crew-ws-archive:focus-visible {
-  opacity: 1;
-}
-.crew-ws-archive:hover:not(:disabled) {
-  background: var(--row-hover);
-  color: var(--red-text);
-}
-.crew-ws-archive:disabled {
-  cursor: default;
-}
-.crew-ws-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-}
 .crew-medals {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   flex: none;
 }
-/* While Probe reviews the workspace's pull request: a ring turning around its medallion, the card's edge in Probe's
-   blue, its head tinted and a light sweeping across it as a scanner's. Reduced motion keeps the ring, tint and edge, still. */
+/* While Probe reviews the workspace's pull request: a ring turning around its medallion. Reduced motion keeps it still. */
 .crew-probe-reviewing {
   position: relative;
   display: inline-grid;
@@ -442,222 +153,22 @@
   animation: crew-spin 1.2s linear infinite;
   pointer-events: none;
 }
-.crew-ws.probe-reviewing {
-  border-color: rgb(44 143 208 / 0.7);
-  box-shadow: 0 0 0 1px rgb(44 143 208 / 0.25), 0 0 22px -4px rgb(44 143 208 / 0.55);
-}
-.crew-ws.probe-reviewing .crew-ws-top {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(90deg, rgb(44 143 208 / 0.16), rgb(44 143 208 / 0.06));
-  border-bottom-color: rgb(44 143 208 / 0.45);
-}
-/* The sweep: a band of light crossing the head, and its bright edge along the head's foot. */
-.crew-ws.probe-reviewing .crew-ws-top::before,
-.crew-ws.probe-reviewing .crew-ws-top::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  width: 35%;
-  pointer-events: none;
-  animation: crew-slide 2s ease-in-out infinite;
-}
-.crew-ws.probe-reviewing .crew-ws-top::before {
-  top: 0;
-  bottom: 0;
-  background: linear-gradient(90deg, transparent, rgb(95 184 240 / 0.22), transparent);
-}
-.crew-ws.probe-reviewing .crew-ws-top::after {
-  bottom: -1px;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, #8fd0ff, transparent);
-}
-.crew-ws-empty {
-  margin: 0;
-  padding: 18px 12px;
-  color: var(--text-4);
-  font-size: var(--fs-sm);
-  text-align: center;
-}
-.crew-nodes {
-  flex: 1;
-  align-content: start;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  padding: 2px 10px 10px;
-}
-.crew-node {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  flex: 1 1 var(--crew-tile, 198px);
-  min-width: 0;
-  padding: 8px 10px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: center;
-  cursor: pointer;
-}
-/* A soft wash of its state's colour, as the strip above the message box has. */
-.crew-node {
-  --crew-wash: 180deg;
-  background: linear-gradient(var(--crew-wash), color-mix(in srgb, var(--crew-state) 11%, transparent), transparent 75%) border-box no-repeat;
-}
-.crew-node:hover {
-  background: var(--row-hover);
-  border-color: color-mix(in srgb, var(--crew-state) 45%, var(--line));
-}
-.crew-node:is([data-state="failed"], [data-state="approval"], [data-state="question"], [data-state="asking"]) {
-  border-color: color-mix(in srgb, var(--crew-state) 55%, transparent);
-  background: linear-gradient(var(--crew-wash), color-mix(in srgb, var(--crew-state) 20%, transparent), color-mix(in srgb, var(--crew-state) 5%, transparent)) border-box no-repeat;
-}
-.crew-node .crew-portrait {
-  margin-bottom: 6px;
-}
-.crew-node-text {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-  max-width: 100%;
-}
-.crew-node-name {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  max-width: 100%;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  line-height: 1.3;
-  min-height: 2.6em;
-  color: var(--text-strong);
-  overflow-wrap: anywhere;
-}
-/* As the strip above the message box: a dot and the state in its colour, the model, what it is doing, its bar. */
-.crew-node-status {
-  display: flex;
-  align-items: center;
-  gap: 4px 8px;
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-.crew-node-status i {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--crew-state);
-}
-.crew-node-status b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--crew-state);
-  font-weight: var(--fw-semibold);
-}
-.crew-node-status span {
-  flex: none;
-}
-.crew-node:is([data-state="running"], [data-state="approval"], [data-state="question"], [data-state="asking"], [data-state="failed"]) .crew-node-status i {
-  animation: crew-pulse 1.4s ease-in-out infinite;
-}
-.crew-node[data-state="idle"] .crew-node-status b,
-.crew-node[data-state="offline"] .crew-node-status b {
-  color: var(--text-3);
-}
-.crew-node-work {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-}
-.crew-node .crew-progress {
-  width: min(160px, 80%);
-  margin-top: 2px;
-  visibility: hidden;
-}
-.crew-node .crew-progress[data-on] {
-  visibility: visible;
-}
-/* An unread reply: a gold dot before its name. */
-.crew-node .crew-unread {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin: 0 6px 1px 0;
-  border-radius: 50%;
-  background: var(--crew-done);
-  vertical-align: middle;
-}
-.crew-node[aria-current="true"] {
-  background: var(--row-selected);
-  border-color: var(--accent-line);
-}
-.crew-head[aria-current="true"] {
-  background: var(--row-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.crew-node:focus-visible,
-.crew-head:focus-visible,
-.crew-fold:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
 .crew-shimmer {
   color: var(--text-2) !important;
   animation: crew-shimmer 2.4s ease-in-out infinite;
 }
 
-/* The conversation's side. */
-/* What is open (a conversation, New agent, a workspace or project) stands beside the map, on its right; on a narrow
-   window over it. Esc closes it (main.tsx). The frame is the window's width here: Crew has no side panel. */
+/* What is open (a conversation, New agent, a workspace or project) fills what the crew list leaves; with the tools
+   shown, it stands on the left (its right edge resizing it) and they fill the right. */
 .crew-drawer {
   position: relative;
   display: flex;
   flex-direction: column;
   flex: none;
-  width: var(--crew-drawer, clamp(440px, 46%, 760px));
-  min-width: 360px;
-  max-width: calc(100% - 320px);
+  width: 100%;
+  min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--line-strong);
   background: var(--panel);
-  box-shadow: -12px 0 32px -18px rgb(0 0 0 / 55%);
-  animation: crew-drawer-in 0.16s var(--ease-out, ease-out);
-}
-@keyframes crew-drawer-in {
-  from {
-    opacity: 0;
-    translate: 24px 0;
-  }
-}
-/* Its left edge resizes it (ResizeEdge, which sits on a parent's right edge by default). */
-.crew-drawer > .resize-edge {
-  left: -5px;
-  right: auto;
-}
-@media (max-width: 900px) {
-  .crew-drawer {
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: min(100%, var(--crew-drawer, 560px));
-    min-width: 0;
-    max-width: none;
-    z-index: 1;
-  }
 }
 .crew-detail {
   flex: 1;
@@ -885,20 +396,6 @@
   outline: 2px solid var(--focus);
 }
 
-/* Narrow: smaller nodes, one workspace a row. */
-@container crew (max-width: 640px) {
-  .crew-board {
-    padding: 16px 14px 32px;
-  }
-  .crew-ws {
-    min-width: 0;
-    width: 100%;
-  }
-  .crew-hosts {
-    --crew-tile: 192px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .crew-map .crew-bot,
   .crew-map .crew-bot *,
@@ -915,109 +412,19 @@
   .crew-map .crew-progress i,
   .crew-map .crew-stage-state i,
   .crew-side-card-state i,
-  .crew-probe-reviewing::before,
-  .crew-ws.probe-reviewing .crew-ws-top::before,
-  .crew-ws.probe-reviewing .crew-ws-top::after {
+  .crew-probe-reviewing::before {
     animation: none !important;
   }
-  .crew-ws.probe-reviewing .crew-ws-top::before,
-  .crew-ws.probe-reviewing .crew-ws-top::after {
-    display: none;
-  }
 }
 
-/* Without room for the tall tiles side by side (the map narrowed by the conversation beside it, a small window), each
-   tile lies on its side: the robot smaller on the left, its name and state beside it; wider, and much shorter. */
-@container crew-board (max-width: 960px) {
-  .crew-hosts {
-    --crew-tile: 300px;
-  }
-  .crew-node {
-    --crew-wash: 90deg;
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-    min-height: 74px;
-    padding: 6px 12px 6px 6px;
-    text-align: left;
-  }
-  .crew-node-name {
-    min-height: 0;
-  }
-  .crew-node .crew-portrait {
-    margin-bottom: 0;
-    zoom: 0.66;
-  }
-  .crew-node-text {
-    align-items: flex-start;
-    flex: 1;
-  }
-  /* The bar runs the text's full width, to the tile's right edge. */
-  .crew-node .crew-progress {
-    align-self: stretch;
-    width: auto;
-  }
-}
-/* The board narrow (the conversation beside it, a small window): the title, its buttons and the filter each a row. */
-@container crew-board (max-width: 640px) {
-  .crew-board-title {
-    flex-basis: 100%;
-  }
-}
-@container crew-board (max-width: 420px) {
-  .crew-ws {
-    width: 100%;
-  }
-  .crew-node {
-    flex-basis: 100%;
-  }
-}
-
-/* A folded host's or project's tally (Tally in CrewMap.tsx): its agents by state, a dot in the state's colour and the count. */
-.crew-tally {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: 6px;
-  letter-spacing: 0;
-  text-transform: none;
-  font-weight: var(--fw-medium);
-}
-.crew-tally-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 18px;
-  padding: 0 7px 0 6px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--crew-state, var(--crew-idle)) 14%, transparent);
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-.crew-tally-item i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--crew-state, var(--crew-idle));
-}
-.crew-tally-item[data-state="idle"] {
-  background: var(--fill);
-}
-
-
-/* Focus (CrewMap's `focus`: an agent open): the map steps aside (kept, with its scroll), the conversation stands on the
-   left and its tools (the files, CrewFiles.tsx; the browser, BoardBrowser.tsx) fill the right under their tabs, below a
-   strip back to the crew and to the other robots. The chat column's width, `--crew-chat`, is set on the map's frame,
-   where the tools (its siblings) read it too. */
-.crew-map[data-focus] {
-  padding-top: var(--crew-strip, 40px);
+/* The frame: the crew list on the left (its width `--crew-side`, 0 while hidden), what is open beside it. The chat
+   column's width beside its tools, `--crew-chat`, is set on the frame, where the tools (its siblings) read it too. */
+.crew-map {
   padding-left: var(--crew-side, 0px);
 }
-/* The macOS app's Command tab with nothing open: the map aside, a word in its place. */
+/* Command with nothing open: a word in its place. */
 .crew-command-empty {
-  /* The map's frame is a flex row: the word fills what the crew list leaves, so it's centred there. */
+  /* The frame is a flex row: the word fills what the crew list leaves, so it's centred there. */
   flex: 1;
   min-width: 0;
   display: grid;
@@ -1036,115 +443,19 @@
   color: var(--text-2);
   font-size: var(--fs-md);
 }
-.crew-command-empty .page-btn {
-  margin-top: 10px;
-}
-.crew-map[data-focus] > .crew-drawer {
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  border-left: 0;
-  box-shadow: none;
-  animation: none;
-}
-.crew-map[data-focus][data-tools] > .crew-drawer {
+.crew-map[data-tools] > .crew-drawer {
   width: clamp(380px, var(--crew-chat, 42%), calc(100% - 360px));
   border-right: 1px solid var(--line-strong);
 }
-.crew-map[data-focus] > .crew-drawer > .resize-edge {
+.crew-drawer > .resize-edge {
   left: auto;
   right: -5px;
-}
-.crew-focus-strip {
-  position: absolute;
-  z-index: 3;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 40px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
-.crew-focus-back {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 10px 0 7px;
-  border: 1px solid var(--line-mid);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-}
-.crew-focus-back:hover {
-  background: var(--row-hover);
-  color: var(--text-strong);
-}
-.crew-focus-others {
-  display: flex;
-  gap: 4px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
-}
-.crew-focus-agent {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  max-width: 190px;
-  height: 24px;
-  padding: 0 9px 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-3);
-  font: inherit;
-  font-size: var(--fs-xs);
-  cursor: pointer;
-}
-.crew-focus-agent span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crew-focus-agent i {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--crew-state);
-}
-.crew-focus-agent:hover {
-  background: var(--row-hover);
-  color: var(--text);
-}
-/* Those that need you read first and stand out. */
-.crew-focus-agent:is([data-state="approval"], [data-state="question"], [data-state="asking"], [data-state="failed"]) {
-  border-color: color-mix(in srgb, var(--crew-state) 45%, transparent);
-  background: color-mix(in srgb, var(--crew-state) 10%, transparent);
-  color: var(--text-strong);
-}
-.crew-focus-agent:is([data-state="approval"], [data-state="question"], [data-state="asking"], [data-state="failed"]) i {
-  animation: crew-pulse 1.4s ease-in-out infinite;
-}
-.crew-focus-agent[data-state="done"] {
-  color: var(--text-2);
 }
 /* The tools' tabs, over the right of the conversation. */
 .crew-tool-tabs {
   position: absolute;
   z-index: 3;
-  top: var(--crew-strip, 40px);
+  top: 0;
   left: calc(var(--crew-side, 0px) + clamp(380px, var(--crew-chat, calc((100% - var(--crew-side, 0px)) * 0.42)), calc(100% - var(--crew-side, 0px) - 360px)) + 1px);
   right: 0;
   display: flex;
@@ -1197,53 +508,44 @@
   background: var(--row-hover);
   color: var(--text-strong);
 }
-/* The tools themselves: right of the conversation, under their tabs; filled, over all of it, under the strip. */
-.crew-map[data-focus] ~ .crew-files.beside,
-.crew-map[data-focus] ~ .board-browser.crew.beside {
-  top: calc(var(--crew-strip, 40px) + 32px);
+/* The tools themselves: right of the conversation, under their tabs; filled, over all of it. */
+.crew-map ~ .crew-files.beside,
+.crew-map ~ .board-browser.crew.beside {
+  top: 32px;
   left: calc(var(--crew-side, 0px) + clamp(380px, var(--crew-chat, calc((100% - var(--crew-side, 0px)) * 0.42)), calc(100% - var(--crew-side, 0px) - 360px)) + 1px);
   right: 0;
   border-right: 0;
 }
-.crew-map[data-focus] ~ .crew-files.filled,
-.crew-map[data-focus] ~ .board-browser.crew.filled {
-  top: var(--crew-strip, 40px);
+.crew-map ~ .crew-files.filled,
+.crew-map ~ .board-browser.crew.filled {
+  top: 0;
   left: var(--crew-side, 0px);
   right: 0;
 }
 @media (max-width: 900px) {
   /* Narrow: the conversation takes the width; the tools, when shown, lie over it. */
-  .crew-map[data-focus] > .crew-drawer,
-  .crew-map[data-focus][data-tools] > .crew-drawer {
-    position: relative;
-    inset: auto;
+  .crew-map[data-tools] > .crew-drawer {
     width: 100%;
   }
   .crew-tool-tabs,
-  .crew-map[data-focus] ~ .crew-files.beside,
-  .crew-map[data-focus] ~ .board-browser.crew.beside {
+  .crew-map ~ .crew-files.beside,
+  .crew-map ~ .board-browser.crew.beside {
     left: var(--crew-side, 0px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .crew-focus-agent i {
-    animation: none !important;
-  }
-}
-/* In focus the tools' tabs are their one head: the panes' own close, fill and title go, as does the conversation's
-   "← Fleet" (the strip's Crew goes back). */
-.crew-map[data-focus] ~ .board-browser.crew .bb-fill,
-.crew-map[data-focus] ~ .board-browser.crew .bb-hide,
-.crew-map[data-focus] .crew-drawer .session-back {
+/* The tools' tabs are their one head: the panes' own close, fill and title go, as does the conversation's "← Fleet". */
+.crew-map ~ .board-browser.crew .bb-fill,
+.crew-map ~ .board-browser.crew .bb-hide,
+.crew-map .crew-drawer .session-back {
   display: none;
 }
 
-/* The crew list down the Command tab's left (CrewSide.tsx): the map's hosts, projects, workspaces and agents as rows. Its
-   width is --crew-side on the map's frame (0 while hidden), which the conversation and its tools step right of. */
+/* The crew list down Command's left (CrewSide.tsx): the Bots, then the hosts' projects, workspaces and agents as rows. Its
+   width is --crew-side on the frame (0 while hidden), which the conversation and its tools step right of. */
 .crew-side {
   position: absolute;
   z-index: 4;
-  top: var(--crew-strip, 40px);
+  top: 0;
   bottom: 0;
   left: 0;
   display: flex;
@@ -1459,11 +761,13 @@
   background: var(--row-hover);
   color: var(--text);
 }
-/* The Bots as compact tiles (after Grok's macOS sidebar): the robot over its name, three across at the default width,
-   more or fewer as the list is resized. Everything else is the tile's tooltip. */
+/* The Bots as compact tiles (after Grok's macOS sidebar): the robot over its name, filling the list's width up to three
+   across. Everything else is the tile's tooltip. */
 .crew-side-bots-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  /* As many equal columns as tiles shown, up to three (CrewSide.tsx sets --bot-cols): one bot the whole width, two
+     half each, three or more a third each, in rows of three however wide the list is dragged. */
+  grid-template-columns: repeat(var(--bot-cols, 3), minmax(0, 1fr));
   gap: 2px;
   margin-top: 4px;
 }

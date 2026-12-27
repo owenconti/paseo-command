@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { AtlasData } from "../model/fleet";
-import { buildRoster, hostAgents, hostSpans, projectAgents, stateTally } from "./roster";
+import { buildRoster } from "./roster";
 import { SHEET_SIZE, droneColors, frameOf, medalsOf, robotColorOf, robotFrames, subagentColor } from "./sheets";
 
 const data: AtlasData = {
@@ -33,7 +33,7 @@ const data: AtlasData = {
   ],
 };
 
-test("the map groups host, project and workspace, oldest first, and hides the empty", () => {
+test("the roster groups host, project and workspace, oldest first, and hides the empty", () => {
   const r = buildRoster(data);
   assert.deepEqual(r.hosts.map((h) => h.key), ["local", "srv"]);
   const local = r.hosts[0]!;
@@ -42,7 +42,6 @@ test("the map groups host, project and workspace, oldest first, and hides the em
   assert.deepEqual(local.projects[0]!.workspaces[0]!.agents.map((a) => a.key), ["a1", "a3"]);
   assert.deepEqual(local.projects[1]!.loose.map((a) => a.key), ["a5"]);
   assert.deepEqual(r.agents.map((a) => a.key), ["a1", "a3", "a2", "a4", "a5", "a6"]);
-  assert.equal(r.counts.running, 1);
 });
 
 test("a filter keeps matching agents and workspaces", () => {
@@ -74,34 +73,4 @@ test("sheets: sizes match the PNGs, every colour has its frames", () => {
   const medals = medalsOf(["CI green", "Approved"], { state: "findings", findings: 2 });
   for (const m of medals) assert.ok(frameOf("status", m.frame), m.frame);
   assert.deepEqual(medals.map((m) => m.kind), ["ci", "review", "probe"]);
-});
-
-test("a folded host's or project's tally counts its agents by state, most urgent first", () => {
-  const local = buildRoster(data).hosts[0]!;
-  assert.deepEqual(stateTally(hostAgents(local)), [
-    { state: "failed", count: 1 },
-    { state: "approval", count: 1 },
-    { state: "done", count: 1 },
-    { state: "running", count: 1 },
-    { state: "idle", count: 1 },
-  ]);
-  // The website project: a workspace's agent and one outside a workspace.
-  assert.deepEqual(stateTally(projectAgents(local.projects[1]!)), [
-    { state: "failed", count: 1 },
-    { state: "done", count: 1 },
-  ]);
-  assert.deepEqual(stateTally([{ state: "running" }, { state: "running" }]), [{ state: "running", count: 2 }]);
-  assert.deepEqual(stateTally([]), []);
-});
-
-test("hosts and projects span only the columns their cards need, at most the map's", () => {
-  const local = buildRoster(data).hosts[0]!;
-  const open = () => false;
-  // App: older has 2 robots (a1, a3), newer 1 (a2): 3 columns. website: main (1) and its agent without a workspace (1): 2.
-  assert.deepEqual(hostSpans(local, 8, open), { span: 5, projects: { "p-app": 3, "p-web": 2 }, loose: 0 });
-  // Never wider than the map.
-  assert.deepEqual(hostSpans(local, 2, open), { span: 2, projects: { "p-app": 2, "p-web": 2 }, loose: 0 });
-  // Folded, a project takes one column, and a host one.
-  assert.deepEqual(hostSpans(local, 8, (k) => k === "p-app"), { span: 3, projects: { "p-app": 1, "p-web": 2 }, loose: 0 });
-  assert.deepEqual(hostSpans(local, 8, (k) => k === "local"), { span: 1, projects: {}, loose: 0 });
 });

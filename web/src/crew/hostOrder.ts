@@ -1,6 +1,6 @@
-/** The order of Crew's hosts, as the user arranges them (dragging a host's head, ⌥↑ / ⌥↓ on it, ⌘K), kept in
- *  localStorage (`crew:hostOrder`). Hosts it doesn't name keep their place after those it does, in the fleet's order.
- *  The map's hosts and J/K's stepping both follow it. */
+/** The order of the hosts, as the user arranges them (⌘K's "Move host … earlier/later"), kept in localStorage
+ *  (`crew:hostOrder`). Hosts it doesn't name keep their place after those it does, in the fleet's order. The crew list's
+ *  host groups and J/K's stepping both follow it. */
 import { useSyncExternalStore } from "react";
 import { readStore, writeStore } from "../api";
 
@@ -15,7 +15,7 @@ export function orderHosts<T extends { key: string }>(hosts: readonly T[], order
     .map(({ h }) => h);
 }
 
-/** The order after moving `key` to `to` among `shown` (the hosts on the map, as they show now); hosts the order named
+/** The order after moving `key` to `to` among `shown` (the hosts shown now, in order); hosts the order named
  *  that aren't shown keep their names in it, after. Pure. */
 export function moveHost(order: readonly string[], shown: readonly string[], key: string, to: number): string[] {
   const from = shown.indexOf(key);
@@ -35,7 +35,7 @@ const check = (raw: unknown): string[] =>
   Array.isArray(raw) ? [...new Set(raw.filter((k): k is string => typeof k === "string" && k.length > 0 && k.length < 200))].slice(0, 200) : [];
 
 let order = check(readStore<unknown>(KEY, []));
-/** The hosts the map shows now, in its order (CrewMap says), for ⌘K's moves. */
+/** The hosts shown now, in order (CrewCommand says), for ⌘K's moves. */
 let shown: string[] = [];
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
@@ -70,7 +70,7 @@ export function stepHost(key: string, by: -1 | 1) {
   placeHost(key, at + by);
 }
 export const resetHostOrder = () => set({ order: [] });
-/** CrewMap says which hosts it shows, in its order. */
+/** CrewCommand says which hosts it shows, in its order. */
 export function showHosts(keys: string[]) {
   if (keys.join("\n") !== shown.join("\n")) set({ shown: keys });
 }

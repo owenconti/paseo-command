@@ -1,4 +1,4 @@
-/** Crew's pieces, shared by its map (CrewMap.tsx), its conversation (CrewDetail.tsx, also the session panel's beside
+/** Crew's pieces, shared by Command's crew list (CrewSide.tsx), its conversation (CrewDetail.tsx, also the session panel's beside
  * the other tabs) and the chat (an agent's report shows its robot): robots in their provider's colour and their idle or
  * work frames, running subagents' drones, the status sheet's state marks, glows and PR, Probe and auto-merge
  * medallions (`sheets.ts`, from the art in rendering/src/assets/dungeon), and the strip above the message box. */

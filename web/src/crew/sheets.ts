@@ -1,4 +1,4 @@
-/** The Dungeon Board's sprite sheets as the Crew map draws them in the page: the front-facing robots (two idle frames,
+/** The Dungeon Board's sprite sheets as Crew draws them in the page: the front-facing robots (two idle frames,
  * four work frames and two drone frames per colour) and the status sheet (state marks and glows, PR, Probe and
  * auto-merge medallions). Pure: frame rectangles and the CSS that shows one at a size. */
 import robotsMap from "../../../rendering/src/assets/dungeon/robots.json";

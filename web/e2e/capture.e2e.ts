@@ -352,7 +352,7 @@ test("the app's window opens New agent on the project with the capture as its fi
   });
   try {
     await page.goto(app.url);
-    await page.locator(".crew-board").waitFor();
+    await page.locator(".crew-map").waitFor();
     await appEvent(page, "paseo:capture", { capture: ID, newAgent: { projectId: "prj_atlas" }, message: "Start on this" });
     const mission = page.locator(".new-agent #composer");
     await mission.waitFor();

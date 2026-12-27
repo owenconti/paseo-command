@@ -30,8 +30,9 @@
 
 Paseo Command visualizes hosts, projects, workspaces and agents from the Paseo daemon.
 The React app and official SDK API are in `web/`; the macOS app (`native/`, the React app in a WKWebView) adds the
-top bar, the workspace's terminal beside an agent's conversation and the agent's browser. The map is Crew (below), which the page
-draws itself, in a plain browser too; the other maps (Islands, Overworld, the Dungeon Board) were removed at the user's
+top bar, the workspace's terminal beside an agent's conversation and the agent's browser. In the map's place is Crew (below): Command's
+crew list and the open conversation, which the page draws itself, in a plain browser too (the Crew map, its full-width map of robots, was
+removed at the user's request); the other maps (Islands, Overworld, the Dungeon Board) were removed at the user's
 request, their art kept in `rendering/` (no code). Do not add further worlds unless asked.
 Robots keep model colours (Claude orange, ChatGPT/Codex white, Gemini (and Antigravity) blue; other providers keep a stable colour
 of their own, never blue: `modelColor`, `robotColor` in `web/src/model/fleet.ts`).
@@ -42,7 +43,7 @@ question, failure and offline. Test daemon mutations against fake daemons only.
 
 The command palette (⌘K, `web/src/CommandPalette.tsx`) lists what the app can do. Its entries are
 `paletteCommands` in `web/src/main.tsx` (the open agent's own in `agentCommands`), ranked by `web/src/palette.ts`.
-Every entry has a `page`, the part of Paseo Command it belongs to (`PAGES`): Command (the map, the Bots and their settings, agents, workspaces,
+Every entry has a `page`, the part of Paseo Command it belongs to (`PAGES`): Command (the crew list, the Bots and their settings, agents, workspaces,
 projects, hosts, dispatch, the tools beside a conversation and the agent's browser), Activity, GitHub, Settings (its toggles and editors too),
 else App (the window, updates, text size, ⌘` stepping, what's new). A "Show …" entry for a tab names that tab's page.
 The palette shows it on the row's right before any keys; found things add their `kind` ("Command · Agent"). Among equal
@@ -77,7 +78,7 @@ use a build in your own workspace, launched with `--info <file>` (which gives th
 either `--no-server` or a `--url` on a port of its own (e.g. `http://127.0.0.1:4322/`), never 4310 or 4321. Run `npm run release` only when the user explicitly asks to cut or publish a release; `npm run release:setup` remains the user's. After pushing, tell the
 user a release is pending (ask an agent to cut it, or `npm run release`), naming the user-visible changes since the last one.
 If you made a Paseo workspace (worktree) for the work, archive it once its branch is merged into `main` and pushed
-(remove any `node_modules` symlinks you added to it first), so finished work leaves no workspace behind on the map.
+(remove any `node_modules` symlinks you added to it first), so finished work leaves no workspace behind in the crew list.
 Report the commit, whether the push succeeded, whether the build succeeded, and that the workspace was archived.
 
 ## Commands
@@ -139,7 +140,7 @@ and GitHub publication; report the published version and release link.
 
 - `web/src/model/`: the fleet's vocabulary (`fleet.ts`: states, models and robot colours, `AtlasData`), PR flags
   (`prStatus.ts`) and Probe's verdicts (`probe.ts`), shared by Crew, the hover tips and the server.
-- `web/src/crew/`: Crew, the map (below). `rendering/`: the old maps' art only (`src/assets/`, `artifacts/`, `ASSETS.md`).
+- `web/src/crew/`: Crew, Command's crew list and conversation (below). `rendering/`: the old maps' art only (`src/assets/`, `artifacts/`, `ASSETS.md`).
 - `web/server/`: inherited official Paseo SDK API, served with the app on loopback only. `native.ts` is the entry the app
   bundle runs (`server.mjs`, env `PASEO_COMMAND_DATA`, `PASEO_NATIVE_OWNER_PID`); `scripts/app-server.mjs` (`app:start`) instead serves a checkout's `web/dist` and API through Vite preview for browser-only work.
 - `web/server/releases.ts`: `GET /api/releases`, the GitHub releases and their notes; `web/src/ReleasesButton.tsx` (top bar,
@@ -204,11 +205,13 @@ and GitHub publication; report the published version and release link.
   `paseo-command.hq`, `settings.json`'s `hq`, `POST /api/hq`, `web/src/ProjectHQ.tsx`, `web/server/api/hq.ts` and the `hq-*` palette
   ids and CSS stay, so existing leads, prompts and linked projects carry over). There is no HQ tab (`Mode.hq` is gone; a saved
   `hq` mode or an `hq` menu action or `paseo:mode` is Command). Every active bot thread is a card in a **Bots** section pinned
-  at the top of Command's crew list (`CrewSide.tsx` `bots`, built in CrewMap's `botItems`: by project, then bot, then age), above the
+  at the top of Command's crew list (`CrewSide.tsx` `bots`, built in CrewCommand's `botItems`: by project, then bot, then age), above the
   sessions whatever the Display menu says; its head folds it (`bots` in `crew:sideCollapsed`) and its + adds a bot (the
   `HQDialog`; disabled with why on hover while offline or no project's host is online; ⌘K "Add bot…"). The bots are compact tiles in a
-  grid (the user's ask, after Grok's macOS sidebar: `.crew-side-bots-grid`, `repeat(auto-fill, minmax(76px, 1fr))`, three across at
-  the default width): each only its `Portrait` (44 px: glow, mark, drones; an unread reply's gold dot on its corner) over its
+  grid (the user's ask, after Grok's macOS sidebar) that fills the list's width, up to three across (the user's ask:
+  `.crew-side-bots-grid`, `repeat(var(--bot-cols, 3), minmax(0, 1fr))`, `--bot-cols` set by `CrewSide` to the tiles shown, at most
+  `BOT_COLS` 3: one bot takes the whole row, two half each, three or more a third each, in rows of three however wide the list is
+  dragged): each only its `Portrait` (44 px: glow, mark, drones; an unread reply's gold dot on its corner) over its
   one-line title (`hqThreadLabel`, among its own bot's threads: the project for the first unnamed thread, "Project · Bot 2" for
   others, an unnamed thread of a named bot after it ("Scout 2"), else the thread's own name), the selected one a soft raised card. Everything else is the tile's tooltip (`data-tip`): its title; "Ready" while idle
   (never Idle or Closed), else its state, and its model; its project (a named thread's), host and last activity. No forks or
@@ -428,10 +431,9 @@ and GitHub publication; report the published version and release link.
 - `web/server/probe.ts`: Probe's verdict (Diagonal's `diagonalprobe` review bot) on each workspace's open PR, from one
   read-only GitHub GraphQL query per PR (`githubApi.ts`, the GitHub token) (`GET /api/probe`, polled by `web/src/useProbe.ts`): reviewing, approved,
   findings open (with their count), stale (new commits since, or deferred) or failed. Crew shows it as a medallion on the
-  workspace's head (`web/src/model/probe.ts`, `medalsOf` in `crew/sheets.ts`), its tooltip saying the verdict (`probeLine`). While Probe
-  reviews (the user's ask: more visible), a ring turns around the medallion (`.crew-probe-reviewing`, `Medals` in `crew/parts.tsx`,
-  the conversation's strip too) and the workspace's card has Probe's blue edge, its head tinted with a light sweeping across it
-  (`.crew-ws.probe-reviewing`; reduced motion keeps the ring, tint and edge still).
+  workspace's agents' cards and in the conversation's header (`web/src/model/probe.ts`, `medalsOf` in `crew/sheets.ts`), its tooltip saying the verdict (`probeLine`). While Probe
+  reviews (the user's ask: more visible), a ring turns around the medallion (`.crew-probe-reviewing`, `Medals` in `crew/parts.tsx`;
+  reduced motion keeps it still; the Crew map's card edge and sweep went with it).
   `native:mock -- --probe` shows each.
 - Pool boxes (warm-pool Sprites on Fly claimed and released through the user's paseo-boxes scripts: New agent's "New pool
   box", Crew's Pool boxes section and Release, archiving a box's last workspace releasing it, `/api/pool`, Settings →
@@ -442,7 +444,7 @@ and GitHub publication; report the published version and release link.
   While it's on, Crew's workspace head carries the auto-merge seal (`AUTO_MERGE` in `web/src/model/prStatus.ts`), its tooltip saying how
   it merges and who turned it on.
 - Top bar: native, all of it, in the macOS app (`ModeBar` in `ModeBar.swift`, its height an empty unified-compact toolbar's, which centres the traffic
-  lights): the traffic lights, "Paseo Command" (clean system sans), floating obsidian pill mode tabs (Command, GitHub, Activity, those enabled; Command lit on the Crew map too, `litTab`;
+  lights): the traffic lights, "Paseo Command" (clean system sans), floating obsidian pill mode tabs (Command, GitHub, Activity, those enabled; `litTab`, none for Settings;
   ⌘1…⌘3 pick the one in that place among those shown, from anywhere in the window: `AppWindow.performKeyEquivalent` offers them to the View menu,
   whose items `numberModes` keys, ahead of the page, the terminal and the agent's browser, as ⇧⌘G Show Branch Changes (the workspace's branch changes in the Files tab, the web view taking the keyboard first) and View's tools are (⇧⌘F Show Files, ⇧⌘T Show
   Terminal, ⇧⌘B Show Browser, ⇧⌘D Focus Message Box: `AppKeys.tools`, asking the page's `tools-files|terminal|browser` and
@@ -871,51 +873,32 @@ and GitHub publication; report the published version and release link.
 
 ## Crew
 
-Crew (`web/src/crew/`) is the only map (the user's call: the Islands, Overworld and Dungeon Board maps were removed, below).
-It is the fleet as a chat app, drawn by the page itself, in a plain browser as in the macOS app (main's `crewShown`:
-the Crew map or Command tab, Settings not showing). The macOS app opens on Command (⌘1)
-unless a saved mode says otherwise. The crew list's map button (and ⌘K "Show the crew map") opens the full-width map
-(`Mode.crew`, Command's tab lit; its "Back to Command" returns).
-Command shows the crew list (Bots above the sessions) and the open conversation, workspace, project, New agent or Add project. Opening
-a robot or workspace on the map takes you to Command, a bot too.
-Esc in Command returns from a subagent or leaves New agent or Add project unstarted.
-A browser shows the map and conversation together (`both`), with ← Crew returning from an open agent.
-The palette includes Show the crew map and Show Command. It began as the user's ask for a simpler, more traditional
-chat/AI interface that keeps the robots, their progress animations and the status medallions; then: no left sidebar,
-grouped Host › Project › Workspace, larger nodes, the agent's browser, equal-height cells, what is open beside the map and
-closed with Esc, the robot's strip above the message box; then that the session panel beside the other tabs be exactly
-the component Crew's drawer is.
+Crew (`web/src/crew/`) is what stands in the map's place on Command (the user's call: the Islands, Overworld and Dungeon
+Board maps were removed, below, and then the Crew map itself, the full-width map of hosts, projects, workspaces and robots:
+`Mode.crew`, the crew list's map button, ⌘K "Show the crew map", the drawer beside the map, the
+browser's focus strip and ← Crew, host dragging and folding, tallies, `CrewMap.tsx` and its CSS; don't add it back unless asked).
+It is the fleet as a chat app, drawn by the page itself, in a plain browser as in the macOS app (main's `crewShown`: the
+Command tab, Settings not showing; `CrewCommand.tsx`). The macOS app opens on Command (⌘1) unless a saved mode says
+otherwise; a saved `crew` mode, a `crew` menu action or `paseo:mode` is Command (`appMode.ts`, `WorldWindow.swift`).
+Command shows the crew list (Bots above the sessions) and the open conversation, workspace, project, New agent or Add
+project beside it, in a browser as in the app; with nothing open, a word in its place (`.crew-command-empty`).
+Esc in Command returns from a subagent or leaves New agent or Add project unstarted; the conversation stays open.
+The palette includes Show Command. It began as the user's ask for a simpler, more traditional chat/AI interface that keeps
+the robots, their progress animations and the status medallions; then the robot's strip above the message box; then that
+the session panel beside the other tabs be exactly the component Crew's drawer is; then the crew list; then no map.
 
 - The macOS app draws nothing in the map's place (its SpriteKit world is gone): `useMapBridge` (`web/src/mapBridge.ts`,
   always mounted) sets the Galaxy theme while dark (the pages' near-black palette keys on it) and tells the app `loaded`
   (the splash lifts) and `viewport`, the map's place in CSS px (`.native-world-frame`, posted as it resizes or moves: the
   panel opening, resizing or changing sides), on which the app lays the terminal and the agent's browser over their boxes again.
-- The map (`CrewMap.tsx`, `.crew-board`, `buildRoster` in `roster.ts`, pure): "Your crew" with its counts (no filter, Add
-  project or New agent on it: the user's call, as ⌘K has New agent ⌘N and Add project, and its search finds agents,
-  workspaces, projects and hosts); then each host (its
-  head folds it; offline faded) › project (by name; a chevron folds it, its name opens the project) › its workspaces as
-  panels in one grid of equal columns for every row (oldest first; `--crew-cols`, as many one-robot cards as fit,
-  `columnsFor`, measured as the map resizes; each card spans as many columns as it has robots, at most all of them, never
-  following its text's length; `grid-auto-flow: dense`; a row's panels one height, as are all nodes: a name keeps two
-  lines' room). The grid is the whole map's (`.crew-hosts`); hosts, projects and their cards are CSS subgrids of it, a
-  project spanning the columns its cards need and a host its projects' (`hostSpans` in `roster.ts`; folded, one), so small
-  hosts and projects sit side by side rather than each taking a row (the user's ask: everything at once). A workspace's head opens it and carries its CI, review, Probe and auto-merge medallions, each with a hover
-  tooltip (`data-summary`: its name and `flagTip`'s facts, else its description; the seal `autoMergeLine`), and Archive
-  beside it (shown on hover or focus; the app's confirmation, `openArchive`). Agents without a workspace sit in a dashed panel of their project's, or their host's. Each workspace holds
-  its agents (oldest first) as large nodes (standing; under 960 px wide, `@container crew-board`, on their side): the robot
-  (72 px) over its state's glow (pulsing for states that need you) with its mark (the running gear turning) and running
-  drones (`subagentModels`' colours), its name, a dot and its state with its model, "Working…" while it runs
-  (gently fading) over a sliding bar, on a soft wash of its state's colour; nodes that need you are tinted, an
-  unread reply has a gold dot. Projects and hosts without workspaces are left out; folds are kept in `crew:collapsed`. A folded host's or
-  project's head tallies its agents by state, most urgent first (`stateTally` in `roster.ts`, `Tally`: a dot in the state's
-  colour and the count, the state's name on hover). The
-  arrow keys, Home and End move through the map's nodes and heads. Hosts go in the user's order (the user's ask;
-  `web/src/crew/hostOrder.ts`, `crew:hostOrder` in localStorage, `orderHosts`/`moveHost`, pure): drag a host's head
-  (a grip shows beside it on hover; the dragged host dims and a bar marks where it lands, before or after the host
-  under the pointer in reading order), ⌥↑ / ⌥↓ (⌥← / ⌥→) on its head, or ⌘K "Move host “…” earlier/later" and
-  "Reset the host order" (page Command, while Crew shows); hosts the order doesn't name follow in the fleet's order.
-  J/K follow it (`conversationOrder`'s `hostRank`). Tests: `src/crew/hostOrder.test.ts`, `src/conversationOrder.test.ts`,
-  `e2e/crew.e2e.ts`.
+- The roster (`buildRoster` in `roster.ts`, pure): each host › project (by name) › workspace (oldest first) › agent (oldest
+  first), projects and hosts without workspaces left out, agents without a workspace with their project or host; the crew
+  list's cards are built from it (CrewCommand's `sideItems`, `botItems`). Hosts go in the user's order (the user's ask;
+  `web/src/crew/hostOrder.ts`, `crew:hostOrder` in localStorage, `orderHosts`/`moveHost`, pure): ⌘K "Move host “…”
+  earlier/later" and "Reset the host order" (page Command, while Command shows; the map's head dragging went with it);
+  hosts the order doesn't name follow in the fleet's order. The crew list's host groups and J/K follow it
+  (`conversationOrder`'s `hostRank`). Tests: `src/crew/roster.test.ts`, `src/crew/hostOrder.test.ts`,
+  `src/conversationOrder.test.ts`, `e2e/crew.e2e.ts`.
 - At a glance (`crew/Glance.tsx` `GlanceBar`, `crew/glance.css`, pure `src/glance.ts`; the user's ask: what's on their plate):
   on the app's top bar, left of the Settings gear (the user's call; it began as a readout panel on the crew's head). Each
   group's name, then its counts (`glanceItems`): your Linear issues by state (a dot in the state's colour and the count;
@@ -940,20 +923,14 @@ the component Crew's drawer is.
   project, Add project, with `ChatDecorContext` putting the robot beside each reply and in the working row, and
   `ChatFooterContext` the strip above the message box, `Stage` in `parts.tsx`: its robot, glow, mark and drones, its
   state, model and subagents, "Working…" with a progress bar while it runs and its workspace's medallions; no buttons: the workspace chip, Browser and
-  Editor buttons were removed at the user's ask, the tools' tabs and keys having them) shows in Crew's drawer, `.crew-drawer` on the map's right (440–760 px, 46% by default; under
-  a 900 px window over the map), its left edge resizing it (`ResizeEdge`; at least 360 px, leaving the map 320 px; kept in
-  `crew:drawerWidth`, set as `--crew-drawer` on the map's frame, which the agent's browser follows), the map staying, its
-  node or head marked and kept in view. Esc in a field (its message box, the filter, New agent's form) only leaves
-  the field; Esc then closes it from anywhere on Crew (main's key handler: after menus, pickers, previews and
-  confirmations; a subagent goes back to its agent first), as does Back (Fleet).
+  Editor buttons were removed at the user's ask, the tools' tabs and keys having them) shows beside the crew list, an agent in
+  its workspace's tiling, else in Crew's drawer (`.crew-drawer`, the width the crew list leaves). Esc in a field (its message
+  box, the filter, New agent's form) only leaves the field; Esc then leaves a subagent, New agent or Add project (main's key
+  handler: after menus, pickers, previews and confirmations).
 - Focus (the user's pick of three layouts, "map home, focus mode": the first stage of a new layout; since then the
-  Files, Terminal and Conquer tabs went and Crew became a tab of its own (the user's calls); next PR tabs in focus, Inbox
-  (Activity and the GitHub tab together) and a slimmer top bar): opening an agent
-  (CrewMap's `focus`: an agent selected, not a workspace, project or New agent, which still open in the drawer beside the
-  map) unmounts the map board, retaining its scroll position, and gives the agent the window (in a browser under a strip, `FocusStrip`, `.crew-focus-strip`: only ← Crew,
-  which with Esc goes back; the macOS app has no strip, `--crew-strip` 0, the crew list's Crew map button going back; the strip's tabs for the
-  other robots were dropped at the user's ask): the conversation on the left and its tools on the right (the Files tab, `FilesPane`, below;
-  the workspace's terminal, `WorkspaceTerminal`; and the browser, `BoardBrowser`; main's, the map's siblings) under one tab bar
+  Files, Terminal and Conquer tabs went, and the map (the user's calls)): an open agent has what the crew list leaves of the
+  window: the conversation on the left and its tools on the right (the Files tab, `FilesPane`, below;
+  the workspace's terminal, `WorkspaceTerminal`; and the browser, `BoardBrowser`; main's, CrewCommand's siblings) under one tab bar
   (`.crew-tool-tabs`: Files, Terminal, Browser; the Editor tab was removed, above; × hides them and the conversation
   takes the width; F (Files) and B still toggle; ⇧⌘F, ⇧⌘T and ⇧⌘B show each from anywhere with the keyboard, ⇧⌘D gives the
   message box the keyboard again; ⌥⌘B, View → Show or Hide Tools (`AppKeys.toggleTools`, offered the menu ahead of the views;
@@ -967,18 +944,17 @@ the component Crew's drawer is.
   editor is (`EditorOverlay`). It is named "Paseo Command terminal" (`WORKSPACE_TERMINAL` in `web/server/agentPrompt.ts`),
   and the standing prompt's `<paseo_command_terminal>` tells new agents to find it with Paseo's `list_terminals` and run
   commands in it with `send_terminal_keys` / `capture_terminal` when the user asks (a shell started before keeps its old name). The mini games lost ⇧⌘B to the browser (⌘K and the top bar's gamepad open them). The conversation's width beside its tools is dragged on its right edge (`crew:focusChatWidth`, `--crew-chat`
-  on the map's frame, which the tools read; at least 380 px, the tools 360). In focus the panes' own close, fill and title
-  rows and the conversation's "← Fleet" are hidden (the tab bar and the strip have them). Under 900 px the tools lie over
+  on the frame, which the tools read; at least 380 px, the tools 360). The panes' own close, fill and title
+  rows and the conversation's "← Fleet" are hidden (the tab bar has them). Under 900 px the tools lie over
   the conversation. Tests: `e2e/crew.e2e.ts`, `e2e/files-editor.e2e.ts`.
-- The crew list (the user's ask: the crew as a persistent left sidebar on the Command tab, its head's map button opening the Crew map, the Bots pinned
+- The crew list (the user's ask: the crew as a persistent left sidebar on the Command tab, the Bots pinned
   above its sessions (see Bots, above); then,
   after Paseo's app and T3 Code, no host level, bigger cards in the look of the strip above the message box, and more colour):
-  `web/src/crew/CrewSide.tsx`, only on the macOS app's Command tab (CrewMap's `sideHere`, `place === "conversation"`; a browser
-  keeps the map and ← Crew). Its agents (CrewMap's `sideItems`: each with its project, workspace, host, `created`, `prompted`
+  `web/src/crew/CrewSide.tsx`, on Command in the macOS app and a browser alike. Its agents (CrewCommand's `sideItems`: each with its project, workspace, host, `created`, `prompted`
   (`lastUserMessageAt`) and `active` (the later of `updatedAt` and that)) are grouped and sorted by `web/src/crew/sideList.ts`
   (pure, `sideList.test.ts`): by project (the default: one group per project name across hosts, by name, "Without a project"
-  last), by status (Needs you, Replied, Working, Idle, Offline), by host (the map's order) or not at all; by last prompt (the
-  default, Paseo's: your last message, so working agents don't reshuffle) or as created (the map's order). A second level
+  last), by status (Needs you, Replied, Working, Idle, Offline), by host (the hosts' order, above) or not at all; by last prompt (the
+  default, Paseo's: your last message, so working agents don't reshuffle) or as created (the roster's order). A second level
   (the user's ask: Host then Project, or any pair): Then by, None by default (the list as before) or a grouping other than
   Group by's, never the same (`validThen`: choosing Group by equal to it, or None, resets it to None; checked on load too),
   each group's inner groups ordered by their own rules and the agents sorted inside them (`groupItems(…, then)`: `groups`,
@@ -993,9 +969,10 @@ the component Crew's drawer is.
   and its model, "Working…" with the sliding bar while it runs, then its host (always, the user's ask, unless grouped by
   host), its workspace (only when not the agent's own name) and project (when not grouped by it), and how long ago it was
   active; on a wash of its state's colour (stronger, with a coloured edge, for those needing you), the open one
-  edged in the accent and kept in view. A click opens it as the map's does; ↑/↓, Home and End move through cards and heads.
-  Its right edge resizes it (240–480 px, 300 by default, `crew:sideWidth`); its width is `--crew-side` on the map's frame
-  (0 hidden), which `.crew-map[data-focus]`'s padding and the tools' and their tabs' `left` add, the default chat width 42%
+  edged in the accent and kept in view. A click opens it; ↑/↓, Home and End move through cards and heads (in the Bots grid ←/→ step tile by tile and ↑/↓ go to
+  the tile above or below by its place, whatever the column count, moving only the keyboard: `inGrid` stops J/K's stepping).
+  Its right edge resizes it (240–480 px, 300 by default, `crew:sideWidth`); its width is `--crew-side` on the frame
+  (0 hidden), which `.crew-map`'s padding and the tools' and their tabs' `left` add, the default chat width 42%
   of what's left. ⌘S hides or shows it anywhere on the Command tab but the Files tab (where ⌘S saves: FilesPane takes it only
   with the keyboard in the pane) and dialogs; its head's button hides it; ⌘K "Show / Hide the crew list beside the
   conversation" (`crew-sidebar`); kept as `crew:sideHidden`. While the terminal or the agent's browser has the
@@ -1025,13 +1002,13 @@ the component Crew's drawer is.
   record, and `forkName` (`forks/types.ts`) shows it in the tree, the markers and the heading, the question beneath once
   named. Tests: `e2e/crew.e2e.ts`, `e2e/forks.e2e.ts`, `server/api/forks.test.ts`.
 - The session panel (`FloatingPanel`, one column; what is open as the same `CrewDetail`) no longer shows anywhere: in the
-  macOS app what is open is the Command tab's (above), and a browser's page is always Crew (main's `panelAbsent` =
+  macOS app what is open is the Command tab's (above), and a browser's Command shows it beside the crew list (main's `panelAbsent` =
   `crewShown || detailEmpty || macApp()`: the panel takes no width, the bar's panel buttons go, and ⌘B does nothing). It keeps its side, width and ⌘B; choosing something (J/K, ⌘K, a
   notification, the GitHub tab's Open in agent) opens it. There are no lists (the Agents, Workspaces, Projects and Hosts
   tabs, their filters and the host filter were removed: Crew is the list). The bar's "need you" opens the next agent
   that needs you.
 - J/K (and → / ←, ↓ / ↑, ‹ › in the conversation's header) and N walk a stable roster (`conversationOrder.ts`: host, project,
-  workspace, age); while the crew list shows (the macOS app's Command tab), its order as shown instead: its grouping and sort,
+  workspace, age); while the crew list shows (Command), its order as shown instead: its grouping and sort,
   folded groups (at either level) left out (the user's ask: ↓ went to an agent elsewhere in the list; `crew/sideOrder.ts`, published by
   `CrewSide`'s `onOrder`, `inSideOrder` in main; the header's "n / m" counts it too). The shortcuts dialog's "The crew" group lists Crew's keys.
 - The robots, drones, glows, marks and medallions are `parts.tsx`'s, from the art in `rendering/src/assets/dungeon/`

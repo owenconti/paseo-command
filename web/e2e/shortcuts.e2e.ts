@@ -78,7 +78,7 @@ test("in the macOS app, the mode bar's keys list its tabs in order, Settings bei
   `);
   await mockApi(page, { agents: () => [], projects: () => [] });
   await page.goto(app.url);
-  await page.locator(".crew-board").waitFor({ state: "attached" });
+  await page.locator(".crew-map").waitFor({ state: "attached" });
   await appEvent(page, "paseo:command", "show-shortcuts");
   const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await dialog.waitFor();
