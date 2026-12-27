@@ -1,16 +1,5 @@
 import { useMemo } from "react";
-import {
-  Check,
-  GitBranch,
-  GitPullRequest,
-  Laptop,
-  Link2,
-  PanelLeftClose,
-  Plus,
-  Server,
-  Users,
-  X,
-} from "lucide-react";
+import { Check, Link2, PanelLeftClose, Plus, Users, X } from "lucide-react";
 import { agentName, placeText } from "./names";
 import { modelName, type State as FleetState } from "./model/fleet";
 import type { Agent, PendingPermission, Project, Workspace } from "./types";
@@ -37,6 +26,9 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: "unread", label: "Unread" },
   { key: "idle", label: "Idle" },
 ];
+
+/** Under Needs you, the one word that tells them apart. */
+const NEEDS_LABEL: Partial<Record<FleetState, string>> = { approval: "Approval", question: "Question", failed: "Failed" };
 
 function sectionOf(state: FleetState): SectionKey {
   if (state === "approval" || state === "question" || state === "failed") return "attention";
@@ -98,83 +90,51 @@ export function HQRoster({
 
   const multiProject = monitoredList.length > 1;
   const ownKey = projectKey(hqProject);
-  const attentionCount = grouped.attention.length;
-  const workingCount = grouped.working.length;
-  const unreadCount = grouped.unread.length;
+  const scopeText = monitoredList
+    .map(({ project, hostLabel }) => `${placeText(project.name, "Project")} (${hostLabel})`)
+    .join(", ");
+  const linkTip = scopeText ? `Link projects… · ${scopeText}` : "Link projects…";
 
   return (
     <section className="hq-roster" aria-label="Project roster">
-      <header className="hq-roster-head">
-        <div className="hq-roster-head-top">
-          <div className="hq-roster-title">
-            <h3>Roster</h3>
-            <span className="hq-roster-total" data-tip="Sessions in this bot’s projects">
-              {workers.length}
-            </span>
-            {onHide && (
-              <button
-                type="button"
-                className="icon-btn hq-roster-hide"
-                aria-label="Hide roster"
-                data-tip="Hide roster"
-                onClick={onHide}
-              >
-                <PanelLeftClose size={14} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          {(attentionCount > 0 || workingCount > 0 || unreadCount > 0) && (
-            <div className="hq-roster-counts">
-              {attentionCount > 0 && (
-                <span className="hq-pill attention">{attentionCount} needs you</span>
-              )}
-              {workingCount > 0 && (
-                <span className="hq-pill running">{workingCount} working</span>
-              )}
-              {unreadCount > 0 && (
-                <span className="hq-pill done">{unreadCount} unread</span>
-              )}
-            </div>
-          )}
-          <div className="hq-roster-actions">
-            <button
-              type="button"
-              className="ghost-btn"
-              onClick={onEditLinks}
-              data-tip="Link projects across hosts for this bot to oversee"
-            >
-              <Link2 size={13} aria-hidden="true" />
-              Link projects…
-            </button>
-            <button
-              type="button"
-              className="primary hq-roster-dispatch"
-              disabled={!online}
-              onClick={onDispatch}
-            >
-              <Plus size={13} aria-hidden="true" />
-              Dispatch worker
-            </button>
-          </div>
+      <header className="hq-roster-head hq-roster-bar">
+        <div className="hq-roster-heading">
+          <h3>Roster</h3>
+          <span className="hq-roster-total" data-tip="Sessions in this bot’s projects">
+            {workers.length}
+          </span>
         </div>
-        <div className="hq-roster-scope" aria-label="Monitored projects">
-          {monitoredList.map(({ project, hostLabel, auto, own }) => (
-            <span
-              key={projectKey(project)}
-              className={`hq-scope-chip${own ? " own" : ""}`}
-              data-tip={
-                own
-                  ? "This bot’s primary project"
-                  : auto
-                    ? "Automatically matched by Git repository"
-                    : "Linked project"
-              }
+        <div className="hq-roster-tools">
+          <button
+            type="button"
+            className="hq-roster-icon"
+            aria-label="Dispatch worker"
+            data-tip={online ? "Dispatch worker" : "Dispatch worker · offline"}
+            disabled={!online}
+            onClick={onDispatch}
+          >
+            <Plus size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="hq-roster-icon"
+            aria-label="Link projects"
+            data-tip={linkTip}
+            onClick={onEditLinks}
+          >
+            <Link2 size={14} aria-hidden="true" />
+          </button>
+          {onHide && (
+            <button
+              type="button"
+              className="hq-roster-icon hq-roster-hide"
+              aria-label="Hide roster"
+              data-tip="Hide roster"
+              onClick={onHide}
             >
-              {project.host ? <Server size={10} aria-hidden="true" /> : <Laptop size={10} aria-hidden="true" />}
-              <span>{placeText(project.name, "Project")}</span>
-              <small>{hostLabel}</small>
-            </span>
-          ))}
+              <PanelLeftClose size={14} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -195,7 +155,7 @@ export function HQRoster({
             <span className="hq-roster-bot-info">
               <b>{bot.name}</b>
               <span className="hq-worker-state" data-state={bot.state}>
-                {bot.statusLabel}
+                {bot.state === "idle" ? "Ready" : bot.statusLabel}
               </span>
             </span>
           </button>
@@ -232,7 +192,7 @@ export function HQRoster({
                 </h4>
                 <div className="hq-roster-list">
                   {list.map((item) => {
-                    const { agent, state, statusLabel, hostLabel, remoteHost, project, workspace, permission } = item;
+                    const { agent, state, statusLabel, hostLabel, project, workspace, permission } = item;
                     const name = agentName(agent, workspace?.branch);
                     const branch = workspace?.branch || agent.branch;
                     const pr = workspace?.pr;
@@ -244,6 +204,18 @@ export function HQRoster({
                       !!onRespondPermission &&
                       online;
                     const current = selectedWorkerId === agent.id;
+                    const tip = [
+                      name,
+                      `${statusLabel} · ${modelName(agent.provider)}`,
+                      [branch && `Branch ${branch}`, pr && `PR #${pr.number}${pr.title ? ` ${pr.title}` : ""}`]
+                        .filter(Boolean)
+                        .join(" · "),
+                      [project && placeText(project.name, "Project"), hostLabel]
+                        .filter(Boolean)
+                        .join(" · "),
+                    ]
+                      .filter(Boolean)
+                      .join("\n");
                     return (
                       <div
                         key={agent.id}
@@ -256,6 +228,7 @@ export function HQRoster({
                           type="button"
                           className="hq-worker-main"
                           aria-current={current || undefined}
+                          data-tip={tip}
                           onClick={() => onOpen(agent.id)}
                         >
                           <span className="hq-worker-glyph">
@@ -265,31 +238,17 @@ export function HQRoster({
                           <span className="hq-worker-info">
                             <span className="hq-worker-top">
                               <b className="hq-worker-name">{name}</b>
-                              <span className="hq-worker-state" data-state={state}>
-                                {statusLabel}
-                              </span>
+                              {key === "attention" && (
+                                <span className="hq-worker-state" data-state={state}>
+                                  {NEEDS_LABEL[state] ?? statusLabel}
+                                </span>
+                              )}
                             </span>
                             <span className="hq-worker-meta">
-                              <span className="hq-worker-chip">
-                                {remoteHost ? <Server size={10} aria-hidden="true" /> : <Laptop size={10} aria-hidden="true" />}
-                                {hostLabel}
-                              </span>
-                              {showProject && (
-                                <span className="hq-worker-chip">{placeText(project.name, "Project")}</span>
-                              )}
-                              {branch && (
-                                <span className="hq-worker-chip mono">
-                                  <GitBranch size={10} aria-hidden="true" />
-                                  {branch}
-                                </span>
-                              )}
-                              {pr && (
-                                <span className={`hq-worker-chip pr ${pr.state}`}>
-                                  <GitPullRequest size={10} aria-hidden="true" />
-                                  #{pr.number}
-                                </span>
-                              )}
-                              <span className="hq-worker-model">{modelName(agent.provider)}</span>
+                              <span>{hostLabel}</span>
+                              {showProject && <span>{placeText(project.name, "Project")}</span>}
+                              {pr && <span className={`hq-worker-pr ${pr.state}`}>#{pr.number}</span>}
+                              <span>{modelName(agent.provider)}</span>
                             </span>
                           </span>
                         </button>

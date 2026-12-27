@@ -1316,7 +1316,7 @@
   flex-direction: column;
   min-width: 0;
   border-right: 1px solid var(--line-soft);
-  background: var(--panel);
+  background: var(--panel-2, var(--panel));
 }
 .crew-bot-roster > .resize-edge {
   right: -4px;

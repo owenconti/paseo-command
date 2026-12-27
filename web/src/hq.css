@@ -253,12 +253,6 @@
   font-weight: var(--fw-semibold);
   color: var(--text-strong);
 }
-.hq-roster-counts {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
 .hq-pill {
   display: inline-flex;
   align-items: center;
@@ -270,59 +264,10 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
-.hq-pill.attention {
-  color: var(--crew-approval);
-  border-color: color-mix(in srgb, var(--crew-approval) 35%, transparent);
-  background: color-mix(in srgb, var(--crew-approval) 12%, transparent);
-}
-.hq-pill.running {
-  color: var(--crew-running);
-  border-color: color-mix(in srgb, var(--crew-running) 35%, transparent);
-  background: color-mix(in srgb, var(--crew-running) 12%, transparent);
-}
-.hq-pill.done {
-  color: color-mix(in srgb, var(--crew-done) 75%, var(--text-strong));
-  border-color: color-mix(in srgb, var(--crew-done) 42%, var(--line));
-  background: color-mix(in srgb, var(--crew-done) 14%, transparent);
-}
 .hq-roster-actions {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.hq-roster-dispatch {
-  padding: 5px 10px;
-  font-size: var(--fs-xs);
-}
-.hq-roster-scope {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  width: 100%;
-  max-width: 840px;
-  margin: 0 auto;
-}
-.hq-scope-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--line);
-  background: var(--panel);
-  font-size: 11px;
-  color: var(--text-2);
-}
-.hq-scope-chip.own {
-  border-color: var(--line-mid);
-  background: var(--panel-raised);
-  color: var(--text-strong);
-}
-.hq-scope-chip small {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-3);
 }
 
 .hq-roster-body {
@@ -472,15 +417,6 @@
   color: color-mix(in srgb, var(--crew-done) 75%, var(--text-strong));
   font-weight: var(--fw-medium);
 }
-.hq-worker-open {
-  flex: none;
-  color: var(--text-4);
-  transition: color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
-}
-.hq-worker-card:hover .hq-worker-open {
-  color: var(--text);
-  transform: translate(1px, -1px);
-}
 .hq-worker-meta {
   display: flex;
   align-items: center;
@@ -488,26 +424,6 @@
   flex-wrap: wrap;
   font-size: 11px;
   color: var(--text-3);
-}
-.hq-worker-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-}
-.hq-worker-chip.mono {
-  font-family: var(--font-mono);
-}
-.hq-worker-chip.pr.open {
-  color: var(--crew-running);
-  border-color: color-mix(in srgb, var(--crew-running) 30%, var(--line));
-}
-.hq-worker-model {
-  margin-left: auto;
-  color: var(--text-4);
 }
 .hq-worker-perm {
   display: flex;
@@ -856,205 +772,141 @@
   gap: 5px;
 }
 
-/* ── The roster attached as a sidebar beside the working panel (CrewCommand's .crew-bot-roster, 220–440 px) ─── */
+/* ── The roster attached as a sidebar beside the working panel (CrewCommand's .crew-bot-roster, 220–440 px) ───
+   It shares the crew list's quiet surface and 44 px head, so crew list | roster | working panel read as one rail. */
 .crew-bot-roster .hq-roster {
-  background: var(--panel);
+  background: transparent;
 }
-.crew-bot-roster .hq-roster-head {
-  gap: 8px;
-  padding: 10px 12px 10px;
-  border-bottom-color: var(--line-soft);
-}
-.crew-bot-roster .hq-roster-head-top {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  max-width: none;
-  margin: 0;
-}
-.crew-bot-roster .hq-roster-title {
-  flex-wrap: nowrap;
+.crew-bot-roster .hq-roster-bar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
   gap: 6px;
-  min-height: 24px;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--line-soft);
 }
-.crew-bot-roster .hq-roster-title h3 {
-  font-size: var(--fs-md);
+.hq-roster-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+.hq-roster-heading h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
 }
 .hq-roster-total {
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--fill, var(--panel-2));
   color: var(--text-3);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
-  line-height: 18px;
 }
-.hq-roster-hide {
-  margin-left: auto;
-  color: var(--text-3);
-}
-.crew-bot-roster .hq-roster-counts {
-  gap: 4px;
-}
-.crew-bot-roster .hq-pill {
-  padding: 1px 7px;
-  font-size: 11px;
-}
-.crew-bot-roster .hq-roster-actions {
-  /* Side by side from ~260 px; stacked in a narrower roster, never clipped. */
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.crew-bot-roster .hq-roster-actions > button {
-  flex: 1 1 118px;
-  justify-content: center;
-  min-width: 0;
-  height: 28px;
-  padding: 4px 8px;
-  overflow: hidden;
-  font-size: var(--fs-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crew-bot-roster .hq-roster-actions > button svg {
+.hq-roster-tools {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: 2px;
 }
-.crew-bot-roster .hq-roster-scope {
-  gap: 4px;
-  max-width: none;
-  margin: 0;
+/* As the crew list's .crew-side-hide. */
+.hq-roster-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
-.crew-bot-roster .hq-scope-chip {
-  max-width: 100%;
-  min-width: 0;
-  padding: 1px 7px;
+.hq-roster-icon:hover:not(:disabled) {
+  background: var(--row-hover);
+  color: var(--text-strong);
 }
-.crew-bot-roster .hq-scope-chip > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.hq-roster-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
+.hq-roster-icon:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
 .crew-bot-roster .hq-roster-body {
-  gap: 14px;
-  padding: 10px 8px 20px;
+  gap: 12px;
+  padding: 8px 8px 20px;
 }
 .crew-bot-roster .hq-roster-section {
-  gap: 6px;
+  gap: 2px;
   max-width: none;
   margin: 0;
 }
 .crew-bot-roster .hq-roster-section-title {
-  padding: 0 4px;
+  padding: 4px 8px;
   font-size: 10.5px;
 }
 .crew-bot-roster .hq-roster-list {
-  gap: 4px;
+  gap: 2px;
 }
+
+/* The selected Bot, pinned above its workers; a worker row. Both: a quiet row, a soft raised card when selected. */
+.hq-roster-bot,
 .crew-bot-roster .hq-worker-card {
-  border-color: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   background: transparent;
+  transition: border-color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
 }
+.hq-roster-bot:hover,
 .crew-bot-roster .hq-worker-card:hover {
-  border-color: var(--line-soft);
-  background: var(--panel-raised);
+  background: var(--row-hover);
 }
-.crew-bot-roster .hq-worker-card:is([data-state="approval"], [data-state="question"], [data-state="failed"]) {
-  border-color: color-mix(in srgb, var(--crew-state) 35%, transparent);
-  background: color-mix(in srgb, var(--crew-state) 6%, transparent);
-}
+.hq-roster-bot[data-selected],
 .crew-bot-roster .hq-worker-card[data-selected] {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: var(--panel-raised);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line-soft));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel-raised));
+  box-shadow: 0 1px 3px -1px rgb(0 0 0 / 0.18);
 }
-.crew-bot-roster .hq-worker-main {
-  gap: 8px;
-  padding: 8px 9px;
+.hq-roster-bot[data-selected]:hover,
+.crew-bot-roster .hq-worker-card[data-selected]:hover {
+  background: color-mix(in srgb, var(--accent) 11%, var(--panel-raised));
 }
-.crew-bot-roster .hq-worker-top {
-  gap: 6px;
+.crew-bot-roster .hq-worker-card:is([data-state="approval"], [data-state="question"], [data-state="failed"]):not([data-selected]) {
+  background: color-mix(in srgb, var(--crew-state) 7%, transparent);
 }
-.crew-bot-roster .hq-worker-name {
-  min-width: 3.5em;
+.crew-bot-roster .hq-worker-card:is([data-state="approval"], [data-state="question"], [data-state="failed"]):not([data-selected]):hover {
+  background: color-mix(in srgb, var(--crew-state) 11%, transparent);
 }
-.crew-bot-roster .hq-worker-state {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 55%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crew-bot-roster .hq-worker-meta {
-  gap: 4px;
-  font-size: 10.5px;
-}
-.crew-bot-roster .hq-worker-chip {
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  padding: 0 5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crew-bot-roster .hq-worker-model {
-  margin-left: 0;
-}
-.crew-bot-roster .hq-worker-perm {
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 9px;
-}
-.crew-bot-roster .hq-worker-perm-label {
-  flex: 1 1 100%;
-}
-.crew-bot-roster .hq-roster-empty {
-  max-width: none;
-  margin: 18px 6px auto;
-  padding: 0 6px;
-}
-.crew-bot-roster .hq-roster-empty h4 {
-  font-size: var(--fs-md);
-}
-.crew-bot-roster .hq-roster-empty-actions {
-  flex-direction: column;
-  align-self: stretch;
-}
-.crew-bot-roster .hq-roster-empty-actions > button {
-  justify-content: center;
-}
-/* The selected Bot, pinned above its workers. */
+
 .hq-roster-bot {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
-  padding: 7px 9px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: transparent;
+  padding: 6px 8px;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
 }
-.hq-roster-bot:hover {
-  border-color: var(--line-soft);
-  background: var(--panel-raised);
-}
-.hq-roster-bot[data-selected] {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: var(--panel-raised);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+.hq-roster-bot:focus-visible,
+.crew-bot-roster .hq-worker-main:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-radius: var(--radius-md);
 }
 .hq-roster-bot-robot {
   display: inline-flex;
   flex: none;
   justify-content: center;
-  width: 30px;
+  width: 28px;
 }
 .hq-roster-bot-info {
   display: flex;
@@ -1070,4 +922,94 @@
   font-weight: var(--fw-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.hq-roster-bot-info .hq-worker-state {
+  font-size: var(--fs-xs);
+  text-transform: none;
+}
+
+.crew-bot-roster .hq-worker-main {
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 8px;
+}
+.crew-bot-roster .hq-worker-glyph {
+  margin-top: 1px;
+}
+.crew-bot-roster .hq-worker-info {
+  gap: 2px;
+}
+.crew-bot-roster .hq-worker-top {
+  gap: 6px;
+}
+.crew-bot-roster .hq-worker-name {
+  font-weight: var(--fw-medium);
+  line-height: 1.35;
+}
+.crew-bot-roster .hq-worker-top .hq-worker-state {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+}
+.crew-bot-roster .hq-worker-meta {
+  display: block;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crew-bot-roster .hq-worker-meta > span + span::before {
+  content: "·";
+  margin: 0 5px;
+  color: var(--text-4);
+}
+.hq-worker-pr {
+  font-variant-numeric: tabular-nums;
+}
+.hq-worker-pr.open {
+  color: var(--green-text);
+}
+.hq-worker-pr.merged {
+  color: var(--unread-text);
+}
+.hq-worker-pr.closed {
+  color: var(--red-text);
+}
+.crew-bot-roster .hq-worker-perm {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 8px 8px 33px;
+  padding: 0;
+  border-top: 0;
+  background: transparent;
+}
+.crew-bot-roster .hq-worker-perm-label {
+  flex: 1 1 100%;
+}
+.crew-bot-roster .hq-worker-perm-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+}
+
+.crew-bot-roster .hq-roster-empty {
+  max-width: none;
+  margin: 18px 6px auto;
+  padding: 0 6px;
+}
+.crew-bot-roster .hq-roster-empty h4 {
+  font-size: var(--fs-md);
+}
+.crew-bot-roster .hq-roster-empty-actions {
+  flex-direction: column;
+  align-self: stretch;
+}
+.crew-bot-roster .hq-roster-empty-actions > button {
+  justify-content: center;
 }

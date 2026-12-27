@@ -231,8 +231,10 @@ and GitHub publication; report the published version and release link.
   roster, Reset bot, Remove bot, Dispatch reply).
   The bot's roster (the user's ask: it was a Roster tab) is a sidebar attached between the crew list and the working panel
   whenever a bot is selected (`HQRoster`, CrewCommand's `botRoster`, `.crew-bot-roster` in `crew.css`, sidebar styles in `hq.css`):
-  the bot pinned on top (its robot, name and state; `aria-current` while its own conversation shows), then its workers by
-  state, the one shown marked. Picking a worker keeps the bot the selection (its tile lit) and the roster open, and swaps
+  its 44 px head lined up with the crew list's (Roster, the count, and icon buttons Dispatch worker, Link projects, its tooltip
+  naming the linked projects and hosts, and Hide roster), the bot pinned on top (its robot, name and state, "Ready" while idle;
+  `aria-current` while its own conversation shows), then its workers by state, each two lines (name; host, project, PR and
+  model), its branch and the rest in its tooltip, a status word only under Needs you (Approval, Question, Failed), the one shown marked. Picking a worker keeps the bot the selection (its tile lit) and the roster open, and swaps
   only the working panel to the worker's own workspace (its conversation, tabs, Files, Terminal, Browser, forks,
   subagents, ⌘E and its ⌘K entries): main's `rosterWorker` (`{id, subagent?}`), `botAgent` (the selection: roster, `hqProject`,
   `hqScope`, `hqLead`) and `agent`/`viewSelection` (the panel: the worker, else the selection; `viewing` marks the worker read).
