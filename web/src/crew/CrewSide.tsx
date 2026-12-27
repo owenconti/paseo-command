@@ -11,6 +11,7 @@
  *  up to three across (one bot shown takes the whole row, two half each), its + adding a bot (the HQ dialog). A bot can be hidden (right-click, Bot options, ⌘K; `hiddenBots.ts`): it comes back while active or open,
  *  and the head's "N hidden" shows the rest, dimmed. The search filters both, hidden bots too. */
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown, Eye, EyeOff, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
 import { readStore, writeStore } from "../api";
@@ -118,13 +119,17 @@ export function CrewSide(props: Props) {
       setBotMenu(null);
     };
     const shut = () => setBotMenu(null);
+    // It stands at the pointer, so it goes once the tile moves away from it (the list scrolling).
+    const scroller = list.current;
     window.addEventListener("mousedown", away);
     window.addEventListener("keydown", esc, true);
     window.addEventListener("resize", shut);
+    scroller?.addEventListener("scroll", shut, { passive: true });
     return () => {
       window.removeEventListener("mousedown", away);
       window.removeEventListener("keydown", esc, true);
       window.removeEventListener("resize", shut);
+      scroller?.removeEventListener("scroll", shut);
     };
   }, [botMenu]);
   const hiddenIds = useHiddenBots();
@@ -569,13 +574,18 @@ export function CrewSide(props: Props) {
           </div>
         )}
       </div>
-      {botMenu && (
+      {/* Portaled to the body: inside .crew-side (z-index 4) it painted behind the bot roster beside the list. */}
+      {botMenu &&
+        createPortal(
         <div
           ref={botMenuRef}
           className="popover-menu crew-side-bot-menu"
           role="menu"
           aria-label="Bot"
-          style={{ left: Math.min(botMenu.x, window.innerWidth - 180), top: Math.min(botMenu.y, window.innerHeight - 48) }}
+          style={{
+            left: Math.max(8, Math.min(botMenu.x, window.innerWidth - 180)),
+            top: Math.max(8, Math.min(botMenu.y, window.innerHeight - 48)),
+          }}
         >
           <button
             type="button"
@@ -589,8 +599,9 @@ export function CrewSide(props: Props) {
             {botMenu.hidden ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
             <span>{botMenu.hidden ? "Show in Bots" : "Hide from Bots"}</span>
           </button>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
       <ResizeEdge
         label="Resize the crew list"
         controls="crew-side"

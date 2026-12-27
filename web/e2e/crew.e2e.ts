@@ -1261,6 +1261,27 @@ test("Bots are compact avatar tiles; a bot hides (right-click, Bot options, ⌘K
   await search.fill("");
   await page.locator(".crew-map .session-title h2").filter({ hasText: "Rarely used" }).waitFor();
   assert.equal(await rareTile.count(), 1, "the open bot stays shown");
+  // Its right-click menu floats above the bot's roster beside the list, even from the tile's right edge.
+  const roster = page.locator(".crew-bot-roster");
+  await roster.waitFor();
+  const tileBox = (await rareTile.boundingBox())!;
+  await rareTile.click({ button: "right", position: { x: tileBox.width - 4, y: tileBox.height / 2 } });
+  const botMenu = page.locator(".crew-side-bot-menu");
+  await botMenu.waitFor();
+  assert.equal(await botMenu.evaluate((el) => el.parentElement === document.body), true, "portaled to the body");
+  const [menuBox, rosterBox] = [(await botMenu.boundingBox())!, (await roster.boundingBox())!];
+  assert.ok(menuBox.x + menuBox.width > rosterBox.x + 20, `the menu reaches over the roster (${JSON.stringify({ menuBox, rosterBox })})`);
+  const hit = await page.evaluate(
+    ([x, y]) => {
+      const el = document.elementFromPoint(x, y);
+      return { menu: !!el?.closest(".crew-side-bot-menu"), item: el?.closest("button")?.textContent?.trim() ?? "", roster: !!el?.closest(".crew-bot-roster") };
+    },
+    [menuBox.x + menuBox.width - 10, menuBox.y + menuBox.height / 2],
+  );
+  assert.deepEqual(hit, { menu: true, item: "Show in Bots", roster: false }, "the menu's right side is the menu, not the roster");
+  // Scrolling the list puts it away.
+  await side.locator(".crew-side-list").dispatchEvent("scroll");
+  await botMenu.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Bot options" }).click();
   await page.getByRole("menuitem", { name: "Show in Bots" }).click();
   await waitFor(() => bots.locator(".crew-side-bots-reveal").count(), (n) => n === 0, "Bot options unhid it");
