@@ -132,6 +132,7 @@
 /* ── HQ settings dialog: linked projects checklist ──────────────────── */
 .hq-dialog {
   max-width: 540px;
+  outline: none;
 }
 .hq-link-fieldset {
   margin: 0;
@@ -1012,4 +1013,31 @@
 }
 .crew-bot-roster .hq-roster-empty-actions > button {
   justify-content: center;
+}
+
+/* ── A bot's avatar: its row in the bot dialog, and the editor ──────── */
+.hq-dialog:has(.hq-avatar-studio) {
+  width: 820px;
+  max-width: 100%;
+}
+.hq-avatar-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.hq-avatar-label {
+  margin: 0 auto 0 4px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-2);
+}
+.hq-avatar-studio {
+  --bot-accent: var(--accent);
+  --bot-radius: var(--radius-md);
+  display: block;
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-bottom: 12px;
 }

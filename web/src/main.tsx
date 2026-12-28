@@ -2356,6 +2356,7 @@ function App() {
         openMemory: () =>
           openWorkspaceTab(wsKey, pTab, memoryTabId(), "active", workspaceTabIdsRef.current),
         edit: canMutate ? () => setHQAction({ kind: "edit", lead }) : undefined,
+        avatar: canMutate ? () => setHQAction({ kind: "avatar", lead }) : undefined,
         spawn: canMutate ? () => void spawnHQThread(lead) : undefined,
         reportReply: setHQReply,
         ...(idle
@@ -2862,6 +2863,10 @@ function App() {
     ...(hq?.edit ? [{
       id: "edit-hq", page: "Command" as const, group: "Actions", label: "Edit bot instructions & linked projects…",
       keywords: "hq project lead rename link hosts cross-host instructions settings headquarters bots", run: hq.edit,
+    }] : []),
+    ...(hq?.avatar ? [{
+      id: "hq-avatar", page: "Command" as const, group: "Actions", label: "Customize the bot’s avatar…",
+      keywords: "hq bot robot look face generate shuffle color colour style character studio headquarters bots", run: hq.avatar,
     }] : []),
     ...(rosterAvailable ? [{
       id: "hq-roster", page: "Command" as const, group: "Navigate", label: botRosterHidden ? "Show bot roster" : "Hide bot roster",
@@ -4405,6 +4410,10 @@ function App() {
                 empty={detailEmpty}
                 onAddBot={addHQ}
                 addBotUnavailable={addBotUnavailable}
+                editBotAvatar={(id) => {
+                  const lead = leads.find((l) => l.agent.id === id);
+                  return lead && online && !lead.agent.stale ? () => setHQAction({ kind: "avatar", lead }) : undefined;
+                }}
                 blocked={confirming}
                 onNewAgent={() => openDispatch()}
               />
@@ -4530,11 +4539,14 @@ function App() {
             workspaces={workspaces}
             hosts={hosts}
             configs={hqConfigs}
+            bots={rawLeads.map((l) => l.agent)}
             close={() => setHQAction(null)}
             done={(id, warning) => {
               if (warning) setNotice(warning);
               const prevAction = hqAction;
               setHQAction(null);
+              // Its look changes where it shows; nothing opens.
+              if (prevAction?.kind === "avatar") return;
               if (id && prevAction?.kind === "reset") {
                 const wsKey = botKeyOf(prevAction.lead.agent);
                 const oldTab = agentTabId(prevAction.lead.agent.id);

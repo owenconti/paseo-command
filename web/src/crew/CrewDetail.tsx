@@ -6,9 +6,13 @@
 import { useMemo, type ReactNode } from "react";
 import { selectionKey } from "../atlasData";
 import { ChatDecorContext, ChatFooterContext, ChatHeaderMedalsContext, type ChatDecor } from "../chatDecor";
+import type { Recipe } from "@diagonal-hq/bot-studio";
+import type { State } from "../model/fleet";
 import type { Selection } from "../types";
 import { Medals, Robot, Stage, useCrewData, type CrewFleet, type CrewWorkspace } from "./parts";
 import { robotColorOf } from "./sheets";
+import { BotAvatar } from "./BotAvatar";
+import { useBotAvatars } from "../hqConfigStore";
 
 export type CrewDetailProps = CrewFleet & {
   selection: Selection;
@@ -16,6 +20,16 @@ export type CrewDetailProps = CrewFleet & {
   /** The open conversation, New agent, workspace or project. */
   detail: ReactNode;
 };
+
+/** The open agent beside its replies and in its working row: its robot, or a Bot's own avatar. */
+function chatDecorOf(agent: { model: string; state: State }, look: Recipe | null | undefined): ChatDecor {
+  const robot = (state: State, size: number) =>
+    look === undefined ? <Robot color={robotColorOf(agent.model)} state={state} size={size} /> : <BotAvatar avatar={look} state={state} size={size} />;
+  return {
+    replyAvatar: (live) => robot(live && agent.state === "running" ? "running" : "idle", 30),
+    working: robot("running", 24),
+  };
+}
 
 export function CrewDetail(props: CrewDetailProps) {
   const { snapshot, data } = useCrewData(props);
@@ -26,23 +40,22 @@ export function CrewDetail(props: CrewDetailProps) {
     const s = snapshot.workspaces.find((x) => x.key === key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
   };
-  const decor = useMemo<ChatDecor>(() => {
-    if (!shownAgent) return {};
-    const color = robotColorOf(shownAgent.model);
-    return {
-      replyAvatar: (live) => <Robot color={color} state={live && shownAgent.state === "running" ? "running" : "idle"} size={30} />,
-      working: <Robot color={color} state="running" size={24} />,
-    };
-  }, [shownAgent?.model, shownAgent?.state]);
-  const medals = (w: CrewWorkspace, size: number) => <Medals workspace={w} pr={workspaceRow(w.key)?.pr} size={size} />;
   const sel = props.selection;
   const rawAgent = sel?.type === "agent" ? props.agents.find((a) => a.id === sel.id) : undefined;
+  const look = useBotAvatars()(rawAgent);
+  const decor = useMemo<ChatDecor>(() => {
+    if (!shownAgent) return {};
+    return chatDecorOf(shownAgent, look);
+    // By the recipe's text: the settings are read again as the window comes back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownAgent?.model, shownAgent?.state, JSON.stringify(look)]);
+  const medals = (w: CrewWorkspace, size: number) => <Medals workspace={w} pr={workspaceRow(w.key)?.pr} size={size} />;
   return (
     <div className="detail-content crew-detail" id="detail-panel">
       <ChatDecorContext.Provider value={decor}>
         <ChatHeaderMedalsContext.Provider value={shownWorkspace ? medals(shownWorkspace, 20) : null}>
           <ChatFooterContext.Provider
-            value={shownAgent && <Stage agent={shownAgent} idleLabel={rawAgent?.hq ? "Ready" : undefined} />}
+            value={shownAgent && <Stage agent={shownAgent} idleLabel={rawAgent?.hq ? "Ready" : undefined} avatar={look} />}
           >
             {props.detail}
           </ChatFooterContext.Provider>
@@ -65,22 +78,21 @@ export function AgentTileDecor(props: CrewFleet & {
     const s = snapshot.workspaces.find((x) => x.key === key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
   };
+  const rawAgent = props.agents.find((a) => a.id === props.agentId);
+  const look = useBotAvatars()(rawAgent);
   const decor = useMemo<ChatDecor>(() => {
     if (!shownAgent) return {};
-    const color = robotColorOf(shownAgent.model);
-    return {
-      replyAvatar: (live) => <Robot color={color} state={live && shownAgent.state === "running" ? "running" : "idle"} size={30} />,
-      working: <Robot color={color} state="running" size={24} />,
-    };
-  }, [shownAgent?.model, shownAgent?.state]);
+    return chatDecorOf(shownAgent, look);
+    // By the recipe's text: the settings are read again as the window comes back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownAgent?.model, shownAgent?.state, JSON.stringify(look)]);
   const medals = (w: CrewWorkspace, size: number) => <Medals workspace={w} pr={workspaceRow(w.key)?.pr} size={size} />;
-  const rawAgent = props.agents.find((a) => a.id === props.agentId);
   return (
     <div className="detail-content crew-detail">
       <ChatDecorContext.Provider value={decor}>
         <ChatHeaderMedalsContext.Provider value={shownWorkspace ? medals(shownWorkspace, 20) : null}>
           <ChatFooterContext.Provider
-            value={shownAgent && <Stage agent={shownAgent} idleLabel={rawAgent?.hq ? "Ready" : undefined} />}
+            value={shownAgent && <Stage agent={shownAgent} idleLabel={rawAgent?.hq ? "Ready" : undefined} avatar={look} />}
           >
             {props.children}
           </ChatFooterContext.Provider>

@@ -1,3 +1,4 @@
+import type { Recipe } from "@diagonal-hq/bot-studio";
 import type { Project, Workspace } from "./types";
 import { projectKey } from "./workspaces";
 
@@ -11,6 +12,8 @@ export type HQConfig = {
   profile?: string;
   thinking?: string;
   mode?: string;
+  /** What the user made of its avatar (@diagonal-hq/bot-studio); without one it is drawn from the bot's id. */
+  avatar?: Recipe;
 };
 
 export type HQConfigMap = Record<string, HQConfig>;
@@ -47,6 +50,31 @@ const cleanStr = (v: unknown, max: number): string | undefined => {
   return trimmed;
 };
 
+/** An avatar's recipe as saved: a seed, a roll and at most 64 changes, each a number or a short word. What a change means
+ *  is the package's to say (it ignores those it doesn't know), so a newer version's parts are kept. */
+export function cleanAvatar(raw: unknown): Recipe | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const { v, seed, mix, o } = raw as Record<string, unknown>;
+  const name = cleanStr(seed, 200);
+  if (!name) return undefined;
+  const out: Recipe = { v: typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 1, seed: name };
+  const roll = cleanStr(mix, 64);
+  if (roll) out.mix = roll;
+  if (o && typeof o === "object" && !Array.isArray(o)) {
+    const changes = Object.entries(o)
+      .filter(([key, value]) => /^[a-zA-Z][a-zA-Z0-9]{0,31}$/.test(key) && (Number.isFinite(value) || cleanStr(value, 64) !== undefined))
+      .slice(0, 64);
+    if (changes.length) out.o = Object.fromEntries(changes);
+  }
+  return out;
+}
+
+/** How a bot looks: as the user left it, else drawn from its own id, so renaming it changes nothing and its threads match. */
+export function botAvatarOf(configs: HQConfigMap, agent: { id: string; host?: string; botId?: string; projectId?: string }): Recipe {
+  const id = botIdOf(agent) || agent.id;
+  return configs[botConfigKey(agent.host, id)]?.avatar ?? { v: 1, seed: id };
+}
+
 /** Validates untrusted JSON for a single HQ config entry. */
 export function sanitizeHQConfig(raw: unknown): HQConfig | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -73,6 +101,8 @@ export function sanitizeHQConfig(raw: unknown): HQConfig | null {
   if (thinking) out.thinking = thinking;
   const mode = cleanStr(obj.mode, MAX_OPT);
   if (mode) out.mode = mode;
+  const avatar = cleanAvatar(obj.avatar);
+  if (avatar) out.avatar = avatar;
   return Object.keys(out).length ? out : {};
 }
 

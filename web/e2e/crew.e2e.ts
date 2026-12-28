@@ -1276,7 +1276,7 @@ test("Bots are compact avatar tiles; a bot hides (right-click, Bot options, ⌘K
       const el = document.elementFromPoint(x, y);
       return { menu: !!el?.closest(".crew-side-bot-menu"), item: el?.closest("button")?.textContent?.trim() ?? "", roster: !!el?.closest(".crew-bot-roster") };
     },
-    [menuBox.x + menuBox.width - 10, menuBox.y + menuBox.height / 2],
+    [menuBox.x + menuBox.width - 10, menuBox.y + menuBox.height - 16],
   );
   assert.deepEqual(hit, { menu: true, item: "Show in Bots", roster: false }, "the menu's right side is the menu, not the roster");
   // Scrolling the list puts it away.
@@ -1293,6 +1293,103 @@ test("Bots are compact avatar tiles; a bot hides (right-click, Bot options, ⌘K
   await palette(page).getByRole("combobox").fill("show bot in sidebar");
   await palette(page).getByRole("option", { name: /Show bot in sidebar/ }).click();
   await waitFor(() => page.evaluate(() => localStorage.getItem("paseo-command:crew:hiddenBots")), (v) => v === "[]", "⌘K unhid it");
+  await page.context().close();
+});
+
+test("each bot has its own avatar: rolled in Add bot, customized from its tile, Bot options or ⌘K, and shared by its threads; agents keep their robots", async () => {
+  const fleet = structuredClone(dungeon);
+  const project = fleet.projects[0];
+  const base = { ...fleet.agents[0], projectId: project.projectId, hq: true, botId: "bot_0123456789ab", status: "closed", unread: false };
+  delete (base as { subagents?: unknown }).subagents;
+  fleet.agents.push(
+    { ...base, id: "a-hq-scout", name: "Scout", createdAt: "2026-12-18T10:00:00Z" },
+    { ...base, id: "a-hq-scout-2", name: "Scout two", createdAt: "2026-12-18T10:01:00Z" },
+    { ...base, id: "a-hq-writer", botId: "bot_bbbbbbbbbbbb", name: "Writer", createdAt: "2026-12-18T10:02:00Z" },
+  );
+  const requests: any[] = [];
+  const hqConfigs: Record<string, any> = {};
+  const page = await open({
+    mac: true, fleet,
+    accept: (path, body) => {
+      if (path !== "/api/hq") return true;
+      const b = body as any;
+      requests.push(b);
+      if (b.edit) hqConfigs["local|bot_0123456789ab"] = b.avatar ? { avatar: b.avatar } : {};
+      return { agentId: b.replace ?? "a-hq-scout", hq: hqConfigs, botId: "bot_0123456789ab" };
+    },
+  });
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  const side = page.getByRole("navigation", { name: "Crew list" });
+  const tile = (name: string) => side.locator(".crew-side-bot").filter({ has: page.getByText(name, { exact: true }) });
+  await tile("Writer").waitFor();
+  // What a tile's avatar shows: its strip's pixels.
+  const drawn = (id: string) =>
+    tile(id).locator("bot-avatar").evaluate((el) => (el.shadowRoot ?? el).querySelector("canvas")!.toDataURL());
+  const plain = await drawn("Scout");
+  assert.equal(await drawn("Scout two"), plain, "a bot's threads look alike");
+  assert.notEqual(await drawn("Writer"), plain, "another bot doesn't");
+  assert.equal(await side.locator(".crew-side-bot .crew-bot").count(), 0);
+  assert.equal(await side.locator(".crew-side-card bot-avatar").count(), 0, "agents keep their robots");
+  assert.ok((await side.locator(".crew-side-card .crew-bot").count()) > 0);
+
+  // From its tile: shuffle, save; it changes at once for both threads, and nothing opens.
+  await tile("Scout").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Customize avatar…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Customize avatar" });
+  await dialog.locator("bot-studio").getByRole("button", { name: "Shuffle", exact: true }).click();
+  assert.equal(requests.length, 0);
+  await dialog.getByRole("button", { name: "Save avatar" }).click();
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(requests[0].edit, true);
+  assert.equal(requests[0].replace, "a-hq-scout");
+  assert.equal(requests[0].avatar.seed, "bot_0123456789ab");
+  assert.ok(requests[0].avatar.mix);
+  assert.equal(requests[0].name, undefined);
+  await waitFor(() => drawn("Scout"), (d) => d !== plain, "the new look shows");
+  assert.equal(await drawn("Scout two"), await drawn("Scout"));
+  assert.equal(await page.locator(".session-title").count(), 0, "nothing opened");
+
+  // Open: its avatar in the roster and above the message box; ⌘K opens the editor, where Reset gives its first look back.
+  await tile("Scout").click();
+  await page.locator(".hq-roster-bot bot-avatar").waitFor();
+  await page.locator(".crew-stage bot-avatar").waitFor();
+  assert.equal(await page.locator(".crew-stage .crew-bot").count(), 0);
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("avatar");
+  await palette(page).getByRole("option", { name: /Customize the bot’s avatar/ }).click();
+  await dialog.locator("bot-studio").getByRole("button", { name: "Reset", exact: true }).click();
+  // A drag that ends outside the dialog keeps it open; Esc leaves without saving.
+  const box = (await dialog.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 8, box.y + 12);
+  await page.mouse.up();
+  assert.equal(await dialog.count(), 1);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(requests.length, 1);
+  await page.getByRole("button", { name: "Bot options" }).click();
+  await page.getByRole("menuitem", { name: "Customize avatar…" }).click();
+  await dialog.locator("bot-studio").getByRole("button", { name: "Reset", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save avatar" }).click();
+  await waitFor(() => drawn("Scout"), (d) => d === plain, "its first look again");
+  assert.equal(requests[1].avatar, null);
+
+  // Add bot starts with a look of its own; Shuffle rolls another, the editor opens in place.
+  await side.getByRole("button", { name: "Add bot" }).click();
+  const add = page.getByRole("dialog", { name: "Add bot" });
+  await add.getByRole("combobox", { name: "Project", exact: true }).selectOption(project.projectId);
+  await add.getByRole("combobox", { name: "Provider", exact: true }).selectOption("claude");
+  const field = add.getByRole("group", { name: "Avatar", exact: true });
+  await field.locator("bot-avatar").waitFor();
+  await field.getByRole("button", { name: "Shuffle" }).click();
+  await field.getByRole("button", { name: "Customize…" }).click();
+  await field.locator("bot-studio").waitFor();
+  await field.getByRole("button", { name: "Hide the editor" }).click();
+  await add.getByRole("button", { name: "Create bot" }).click();
+  await add.waitFor({ state: "detached" });
+  assert.equal(requests[2].provider, "claude");
+  assert.ok(requests[2].avatar.seed && requests[2].avatar.mix);
   await page.context().close();
 });
 

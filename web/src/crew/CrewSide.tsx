@@ -12,7 +12,7 @@
  *  and the head's "N hidden" shows the rest, dimmed. The search filters both, hidden bots too. */
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Eye, EyeOff, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
+import { Check, ChevronDown, Eye, EyeOff, Palette, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
@@ -24,6 +24,7 @@ import { SideTree } from "./SideTree";
 import { setBotHidden, shownBots, useHiddenBots } from "./hiddenBots";
 import { botColumns } from "./botGrid";
 import { clearShownFork, forkAgentKey, showFork, useAllForks, useShownForkAnywhere } from "../forks/store";
+import type { Recipe } from "@diagonal-hq/bot-studio";
 import type { Subagent } from "../types";
 import { SIDE, SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, setCrewSideThen, thenChoices, useCrewSide, type SideGroup } from "./sideStore";
 
@@ -37,9 +38,9 @@ export type SideCard = SideItem & {
   /** The agent's page id (`Agent.id`), host and daemon id, for its forks; its subagents. */
   ids?: { client: string; host?: string; daemon: string };
   subagents?: Subagent[];
-  /** A Bot's (an HQ lead's) card: its title (the project, else its thread's name, `hqThreadLabel`) and whether its
-   *  meta names the project (a thread with a name of its own). */
-  bot?: { title: string; showProject: boolean };
+  /** A Bot's (an HQ lead's) card: its title (the project, else its thread's name, `hqThreadLabel`), whether its
+   *  meta names the project (a thread with a name of its own) and its avatar (null while the settings are read). */
+  bot?: { title: string; showProject: boolean; avatar: Recipe | null };
 };
 
 type Props = {
@@ -49,6 +50,8 @@ type Props = {
   /** Add a bot (the HQ dialog), else why it can't be added now (its tooltip). */
   onAddBot?: () => void;
   addBotUnavailable?: string;
+  /** Opens a bot's avatar editor (by its `Agent.id`), or nothing while it can't be changed. */
+  editBotAvatar?: (id: string) => (() => void) | undefined;
   /** The open agent's key, marked. */
   selected: string | null;
   open: (key: string) => void;
@@ -105,9 +108,10 @@ export function CrewSide(props: Props) {
       window.removeEventListener("keydown", esc, true);
     };
   }, [menu]);
-  // A Bot tile's right-click menu (Hide from Bots / Show in Bots), at the pointer.
+  // A Bot tile's right-click menu (Customize avatar…, Hide from Bots / Show in Bots), at the pointer.
   const [botMenu, setBotMenu] = useState<{ id: string; x: number; y: number; hidden: boolean } | null>(null);
   const botMenuRef = useRef<HTMLDivElement>(null);
+  const menuAvatar = botMenu ? props.editBotAvatar?.(botMenu.id) : undefined;
   useEffect(() => {
     if (!botMenu) return;
     botMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
@@ -277,7 +281,7 @@ export function CrewSide(props: Props) {
         }}
       >
         <span className="crew-side-bot-avatar">
-          <Portrait agent={a} size={44} />
+          <Portrait agent={a} size={44} avatar={item.bot ? item.bot.avatar : undefined} />
           {a.state === "done" && <span className="crew-unread crew-side-bot-unread" aria-hidden="true" />}
         </span>
         <span className="crew-side-bot-name">{title}</span>
@@ -584,9 +588,23 @@ export function CrewSide(props: Props) {
           aria-label="Bot"
           style={{
             left: Math.max(8, Math.min(botMenu.x, window.innerWidth - 180)),
-            top: Math.max(8, Math.min(botMenu.y, window.innerHeight - 48)),
+            top: Math.max(8, Math.min(botMenu.y, window.innerHeight - 84)),
           }}
         >
+          {menuAvatar && (
+            <button
+              type="button"
+              role="menuitem"
+              className="hq-menu-item"
+              onClick={() => {
+                setBotMenu(null);
+                menuAvatar();
+              }}
+            >
+              <Palette size={13} aria-hidden="true" />
+              <span>Customize avatar…</span>
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

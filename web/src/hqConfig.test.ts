@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { botConfigKey, botIdOf, botTilingKey, isBotId, monitoredProjects, projectRepo, sanitizeHQConfig, sanitizeHQConfigs } from "./hqConfig";
+import { botAvatarOf, botConfigKey, botIdOf, cleanAvatar, botTilingKey, isBotId, monitoredProjects, projectRepo, sanitizeHQConfig, sanitizeHQConfigs } from "./hqConfig";
 
 test("sanitizeHQConfig validates bounds, deduplicates linkedProjects, and rejects corrupt values", () => {
   assert.equal(sanitizeHQConfig(null), null);
@@ -70,4 +70,20 @@ test("a personality up to 16,000 characters survives sanitizing", () => {
   const long = "x".repeat(16000);
   assert.equal(sanitizeHQConfig({ instructions: long })?.instructions, long);
   assert.deepEqual(sanitizeHQConfig({ instructions: long + "x" }), {});
+});
+
+test("a bot's avatar: its own when saved, else drawn from its id; a recipe is checked but unknown parts are kept", () => {
+  const avatar = { v: 1, seed: "bot_0123456789ab", mix: "k3", o: { top: "antenna", hue: 200.5, partOfTomorrow: "wings" } };
+  assert.deepEqual(sanitizeHQConfig({ avatar })?.avatar, avatar);
+  for (const bad of [null, "scout", [], {}, { v: 1, seed: "" }, { v: 1, seed: "x".repeat(201) }]) assert.equal(cleanAvatar(bad), undefined);
+  assert.deepEqual(
+    cleanAvatar({ v: "2", seed: "a", mix: 4, more: 1, o: { hue: NaN, top: { x: 1 }, "bad key": 1, side: "x".repeat(65), arms: 6 } }),
+    { v: 1, seed: "a", o: { arms: 6 } },
+  );
+  assert.equal(Object.keys(cleanAvatar({ v: 1, seed: "a", o: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`k${i}`, i])) })!.o!).length, 64);
+  const configs = { "srv_1|bot_0123456789ab": { avatar } };
+  assert.deepEqual(botAvatarOf(configs, { id: "t1", host: "srv_1", botId: "bot_0123456789ab", projectId: "prj_app" }), avatar);
+  // The same bot id on this Mac is another bot's; renaming or a new thread doesn't come into it.
+  assert.deepEqual(botAvatarOf(configs, { id: "t1", botId: "bot_0123456789ab", projectId: "prj_app" }), { v: 1, seed: "bot_0123456789ab" });
+  assert.deepEqual(botAvatarOf({}, { id: "t1", projectId: "prj_app" }), { v: 1, seed: "prj_app" });
 });

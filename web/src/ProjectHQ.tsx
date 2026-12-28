@@ -7,6 +7,7 @@ import {
   Link2,
   MessageSquarePlus,
   MoreHorizontal,
+  Palette,
   Pencil,
   RotateCcw,
   Send,
@@ -35,7 +36,10 @@ import {
 import { projectKey } from "./workspaces";
 import { type State as FleetState } from "./model/fleet";
 import { providerModes } from "./Dispatch";
-import { botConfigKey, botIdOf, isBotId, monitoredProjects, type HQConfigMap } from "./hqConfig";
+import type { Recipe } from "@diagonal-hq/bot-studio";
+import { AvatarField, AvatarStudio } from "./BotLook";
+import { firstLook } from "./botLooks";
+import { botAvatarOf, botConfigKey, botIdOf, isBotId, monitoredProjects, type HQConfigMap } from "./hqConfig";
 import { loadBotMemory, useBotMemory } from "./botMemoryStore";
 import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
 import { notifyTileLayout } from "./tiling/store";
@@ -67,7 +71,7 @@ export type Lead = {
 
 export type HQAction =
   | { kind: "add" }
-  | { kind: "edit" | "reset" | "remove"; lead: Lead };
+  | { kind: "edit" | "avatar" | "reset" | "remove"; lead: Lead };
 
 const isDefaultHQName = (agent: Agent, project: Project) => {
   const projectName = placeText(project.name, "Project").trim().toLowerCase();
@@ -128,6 +132,8 @@ export type HQSession = {
   /** Show the bot's Memory tab (its personality and memories). */
   openMemory?: () => void;
   edit?: () => void;
+  /** Open the bot's avatar editor. */
+  avatar?: () => void;
   /** Immediately spawn another HQ conversation for this project with the same settings. */
   spawn?: () => void;
   /** Immediately clear and restart this HQ conversation with the exact same settings. */
@@ -285,6 +291,20 @@ export function HQMenu({ hq }: { hq: HQSession }) {
               <span>Edit bot instructions &amp; linked projects…</span>
             </button>
           )}
+          {hq.avatar && (
+            <button
+              type="button"
+              role="menuitem"
+              className="hq-menu-item"
+              onClick={() => {
+                setOpen(false);
+                hq.avatar?.();
+              }}
+            >
+              <Palette size={13} aria-hidden="true" />
+              <span>Customize avatar…</span>
+            </button>
+          )}
           {hq.openRoster && (
             <button
               type="button"
@@ -383,6 +403,7 @@ export function HQDialog({
   workspaces,
   hosts,
   configs,
+  bots,
   close,
   done,
 }: {
@@ -392,11 +413,14 @@ export function HQDialog({
   workspaces: Workspace[];
   hosts: Host[];
   configs: HQConfigMap;
+  /** Every bot's threads, whose looks a new one keeps away from. */
+  bots: Agent[];
   close: () => void;
   done: (id?: string, warning?: string) => void;
 }) {
   const dialog = useRef<HTMLElement>(null);
   useFocusTrap(dialog);
+  const outside = useRef(false);
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const lead = action.kind === "add" ? undefined : action.lead;
@@ -413,18 +437,31 @@ export function HQDialog({
       ? "Add bot"
       : action.kind === "edit"
         ? "Edit bot"
-        : action.kind === "remove"
-          ? "Remove bot"
-          : "Reset bot";
+        : action.kind === "avatar"
+          ? "Customize avatar"
+          : action.kind === "remove"
+            ? "Remove bot"
+            : "Reset bot";
 
   return (
-    <div className="modal-backdrop" onClick={() => !busy && close()}>
+    // Only a click that began outside closes it: a slider or the avatar dragged past the edge ends out here too.
+    <div
+      className="modal-backdrop"
+      onPointerDown={(e) => {
+        outside.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (!busy && outside.current && e.target === e.currentTarget) close();
+      }}
+    >
       <section
         ref={dialog}
         className="command-dialog archive-dialog hq-dialog panel"
         role="dialog"
         aria-modal="true"
         aria-labelledby="hq-title"
+        // A click on its blank parts or the avatar leaves the keyboard here, so Esc still closes it.
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -441,7 +478,10 @@ export function HQDialog({
           </button>
         </div>
         {lead ? (
-          <p className="hq-target">{where(lead.project, hostLabelOf(lead.project))}</p>
+          <p className="hq-target">
+            {action.kind === "avatar" && !isDefaultHQName(lead.agent, lead.project) && `${agentName(lead.agent)} · `}
+            {where(lead.project, hostLabelOf(lead.project))}
+          </p>
         ) : (
           <div className="new-agent-form">
             <label className="hq-instructions">
@@ -459,16 +499,19 @@ export function HQDialog({
             </label>
           </div>
         )}
-        {project ? (
+        {lead && action.kind === "avatar" ? (
+          <AvatarForm lead={lead} configs={configs} busy={busy} setBusy={setBusy} close={close} done={done} />
+        ) : project ? (
           <HQForm
             key={`${action.kind}:${projectKey(project)}`}
-            kind={action.kind}
+            kind={action.kind === "avatar" ? "edit" : action.kind}
             project={project}
             agent={lead?.agent}
             allProjects={allProjects}
             workspaces={workspaces}
             hosts={hosts}
             configs={configs}
+            bots={bots}
             busy={busy}
             setBusy={setBusy}
             close={close}
@@ -486,6 +529,71 @@ export function HQDialog({
   );
 }
 
+/** A bot's look, on its own: the editor and Save. Its threads share it. */
+function AvatarForm({
+  lead,
+  configs,
+  busy,
+  setBusy,
+  close,
+  done,
+}: {
+  lead: Lead;
+  configs: HQConfigMap;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  close: () => void;
+  done: () => void;
+}) {
+  const [saved] = useState(() => botAvatarOf(configs, lead.agent));
+  const [avatar, setAvatar] = useState(saved);
+  const [error, setError] = useState("");
+  const save = async () => {
+    if (sameLook(avatar, saved)) return close();
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<{ hq?: unknown }>("hq", {
+        projectId: lead.project.projectId,
+        ...(lead.project.host ? { host: lead.project.host } : {}),
+        replace: daemonAgentId(lead.agent),
+        edit: true,
+        avatar: lookToSave(avatar, lead.agent),
+      });
+      if (result.hq !== undefined) patchHQConfigs(result.hq);
+      else await refreshHQConfigs();
+      done();
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="archive-content">
+        <AvatarStudio avatar={avatar} onChange={setAvatar} />
+        {error && (
+          <p role="alert" className="archive-error">
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="dialog-actions">
+        <button className="secondary" disabled={busy} onClick={close}>
+          Cancel
+        </button>
+        <button className="primary" disabled={busy} onClick={() => void save()}>
+          {busy ? "Saving…" : "Save avatar"}
+        </button>
+      </div>
+    </>
+  );
+}
+
+const sameLook = (a: Recipe, b: Recipe) => JSON.stringify(a) === JSON.stringify(b);
+/** What to save: nothing once it's back to the look drawn from the bot's own id. */
+const lookToSave = (avatar: Recipe, agent: Agent) => (sameLook(avatar, botAvatarOf({}, agent)) ? null : avatar);
+
 // Remount when the user changes project. Models, providers, profiles and instructions
 // from a different host must never carry over.
 function HQForm({
@@ -496,18 +604,20 @@ function HQForm({
   workspaces,
   hosts,
   configs,
+  bots,
   busy,
   setBusy,
   close,
   done,
 }: {
-  kind: HQAction["kind"];
+  kind: Exclude<HQAction["kind"], "avatar">;
   project: Project;
   agent?: Agent;
   allProjects: Project[];
   workspaces: Workspace[];
   hosts: Host[];
   configs: HQConfigMap;
+  bots: Agent[];
   busy: boolean;
   setBusy: (value: boolean) => void;
   close: () => void;
@@ -543,6 +653,11 @@ function HQForm({
   const [error, setError] = useState("");
   // One add, one bot, even if the request is sent twice.
   const clientKey = useRef(`add-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+  // Its look: a new bot starts with one that no other bot has.
+  const [team] = useState(() => bots.filter((b) => !agent || botIdOf(b) !== botId || b.host !== agent.host).map((b) => botAvatarOf(configs, b)));
+  const [savedLook] = useState(() => (agent ? botAvatarOf(configs, agent) : firstLook(clientKey.current, team)));
+  const [avatar, setAvatar] = useState(savedLook);
+  const [customizing, setCustomizing] = useState(false);
   const query = hostQuery(project.host);
 
   const monitored = useMemo(
@@ -637,6 +752,7 @@ function HQForm({
         body.name = name.trim();
         body.linkedProjects = linked;
         body.instructions = trimmedInstructions;
+        if (agent && !sameLook(avatar, savedLook)) body.avatar = lookToSave(avatar, agent);
       } else {
         if (agent) body.confirm = true;
         body.provider = provider;
@@ -649,7 +765,10 @@ function HQForm({
         body.instructions = trimmedInstructions;
         body.linkedProjects = linked;
       }
-      if (kind === "add") body.clientKey = clientKey.current;
+      if (kind === "add") {
+        body.clientKey = clientKey.current;
+        body.avatar = avatar;
+      }
       const result = await api<{ agentId?: string; warning?: string; hq?: unknown; botId?: string }>("hq", body);
       if (removing && botId && !isBotId(botId)) removeStore(settingsKey(project));
       if (result.hq !== undefined) patchHQConfigs(result.hq);
@@ -677,6 +796,16 @@ function HQForm({
               <p>Reset archives the current conversation and starts a fresh one with these settings.</p>
             )}
             <div className="new-agent-form">
+              {kind !== "reset" && (
+                <AvatarField
+                  avatar={avatar}
+                  team={team}
+                  open={customizing}
+                  disabled={busy}
+                  onOpen={setCustomizing}
+                  onChange={setAvatar}
+                />
+              )}
               <label className="hq-instructions">
                 Agent name
                 <input

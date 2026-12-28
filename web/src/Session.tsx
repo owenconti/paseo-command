@@ -9,6 +9,8 @@ import { onOwnedAppCommand } from "./appCommands";
 import { macApp, postAppMenu, postAppReveal } from "./worldBridge";
 import { openChatLink, openInAgentBrowser } from "./chatLinks";
 import { usePeers } from "./peers";
+import { BotAvatar } from "./crew/BotAvatar";
+import { useBotAvatars } from "./hqConfigStore";
 import { Robot } from "./crew/parts";
 import { robotColorOf } from "./crew/sheets";
 import { MODEL_COLORS, modelColor } from "./model/fleet";
@@ -1339,6 +1341,7 @@ function AgentReportCard({
 }) {
   const peers = usePeers();
   const peer = peers?.find(block.agentId);
+  const look = useBotAvatars()(peer);
   const name = peer?.title || block.title || peer?.name || block.agentId.slice(0, 8);
   return (
     <figure
@@ -1350,7 +1353,12 @@ function AgentReportCard({
       }
     >
       <span className="agent-report-robot" aria-hidden="true">
-        {peer && <Robot color={robotColorOf(peer.provider ?? "")} state="idle" size={40} />}
+        {peer &&
+          (look === undefined ? (
+            <Robot color={robotColorOf(peer.provider ?? "")} state="idle" size={40} />
+          ) : (
+            <BotAvatar avatar={look} state="idle" size={40} />
+          ))}
       </span>
       <div className="agent-report-card">
         <figcaption>

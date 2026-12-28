@@ -1,6 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api, readStore } from "./api";
-import { sanitizeHQConfigs, type HQConfig, type HQConfigMap } from "./hqConfig";
+import type { Recipe } from "@diagonal-hq/bot-studio";
+import { botAvatarOf, sanitizeHQConfigs, type HQConfig, type HQConfigMap } from "./hqConfig";
+import type { Agent } from "./types";
 
 type State = {
   configs: HQConfigMap;
@@ -26,7 +28,7 @@ export async function refreshHQConfigs() {
   inflight = api<{ hq?: unknown }>("hq")
     .then(
       (res) => setState({ configs: sanitizeHQConfigs(res.hq), loaded: true }),
-      () => setState({ loaded: true }),
+      () => setState({ configs: { ...state.configs }, loaded: true }),
     )
     .finally(() => {
       inflight = undefined;
@@ -37,9 +39,10 @@ export async function refreshHQConfigs() {
 /** Reads server-persisted HQ config with fallback to legacy localStorage instructions. */
 export function getHQConfig(configs: HQConfigMap, key: string): HQConfig {
   const saved = configs[key];
-  if (saved) return saved;
+  // Only an avatar saved: the old instructions haven't been moved to the file yet.
+  if (saved && Object.keys(saved).some((k) => k !== "avatar")) return saved;
   const legacy = readStore<{ instructions?: string }>(`hq:${key}`, {});
-  return legacy.instructions ? { instructions: legacy.instructions } : {};
+  return { ...(legacy.instructions ? { instructions: legacy.instructions } : {}), ...saved };
 }
 
 export function useHQConfigs(): HQConfigMap {
@@ -54,6 +57,14 @@ export function useHQConfigs(): HQConfigMap {
     if (!state.loaded) void refreshHQConfigs();
   }, []);
   return value;
+}
+
+/** How each bot looks: its recipe, null until the settings are read (a blank, never the wrong face for a moment), and
+ *  undefined for an agent that isn't a bot, which keeps its robot in its model's colour. */
+export function useBotAvatars(): (agent: Agent | undefined) => Recipe | null | undefined {
+  const configs = useHQConfigs();
+  const loaded = state.loaded;
+  return (agent) => (agent?.hq ? (loaded ? botAvatarOf(configs, agent) : null) : undefined);
 }
 
 if (typeof window !== "undefined") {

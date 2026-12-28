@@ -34,7 +34,7 @@ top bar, the workspace's terminal beside an agent's conversation and the agent's
 crew list and the open conversation, which the page draws itself, in a plain browser too (the Crew map, its full-width map of robots, was
 removed at the user's request); the other maps (Islands, Overworld, the Dungeon Board) were removed at the user's
 request, their art kept in `rendering/` (no code). Do not add further worlds unless asked.
-Robots keep model colours (Claude orange, ChatGPT/Codex white, Gemini (and Antigravity) blue; other providers keep a stable colour
+Robots keep model colours, but a Bot's, which has an avatar of its own (Bots, below) (Claude orange, ChatGPT/Codex white, Gemini (and Antigravity) blue; other providers keep a stable colour
 of their own, never blue: `modelColor`, `robotColor` in `web/src/model/fleet.ts`).
 Real state must remain truthful: distinguish running, idle, completed/unread, approval,
 question, failure and offline. Test daemon mutations against fake daemons only.
@@ -227,7 +227,7 @@ and GitHub publication; report the published version and release link.
   unhides one). The list's search finds every bot, hidden ones too, and filters bots and sessions together; ↑/↓ and J/K walk the
   tiles shown, then the sessions, as shown (←/→ and ↑/↓ move across and down the grid). Command keeps one selection (`selection` in main): a bot opens in place (`openLead`) with its tiling
   (`tiledHQ` is a tiled agent whose `agent.hq` is set): its sibling threads, the Memory tab (below), `HQTools` and `HQMenu`
-  (Bot options: Edit bot instructions & linked projects, New bot thread, Clear, Personality & memories, Show or hide the
+  (Bot options: Edit bot instructions & linked projects, Customize avatar, New bot thread, Clear, Personality & memories, Show or hide the
   roster, Reset bot, Remove bot, Dispatch reply).
   The bot's roster (the user's ask: it was a Roster tab) is a sidebar attached between the crew list and the working panel
   whenever a bot is selected (`HQRoster`, CrewCommand's `botRoster`, `.crew-bot-roster` in `crew.css`, sidebar styles in `hq.css`):
@@ -261,6 +261,19 @@ and GitHub publication; report the published version and release link.
   `host|botId` (`local|bot_…` on this Mac), or for a legacy bot its project's key (`projectKey`), as every bot's was, so nothing
   moves. Its tiling key (`botTilingKey`): `bot:<host>:<botId>`, legacy `hq:<projectKey>`, so each bot's threads share a tab bar
   apart from other bots in the folder; the crew list, the tab bar, ⌘K and the roster's linked projects group by it (`botKeyOf` in main).
+  Each bot has an avatar of its own (the user's ask: `@diagonal-hq/bot-studio`, their npm package, robots drawn in code, no
+  images; its repository is github.com/Diagonal-HQ/bot-studio) where an agent has its robot: `web/src/crew/BotAvatar.tsx`
+  (`<bot-avatar>`, decorative, its pose from the bot's state; `Portrait` and `Stage` take `avatar`), in its tile, its roster row,
+  beside its replies, in its working row, above its message box and on its reports; the glow, mark, drones and unread dot stay
+  the app's, and only bots have one (`useBotAvatars` in `hqConfigStore.ts`: undefined for other agents, null, a blank, until
+  the settings are read). It is drawn from the bot's id (`botAvatarOf` in `hqConfig.ts`), so its threads match and a rename
+  changes nothing, until the user changes it: the recipe is kept as `avatar` in `hq[botConfigKey]` (`cleanAvatar`: checked and
+  bounded, parts this version doesn't know kept; `POST /api/hq` `{edit, avatar}`, null for the first look again), through edits,
+  clears and resets, and goes with the bot. Customize avatar… (the tile's right-click menu, Bot options, ⌘K "Customize the bot’s
+  avatar…", `hq-avatar`) opens the package's editor (`<bot-studio>`, `web/src/BotLook.tsx`) in the bot dialog; Add bot and Edit
+  bot have an Avatar row (Shuffle, or the editor in place), a new bot starting with a look apart from the others'
+  (`botLooks.ts`). Its `download` buttons are left off (WKWebView ignores blob downloads). Tests: `src/botLooks.test.ts`,
+  `src/hqConfig.test.ts`, `server/api/hq.test.ts`, `e2e/crew.e2e.ts`.
   The Memory tab (`memoryTabId()`, `web/src/BotMemory.tsx`, `botMemoryStore.ts`, `.hq-memory` in `hq.css`; ⌘K "Show bot memory",
   `hq-memory`; the tab bar counts its memories once read): the bot's personality (role, voice, standing rules; Save or ⌘S, an
   "Unsaved" mark) and its memories (category pills All/Preference/Decision/Project/Fact/Note, search, Add memory, edit and delete

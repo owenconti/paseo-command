@@ -20,6 +20,7 @@ import { orderHosts, showHosts, useHostOrder } from "./hostOrder";
 import { Medals, useCrewData, type CrewFleet } from "./parts";
 import { CrewSide, type SideCard } from "./CrewSide";
 import { hqThreadLabel } from "../ProjectHQ";
+import { useBotAvatars } from "../hqConfigStore";
 import { botIdOf, botTilingKey } from "../hqConfig";
 import { setSideOrder } from "./sideOrder";
 import { readCrewSideWidth, setCrewSideHidden, toggleCrewSide, useCrewSideHidden, writeCrewSideWidth } from "./sideStore";
@@ -49,6 +50,7 @@ type Props = CrewFleet & {
   /** Add a bot (the HQ dialog) from the crew list's Bots section, else why it can't be added now. */
   onAddBot?: () => void;
   addBotUnavailable?: string;
+  editBotAvatar?: (id: string) => (() => void) | undefined;
   blocked: boolean;
   /** The open agent's browser (the macOS app's): shown beside its conversation, its tabs, B's toggle. */
   browser?: { shown: boolean; tabs: number; toggle: () => void };
@@ -160,7 +162,8 @@ export function CrewCommand(props: Props) {
   };
   // The crew list's cards: every agent with its project, workspace, host and times, in the roster's order; the Bots (HQ
   // leads) apart, pinned above the rest by project, then age.
-  const { sideItems, botItems } = useMemo(() => {
+  const botAvatar = useBotAvatars();
+  const { sideItems, botItems: plainBots } = useMemo(() => {
     const rows = new Map(props.agents.map((r) => [`${r.host || "local"}|${r.id}`, r]));
     const out: SideCard[] = [];
     const bots: { card: SideCard; row: Agent }[] = [];
@@ -222,17 +225,19 @@ export function CrewCommand(props: Props) {
         x.row.id.localeCompare(y.row.id),
     );
     const botItems = withProject.map(({ card, row, project, bot }) => {
-      if (!project) return { ...card, bot: { title: card.agent.name, showProject: false } };
+      if (!project) return { ...card, bot: { title: card.agent.name, showProject: false }, row };
       const siblings = withProject.filter((o) => o.bot === bot).map((o) => o.row);
       const labels = hqThreadLabel(row, project, siblings);
       return {
         ...card,
         project: { key: card.project?.key ?? projectKey(project), name: placeText(project.name, "Project") },
         bot: { title: labels.isDefault ? labels.heading : labels.threadLabel, showProject: !labels.isDefault },
+        row,
       };
     });
     return { sideItems: out, botItems };
   }, [hosts, props.agents, props.projects, props.workspaces, snapshot]);
+  const botItems = plainBots.map(({ row, ...card }): SideCard => ({ ...card, bot: { ...card.bot, avatar: botAvatar(row) ?? null } }));
   const workspaceRow = (w: { key: string } | undefined) => {
     const s = w && snapshot.workspaces.find((x) => x.key === w.key);
     return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
@@ -254,6 +259,7 @@ export function CrewCommand(props: Props) {
           bots={botItems}
           onAddBot={props.onAddBot}
           addBotUnavailable={props.addBotUnavailable}
+          editBotAvatar={props.editBotAvatar}
           selected={selected}
           open={pick}
           openSubagent={(key, subagent) => {

@@ -6,7 +6,7 @@ import { TUNING } from "../fleet";
 import { archivedAgent, feedOf } from "../live";
 import { providerAndModel } from "../rows";
 import { hqConfigs, saveHQConfig } from "../settings";
-import { botConfigKey, MAX_INSTRUCTIONS, sanitizeHQConfig } from "../../src/hqConfig";
+import { botConfigKey, cleanAvatar, MAX_INSTRUCTIONS, sanitizeHQConfig } from "../../src/hqConfig";
 import { deleteBotEverything, seedBotPersonality } from "../botMemory";
 import { affectedKeys, type Mark } from "./commands";
 import { hostKey, resolveHost, sdk, timed } from "./hosts";
@@ -35,6 +35,9 @@ export async function openHQ(body: Body, mark: Mark) {
   if (editing && !reset) throw Error("Select an HQ agent to edit.");
   if (reset && !editing && body.confirm !== true) throw Error("Reset requires confirmation");
   const adding = !spawn && !reset;
+  // Its avatar's recipe; null goes back to the one drawn from its id.
+  const avatar = body.avatar ? cleanAvatar(body.avatar) : undefined;
+  if (body.avatar && !avatar) throw Error("Invalid avatar");
   const [projects, directory] = await Promise.all([
     timed(client.listProjects(), undefined, client),
     timed(
@@ -72,7 +75,7 @@ export async function openHQ(body: Body, mark: Mark) {
   const labels: Record<string, string> = botId === projectId ? { [HQ_LABEL]: projectId } : { [HQ_LABEL]: projectId, [BOT_LABEL]: botId };
   const memory = { invoke: (plugin: string, method: string, input: unknown) => client.invokePluginRpc(plugin, method, input) };
 
-  // In-place edit (rename + linked projects + persisted instructions) without archiving history.
+  // In-place edit (rename + linked projects + persisted instructions + avatar) without archiving history.
   if (current && editing) {
     if (body.name !== undefined) {
       const nextName = typeof body.name === "string" && body.name.trim() ? newName(body.name) : "HQ";
@@ -84,6 +87,7 @@ export async function openHQ(body: Body, mark: Mark) {
       ...existing,
       ...(body.linkedProjects !== undefined ? { linkedProjects: body.linkedProjects } : {}),
       ...(body.instructions !== undefined ? { instructions: body.instructions } : {}),
+      ...(body.avatar !== undefined ? { avatar } : {}),
     });
     const hq = saveHQConfig(hqKey, merged ?? {});
     if (body.instructions !== undefined) await seedBotPersonality(botId, merged?.instructions ?? "", memory);
@@ -239,6 +243,7 @@ export async function openHQ(body: Body, mark: Mark) {
         ...(profile ? { profile } : {}),
         ...(thinking ? { thinking } : {}),
         ...(mode ? { mode } : {}),
+        ...((body.avatar !== undefined ? avatar : existing.avatar) ? { avatar: avatar ?? existing.avatar } : {}),
       });
       saveHQConfig(hqKey, nextConfig ?? {});
     } catch {

@@ -378,6 +378,41 @@ test("one folder holds several distinct bots, each with its own threads, setting
   }
 });
 
+test("a bot keeps its avatar through edits, new threads, clears and resets, and it goes with the bot", async () => {
+  const p = "prj_avatar";
+  local.addProject({ projectId: p, path: "/avatar", name: "Avatar" });
+  const avatar = { v: 1, seed: "add-look", mix: "k3", o: { top: "antenna" } };
+  assert.equal((await post("hq", { projectId: p, provider: "claude", avatar: { seed: "" } })).status, 400);
+  const made = await post("hq", { projectId: p, provider: "claude", clientKey: "add-look", avatar });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const key = `local|${made.data.botId}`;
+  const saved = async () => (await get("hq")).data.hq[key]?.avatar;
+  assert.deepEqual(await saved(), avatar);
+  // Instructions leave the look alone, and a look leaves the instructions alone.
+  await post("hq", { projectId: p, replace: made.data.agentId, edit: true, instructions: "Be brief." });
+  assert.deepEqual(await saved(), avatar);
+  const blue = { ...avatar, o: { hue: 250 } };
+  const edited = await post("hq", { projectId: p, replace: made.data.agentId, edit: true, avatar: blue });
+  assert.deepEqual(edited.data.hq[key], { instructions: "Be brief.", avatar: blue });
+  local.touch(made.data.agentId, { status: "idle" });
+  const cleared = await post("hq", { projectId: p, replace: made.data.agentId, confirm: true, quick: true });
+  assert.equal(cleared.data.botId, made.data.botId, JSON.stringify(cleared.data));
+  assert.deepEqual(await saved(), blue);
+  local.touch(cleared.data.agentId, { status: "idle" });
+  const reset = await post("hq", { projectId: p, replace: cleared.data.agentId, confirm: true, provider: "claude", instructions: "" });
+  assert.equal(reset.data.botId, made.data.botId, JSON.stringify(reset.data));
+  assert.deepEqual(await saved(), blue);
+  local.touch(reset.data.agentId, { status: "idle" });
+  // Null goes back to the look drawn from its id.
+  const back = await post("hq", { projectId: p, replace: reset.data.agentId, edit: true, avatar: null });
+  assert.equal(back.status, 200, JSON.stringify(back.data));
+  assert.equal(await saved(), undefined);
+  await post("hq", { projectId: p, replace: reset.data.agentId, edit: true, avatar });
+  assert.deepEqual(await saved(), avatar);
+  await post("hq", { projectId: p, replace: reset.data.agentId, remove: true, confirm: true });
+  assert.equal(await saved(), undefined);
+});
+
 test("a bot made before bots had their own label keeps its project id as its identity and settings key", async () => {
   const p = "prj_legacy";
   local.addProject({ projectId: p, path: "/legacy", name: "Legacy" });

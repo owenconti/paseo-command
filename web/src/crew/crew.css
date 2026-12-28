@@ -38,6 +38,13 @@
   position: absolute;
   inset: 0;
 }
+/* A Bot's own avatar in a robot's place (BotAvatar.tsx): the package draws and moves it. */
+.crew-avatar {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+}
 .crew-bot.idle {
   animation: crew-breathe 3.2s ease-in-out infinite;
 }

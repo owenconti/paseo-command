@@ -5,8 +5,8 @@ import { modelName, type State as FleetState } from "./model/fleet";
 import type { Agent, PendingPermission, Project, Workspace } from "./types";
 import { projectKey } from "./workspaces";
 import { ProviderIcon } from "./ui";
-import { Robot } from "./crew/parts";
-import { robotColorOf } from "./crew/sheets";
+import { BotAvatar } from "./crew/BotAvatar";
+import { useBotAvatars } from "./hqConfigStore";
 
 export type RosterWorker = {
   agent: Agent;
@@ -75,6 +75,7 @@ export function HQRoster({
   onHide?: () => void;
   onRespondPermission?: (permission: PendingPermission, allow: boolean) => void;
 }) {
+  const botAvatar = useBotAvatars();
   const grouped = useMemo(() => {
     const buckets: Record<SectionKey, RosterWorker[]> = {
       attention: [],
@@ -150,7 +151,7 @@ export function HQRoster({
             onClick={onOpenBot}
           >
             <span className="hq-roster-bot-robot">
-              <Robot color={robotColorOf(bot.agent.provider)} state={bot.state} size={26} />
+              <BotAvatar avatar={botAvatar(bot.agent) ?? null} state={bot.state} size={28} />
             </span>
             <span className="hq-roster-bot-info">
               <b>{bot.name}</b>

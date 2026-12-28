@@ -15,6 +15,8 @@ import type { Agent, Host, Project, Workspace } from "../types";
 import { type RosterAgent, type RosterWorkspace } from "./roster";
 import { droneColors, droneFrames, frameOf, frameStyle, glowOf, markOf, medalsOf, poseOf, robotColorOf, robotFrames } from "./sheets";
 import { playFrames, type FrameKind } from "./frameClock";
+import { BotAvatar } from "./BotAvatar";
+import type { Recipe } from "@diagonal-hq/bot-studio";
 import "./crew.css";
 
 /** The fleet as Crew reads it (the hosts, projects, workspaces and agents as one snapshot, with each state). */
@@ -104,8 +106,9 @@ export function Status({ frame, size, className, tip }: { frame: string; size: n
   );
 }
 
-/** The robot with its state's glow beneath it, its mark at its shoulder and its drones. */
-export function Portrait({ agent, size, mark = true }: { agent: RosterAgent; size: number; mark?: boolean }) {
+/** The robot with its state's glow beneath it, its mark at its shoulder and its drones. A Bot's is its own avatar
+ *  (`avatar`, null while its settings are read). */
+export function Portrait({ agent, size, mark = true, avatar }: { agent: RosterAgent; size: number; mark?: boolean; avatar?: Recipe | null }) {
   const glow = frameOf("status", glowOf(agent.state));
   const needs = ["failed", "approval", "question", "asking"].includes(agent.state);
   return (
@@ -117,7 +120,11 @@ export function Portrait({ agent, size, mark = true }: { agent: RosterAgent; siz
           aria-hidden="true"
         />
       )}
-      <Robot color={robotColorOf(agent.model)} state={agent.state} size={size} />
+      {avatar === undefined ? (
+        <Robot color={robotColorOf(agent.model)} state={agent.state} size={size} />
+      ) : (
+        <BotAvatar avatar={avatar} state={agent.state} size={size} />
+      )}
       <Drones agent={agent} size={size} />
       {mark && markOf(agent.state) && (
         <Status frame={markOf(agent.state)!} size={size * 0.38} className={`crew-mark${agent.state === "running" ? " spin" : needs ? " pulse" : ""}`} />
@@ -156,6 +163,8 @@ export function Medals({ workspace: w, pr, size }: { workspace: RosterWorkspace 
 export function Stage(props: {
   agent: RosterAgent;
   idleLabel?: string;
+  /** A Bot's own avatar, in its robot's place. */
+  avatar?: Recipe | null;
 }) {
   const { agent } = props;
   const running = agent.state === "running";
@@ -163,7 +172,7 @@ export function Stage(props: {
   const label = agent.state === "idle" && props.idleLabel ? props.idleLabel : STATE_NAMES[agent.state];
   return (
     <div className="crew-stage" data-state={agent.state} aria-live="polite">
-      <Portrait agent={agent} size={50} />
+      <Portrait agent={agent} size={50} avatar={props.avatar} />
       <div className="crew-stage-text">
         <div className="crew-stage-state">
           <i aria-hidden="true" />
