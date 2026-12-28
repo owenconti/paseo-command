@@ -2276,10 +2276,10 @@ export function fakeBotMemory() {
         const b = bots.get(input.botId);
         return { botId: input.botId, personality: b?.personality ?? "", memories: [...(b?.memories.values() ?? [])] };
       }
-      case "bot.setPersonality":
+      case "bot.set-personality":
         bot(input.botId).personality = input.personality;
         return { botId: input.botId, personality: input.personality };
-      case "bot.saveMemory": {
+      case "bot.save-memory": {
         const b = bot(input.botId);
         const at = new Date(Date.UTC(2026, 0, 1, 0, 0, ++n)).toISOString();
         const key = input.key || `m${n}-${String(input.title).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}`;
@@ -2288,7 +2288,7 @@ export function fakeBotMemory() {
         b.memories.set(key, memory);
         return { memory };
       }
-      case "bot.deleteMemory":
+      case "bot.delete-memory":
         return { deleted: bots.get(input.botId)?.memories.delete(input.key) ?? false };
       case "bot.delete":
         return { deleted: bots.delete(input.botId) };

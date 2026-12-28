@@ -284,7 +284,7 @@ and GitHub publication; report the published version and release link.
   with a confirm on each card), kept by the bot-memory Paseo plugin on the bot's host (github.com/owenconti/paseo-cc-plugins,
   `plugins/bot-memory`, installed per daemon as `visual-replies` is; it names a bot by `paseo-command.bot`, else
   `paseo-command.hq`, and gives its agents tools to save memories and update their personality). `web/server/botMemory.ts` bridges
-  it over `invokePluginRpc("bot-memory", …)` (`bot.get`, `bot.setPersonality`, `bot.saveMemory`, `bot.deleteMemory`, `bot.delete`;
+  it over `invokePluginRpc("bot-memory", …)` (`bot.get`, `bot.set-personality`, `bot.save-memory`, `bot.delete-memory`, `bot.delete`;
   10 s; answers checked): `GET /api/bots/:botId/memory?host=` (`{available, personality, memories, error?}`), `POST
   /api/bots/:botId/personality|memories` and `…/memories/delete` (`{host, …}`; `DELETE /api/bots/:botId/memories/:key` too). A
   host without the plugin answers `available: false` with `settings.json`'s instructions as the personality: the tab says so calmly

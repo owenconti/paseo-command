@@ -120,7 +120,8 @@ export async function readBotMemory(rawId: unknown, deps: BotMemoryDeps): Promis
       .slice(0, LIMITS.memories)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const personality = str(raw.personality);
-    // Saved only here (an Edit bot dialog before the plugin was installed): shown until the next save syncs it.
+    // Saved only here (before the plugin was installed, or by a version whose saves never reached it): given to it now.
+    if (!personality && fallback) await seedBotPersonality(botId, fallback, deps);
     return { available: true, personality: personality || fallback, memories };
   } catch (error) {
     return { available: false, personality: fallback, memories: [], error: errorText(error) };
@@ -136,7 +137,7 @@ export async function saveBotPersonality(rawId: unknown, body: Record<string, un
   let available = true;
   let error: string | undefined;
   try {
-    await call(deps, "bot.setPersonality", { botId, personality });
+    await call(deps, "bot.set-personality", { botId, personality });
   } catch (e) {
     available = false;
     error = errorText(e);
@@ -155,7 +156,7 @@ export async function saveBotMemory(rawId: unknown, body: Record<string, unknown
   const category = body.category === undefined || body.category === "" ? undefined : body.category;
   if (category !== undefined && !MEMORY_CATEGORIES.includes(category as MemoryCategory)) throw new Error("Invalid category");
   const key = body.key === undefined || body.key === "" ? undefined : validKey(body.key);
-  const raw = (await call(deps, "bot.saveMemory", {
+  const raw = (await call(deps, "bot.save-memory", {
     botId,
     ...(key ? { key } : {}),
     title,
@@ -171,14 +172,14 @@ export async function saveBotMemory(rawId: unknown, body: Record<string, unknown
 export async function deleteBotMemory(rawId: unknown, rawKey: unknown, deps: BotMemoryDeps) {
   const botId = validBotId(rawId);
   const key = validKey(rawKey);
-  const raw = (await call(deps, "bot.deleteMemory", { botId, key })) as { deleted?: unknown } | null;
+  const raw = (await call(deps, "bot.delete-memory", { botId, key })) as { deleted?: unknown } | null;
   return { deleted: raw?.deleted === true };
 }
 
 /** Seed a new bot's personality on its host's plugin; a host without it keeps settings.json's. Never throws. */
 export async function seedBotPersonality(botId: string, personality: string, deps: Pick<BotMemoryDeps, "invoke">) {
   try {
-    await call(deps, "bot.setPersonality", { botId: validBotId(botId), personality: personality.trim().slice(0, LIMITS.personality) });
+    await call(deps, "bot.set-personality", { botId: validBotId(botId), personality: personality.trim().slice(0, LIMITS.personality) });
     return true;
   } catch {
     return false;

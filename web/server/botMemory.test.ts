@@ -55,7 +55,7 @@ test("the Memory tab reads, saves and deletes through the bot-memory plugin", as
   assert.ok(calls.every((c) => c.plugin === "bot-memory"));
   assert.deepEqual(
     [...new Set(calls.map((c) => c.method))].sort(),
-    ["bot.deleteMemory", "bot.get", "bot.saveMemory", "bot.setPersonality"],
+    ["bot.delete-memory", "bot.get", "bot.save-memory", "bot.set-personality"],
   );
 });
 
@@ -78,8 +78,10 @@ test("a host without the plugin still answers, with the personality settings.jso
 
 test("a bot made before bots had their own id keeps its project's settings key", async () => {
   saveHQConfig("prj_old", { instructions: "Legacy." });
-  const { deps } = withPlugin();
+  const { deps, fake } = withPlugin();
   assert.equal((await readBotMemory("prj_old", deps)).personality, "Legacy.");
+  // Only settings.json had it: the plugin has it from then on, for the bot's own tools.
+  assert.equal(fake.bots.get("prj_old")?.personality, "Legacy.");
   await saveBotPersonality("prj_old", { personality: "Updated." }, deps);
   assert.equal(hqConfigs().prj_old?.instructions, "Updated.");
 });
