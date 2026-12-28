@@ -2,6 +2,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeBotMemory, fleet, get, install, post, register } from "../fake-daemon";
 import { BOT_LABEL, HANDOFF_LABEL, HQ_LABEL } from "../agentPrompt";
+import { saveHQConfig } from "../settings";
 import { publish } from "../fleet";
 import { hostRows } from "../live/hostRows";
 
@@ -221,12 +222,32 @@ test("HQ edit renames in-place and links cross-host projects into the HQ prompt 
   publish("local", "projects", [{ projectId: hub, name: "Hub" }]);
   publish(host, "agents", [{ id: "rw1", name: "Remote worker", projectId: linked, status: "running" }]);
   publish(host, "permissions", []);
-  publish(host, "projects", [{ projectId: linked, name: "Linked" }]);
+  publish(host, "projects", [{ projectId: linked, name: "Linked" }, { projectId: "other_copy", name: "Mirror" }]);
+  publish("local", "workspaces", [{ projectId: hub, workspaceId: "w1", repo: "https://github.com/acme/app" }]);
+  publish(host, "workspaces", [{ projectId: "other_copy", workspaceId: "w2", repo: "https://github.com/Acme/App" }]);
   const sentRes = await post(`agents/${data.agentId}/send`, { prompt: "Update?" });
   assert.equal(sentRes.status, 200, JSON.stringify(sentRes.data));
   const sentPrompt = local.callsOf("sendMessage").at(-1)!.args[1];
   assert.match(sentPrompt, /Remote worker/);
   assert.match(sentPrompt, /Linked/);
+  const snapshot = JSON.parse(sentPrompt.split("<paseo_hq_sessions>")[1].split("</paseo_hq_sessions>")[0]);
+  assert.deepEqual(snapshot.dispatchTargets, [
+    { label: "local", projectId: hub, project: "Hub", default: true, runningAgents: 0 },
+    { label: host, serverId: host, projectId: linked, project: "Linked", default: false, runningAgents: 1 },
+    { label: host, serverId: host, projectId: "other_copy", project: "Mirror", default: false, sameRepo: true, runningAgents: 1 },
+  ]);
+  assert.equal(snapshot.createAgentLabels[HANDOFF_LABEL], data.botId);
+});
+
+test("editing an old bot migrates all settings and removes the host key", async () => {
+  const { data } = await post("hq", { projectId, host, provider: "claude" });
+  const old = `${host}|${data.botId}`;
+  const settings = { instructions: "Be brief.", avatar: { v: 1, seed: "blue" }, mode: "plan", thinking: "high", profile: "reviewer" };
+  saveHQConfig(old, settings);
+  const edit = await post("hq", { projectId, host, replace: data.agentId, edit: true, linkedProjects: ["prj_other"] });
+  assert.equal(edit.status, 200);
+  assert.deepEqual(edit.data.hq[data.botId], { ...settings, linkedProjects: ["prj_other"] });
+  assert.equal((await get("hq")).data.hq[old], undefined);
 });
 
 test("HQ supports spawning multiple conversations per project, quick clear/restart, and archiving individual threads", async () => {
@@ -299,7 +320,7 @@ test("HQ supports spawning multiple conversations per project, quick clear/resta
   assert.equal(archivedOne.data.remaining, 1);
   assert.ok(local.agents.get(thirdId)?.archivedAt);
   assert.equal(local.agents.get(firstId)?.archivedAt, null);
-  const cfgKey = `local|${first.data.botId}`;
+  const cfgKey = first.data.botId;
   assert.equal(secondAgent.labels[BOT_LABEL], first.data.botId);
   assert.equal(thirdAgent.labels[BOT_LABEL], first.data.botId);
   const cfgAfterOne = await get("hq");
@@ -341,8 +362,8 @@ test("one folder holds several distinct bots, each with its own threads, setting
     assert.equal(memory.bots.get(scout.data.botId)?.personality, "Look for risks.");
     assert.equal(memory.bots.get(writer.data.botId)?.personality, "Write release notes.");
     const cfg = (await get("hq")).data.hq;
-    assert.equal(cfg[`local|${scout.data.botId}`]?.instructions, "Look for risks.");
-    assert.equal(cfg[`local|${writer.data.botId}`]?.instructions, "Write release notes.");
+    assert.equal(cfg[scout.data.botId]?.instructions, "Look for risks.");
+    assert.equal(cfg[writer.data.botId]?.instructions, "Write release notes.");
     // The fleet names each bot.
     const rows = (await get("agents")).data.filter((a: any) => a.hq && a.projectId === p);
     assert.deepEqual(new Set(rows.map((a: any) => a.botId)), new Set([scout.data.botId, writer.data.botId]));
@@ -371,13 +392,13 @@ test("one folder holds several distinct bots, each with its own threads, setting
     const one = await post("hq", { projectId: p, replace: cleared.data.agentId, remove: true, confirm: true });
     assert.equal(one.data.remaining, 1);
     assert.ok(memory.bots.has(writer.data.botId));
-    assert.ok((await get("hq")).data.hq[`local|${writer.data.botId}`]);
+    assert.ok((await get("hq")).data.hq[writer.data.botId]);
     const last = await post("hq", { projectId: p, replace: writer.data.agentId, remove: true, confirm: true });
     assert.equal(last.data.remaining, 0);
     assert.equal(memory.bots.has(writer.data.botId), false);
-    assert.equal((await get("hq")).data.hq[`local|${writer.data.botId}`], undefined);
+    assert.equal((await get("hq")).data.hq[writer.data.botId], undefined);
     assert.equal(memory.bots.get(scout.data.botId)?.personality, "Look for risks.");
-    assert.ok((await get("hq")).data.hq[`local|${scout.data.botId}`]);
+    assert.ok((await get("hq")).data.hq[scout.data.botId]);
     assert.equal(local.agents.get(scout.data.agentId)?.archivedAt, null);
   } finally {
     delete local.plugins["bot-memory"];
@@ -413,7 +434,7 @@ test("a reset keeps the bot's memories unless asked to forget them, and one that
     assert.equal((await reset({})).status, 200);
     assert.equal(titles().length, 12);
     assert.equal(memory.bots.get(botId)!.personality, "Terse and kind.");
-    assert.equal((await get("hq")).data.hq[`local|${botId}`]?.instructions, "Terse.");
+    assert.equal((await get("hq")).data.hq[botId]?.instructions, "Terse.");
 
     // Failing to open a fresh one leaves everything as it was.
     local.fail.createAgent = "Cannot create";
@@ -449,7 +470,7 @@ test("a bot keeps its avatar through edits, new threads, clears and resets, and 
   assert.equal((await post("hq", { projectId: p, provider: "claude", avatar: { seed: "" } })).status, 400);
   const made = await post("hq", { projectId: p, provider: "claude", clientKey: "add-look", avatar });
   assert.equal(made.status, 200, JSON.stringify(made.data));
-  const key = `local|${made.data.botId}`;
+  const key = made.data.botId;
   const saved = async () => (await get("hq")).data.hq[key]?.avatar;
   assert.deepEqual(await saved(), avatar);
   // Instructions leave the look alone, and a look leaves the instructions alone.
@@ -502,7 +523,7 @@ test("the Memory tab's routes reach the bot's host plugin, and answer gracefully
   const mirrored = await post(`bots/${botId}/personality`, { host, personality: "Calm." });
   assert.equal(mirrored.status, 200, JSON.stringify(mirrored.data));
   assert.equal(mirrored.data.available, false);
-  assert.equal((await get("hq")).data.hq[`${host}|${botId}`]?.instructions, "Calm.");
+  assert.equal((await get("hq")).data.hq[botId]?.instructions, "Calm.");
   assert.equal((await get(`bots/${botId}/memory?host=${host}`)).data.personality, "Calm.");
 
   const memory = fakeBotMemory();

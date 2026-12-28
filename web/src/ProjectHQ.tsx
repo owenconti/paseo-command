@@ -38,7 +38,7 @@ import type { Recipe } from "@diagonal-hq/bot-studio";
 import { AvatarField, AvatarStudio } from "./BotLook";
 import { firstLook } from "./botLooks";
 import { LinkedProjects } from "./LinkedProjects";
-import { botAvatarOf, botConfigKey, botIdOf, isBotId, type HQConfigMap } from "./hqConfig";
+import { botAvatarOf, botConfigOf, botIdOf, isBotId, type HQConfigMap } from "./hqConfig";
 import { loadBotMemory, useBotMemory } from "./botMemoryStore";
 import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
 import { notifyTileLayout } from "./tiling/store";
@@ -623,10 +623,9 @@ function HQForm({
 }) {
   const removing = kind === "remove";
   const configuringModel = kind === "add" || kind === "reset";
-  // A bot's own settings (`botConfigKey`); a new bot starts with none, whatever other bots in the folder have.
+  // A bot's own settings (`botConfigOf`); a new bot starts with none, whatever other bots in the folder have.
   const botId = agent ? botIdOf(agent) : undefined;
-  const cfgKey = botId ? botConfigKey(agent?.host, botId) : undefined;
-  const saved = useMemo(() => (cfgKey ? getHQConfig(configs, cfgKey) : {}), [configs, cfgKey]);
+  const saved = useMemo(() => (botId ? getHQConfig(configs, agent?.host, botId) : {}), [configs, agent?.host, botId]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [models, setModels] = useState<Model[]>([]);
@@ -745,7 +744,7 @@ function HQForm({
         if (profileUnchanged && chosenProfile?.features) body.features = chosenProfile.features;
         body.name = name.trim();
         // Not sure it's what the bot has (its host didn't answer) and not typed here: left as it is, never overwritten.
-        const old = !!saved.instructions && !(cfgKey && configs[cfgKey]?.instructions);
+        const old = !!saved.instructions && !(botId && botConfigOf(configs, agent?.host, botId)?.instructions);
         if (!resetting || typed !== null || memory?.available || old) body.instructions = trimmedInstructions;
         if (forgetting) body.forgetMemories = true;
         body.linkedProjects = linked;

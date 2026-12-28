@@ -4,7 +4,7 @@ import {
   AGENT_SYSTEM_PROMPT,
   WORKSPACE_TERMINAL,
 } from "./agentPrompt";
-import { HANDOFF_LABEL } from "./agentPrompt";
+import { HANDOFF_LABEL, hqPrompt } from "./agentPrompt";
 import { dispatchPlan } from "./api/validate";
 
 test("new agents are told to explain the context before asking a question", () => {
@@ -68,4 +68,13 @@ test("an agent dispatched from a bot carries which bot; any other carries no lab
   assert.deepEqual(plan({ bot: "bot_0123456789ab" }).labels, { [HANDOFF_LABEL]: "bot_0123456789ab" });
   assert.equal(plan({}).labels, undefined);
   assert.throws(() => plan({ bot: { id: "bot" } }));
+});
+
+test("a bot defaults to its own project and keeps the handoff on an explicit host override", () => {
+  const prompt = hqPrompt("prj_home", "bot_scout", "");
+  assert.match(prompt, /default to your own host and projectId "prj_home"/);
+  assert.match(prompt, /Only switch when the user asks/);
+  assert.match(prompt, /free host, compare runningAgents/);
+  assert.match(prompt, /serverId to both create_workspace and create_agent/);
+  assert.ok(prompt.includes('labels {"paseo-command.handoff":"bot_scout"}'));
 });

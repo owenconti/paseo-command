@@ -21,6 +21,7 @@ import {
   type Integration,
 } from "../src/integrations";
 import {
+  isBotId,
   sanitizeHQConfig,
   sanitizeHQConfigs,
   type HQConfig,
@@ -62,7 +63,7 @@ export function writeSettings(change: Record<string, unknown>) {
   renameSync(tmp, file);
 }
 
-/** Persisted per-HQ settings (`hq[projectKey]`), keeping linked projects and custom instructions across launches. */
+/** Persisted per-HQ settings (`hq[botConfigKey]`), keeping linked projects and custom instructions across launches. */
 export function hqConfigs(): HQConfigMap {
   return sanitizeHQConfigs(readSettings()?.hq);
 }
@@ -72,6 +73,12 @@ export function saveHQConfig(key: string, config: HQConfig | null): HQConfigMap 
   if (!key || key.length > 512 || key.includes("\0"))
     throw new Error("Invalid HQ key");
   const next: HQConfigMap = { ...hqConfigs() };
+  // Retire host-qualified copies in the same write, including on removal or clearing the last field.
+  if (isBotId(key)) {
+    for (const old of Object.keys(next)) {
+      if (old.endsWith(`|${key}`)) delete next[old];
+    }
+  }
   if (config === null) {
     delete next[key];
   } else {

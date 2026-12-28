@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { botAvatarOf, botConfigKey, botIdOf, cleanAvatar, botTilingKey, isBotId, monitoredProjects, projectRepo, sanitizeHQConfig, sanitizeHQConfigs } from "./hqConfig";
+import { botAvatarOf, botConfigKey, botConfigOf, botIdOf, cleanAvatar, botTilingKey, isBotId, monitoredProjects, projectRepo, sanitizeHQConfig, sanitizeHQConfigs } from "./hqConfig";
 
 test("sanitizeHQConfig validates bounds, deduplicates linkedProjects, and rejects corrupt values", () => {
   assert.equal(sanitizeHQConfig(null), null);
@@ -56,8 +56,8 @@ test("each bot keys its settings and tab bar by its own id; a bot made before bo
   assert.equal(isBotId("prj_app"), false);
   assert.equal(botIdOf({ botId: "bot_0123456789ab", projectId: "prj_app" }), "bot_0123456789ab");
   assert.equal(botIdOf({ projectId: "prj_app" }), "prj_app");
-  assert.equal(botConfigKey(undefined, "bot_0123456789ab"), "local|bot_0123456789ab");
-  assert.equal(botConfigKey("srv_1", "bot_0123456789ab"), "srv_1|bot_0123456789ab");
+  assert.equal(botConfigKey(undefined, "bot_0123456789ab"), "bot_0123456789ab");
+  assert.equal(botConfigKey("srv_1", "bot_0123456789ab"), "bot_0123456789ab");
   // Legacy: exactly the key every bot had (`projectKey`), so its linked projects and instructions stay.
   assert.equal(botConfigKey(undefined, "prj_app"), "prj_app");
   assert.equal(botConfigKey("srv_1", "prj_app"), "prj_app@srv_1");
@@ -83,7 +83,12 @@ test("a bot's avatar: its own when saved, else drawn from its id; a recipe is ch
   assert.equal(Object.keys(cleanAvatar({ v: 1, seed: "a", o: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`k${i}`, i])) })!.o!).length, 64);
   const configs = { "srv_1|bot_0123456789ab": { avatar } };
   assert.deepEqual(botAvatarOf(configs, { id: "t1", host: "srv_1", botId: "bot_0123456789ab", projectId: "prj_app" }), avatar);
-  // The same bot id on this Mac is another bot's; renaming or a new thread doesn't come into it.
+  // Before migration only the original host sees its old entry. A global entry wins everywhere.
+  const global = { ...configs, bot_0123456789ab: { avatar: { v: 1, seed: "new" }, linkedProjects: ["p"] } };
+  for (const host of [undefined, "srv_1", "other"]) {
+    assert.deepEqual(botConfigOf(global, host, "bot_0123456789ab"), global.bot_0123456789ab);
+    assert.equal(botAvatarOf(global, { id: "t1", host, botId: "bot_0123456789ab" }).seed, "new");
+  }
   assert.deepEqual(botAvatarOf(configs, { id: "t1", botId: "bot_0123456789ab", projectId: "prj_app" }), { v: 1, seed: "bot_0123456789ab" });
   assert.deepEqual(botAvatarOf({}, { id: "t1", projectId: "prj_app" }), { v: 1, seed: "prj_app" });
 });

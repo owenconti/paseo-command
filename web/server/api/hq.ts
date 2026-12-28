@@ -6,7 +6,7 @@ import { TUNING } from "../fleet";
 import { archivedAgent, feedOf } from "../live";
 import { providerAndModel } from "../rows";
 import { hqConfigs, saveHQConfig } from "../settings";
-import { botConfigKey, cleanAvatar, MAX_INSTRUCTIONS, sanitizeHQConfig } from "../../src/hqConfig";
+import { botConfigKey, botConfigOf, cleanAvatar, MAX_INSTRUCTIONS, sanitizeHQConfig } from "../../src/hqConfig";
 import { botPersonality, deleteBotEverything, forgetBotMemories, seedBotPersonality } from "../botMemory";
 import { affectedKeys, type Mark } from "./commands";
 import { hostKey, resolveHost, sdk, timed } from "./hosts";
@@ -84,7 +84,7 @@ export async function openHQ(body: Body, mark: Mark) {
       mark({ host, keys: affectedKeys("rename", current.id) });
       await timed(client.updateAgent(current.id, { name: nextName }), TUNING.writeMs);
     }
-    const existing = hqConfigs()[hqKey] ?? {};
+    const existing = botConfigOf(hqConfigs(), host?.serverId, botId) ?? {};
     const merged = sanitizeHQConfig({
       ...existing,
       ...(body.linkedProjects !== undefined ? { linkedProjects: body.linkedProjects } : {}),
@@ -118,7 +118,7 @@ export async function openHQ(body: Body, mark: Mark) {
     return { removed: true, remaining };
   }
 
-  const existing = adding ? {} : (hqConfigs()[hqKey] ?? {});
+  const existing = adding ? {} : (botConfigOf(hqConfigs(), host?.serverId, botId) ?? {});
   const inherit = spawn || quick;
   const available = (await providers(host)).filter((p) => p.status === "available");
   const explicitProvider = present(body.provider) ? String(body.provider) : undefined;

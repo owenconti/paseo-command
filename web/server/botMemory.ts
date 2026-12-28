@@ -10,7 +10,7 @@
  * `hq[botConfigKey].instructions`, which every save here mirrors, so the
  * bot's system prompt and the tab agree whichever answers.
  */
-import { botConfigKey, MAX_INSTRUCTIONS } from "../src/hqConfig";
+import { botConfigKey, botConfigOf, MAX_INSTRUCTIONS } from "../src/hqConfig";
 import { hqConfigs, saveHQConfig } from "./settings";
 
 export const BOT_MEMORY = {
@@ -34,6 +34,8 @@ export type BotMemory = {
   memories: MemoryEntry[];
   /** The sessions it dispatches work with both too; absent from a plugin that can't yet. */
   sharing?: boolean;
+  /** Shared store on bot-memory 0.3+, absent from older plugins. */
+  remote?: boolean;
   error?: string;
 };
 
@@ -92,14 +94,14 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).s
 
 /** The personality kept in settings.json for a bot (its system prompt's instructions). */
 export function savedPersonality(botId: string, host?: string): string {
-  return hqConfigs()[botConfigKey(host, botId)]?.instructions ?? "";
+  return botConfigOf(hqConfigs(), host, botId)?.instructions ?? "";
 }
 
 /** Mirror a personality into settings.json, keeping the bot's other settings; never fails the caller. */
 export function mirrorPersonality(botId: string, host: string | undefined, personality: string) {
   const key = botConfigKey(host, botId);
   try {
-    const existing = hqConfigs()[key] ?? {};
+    const existing = botConfigOf(hqConfigs(), host, botId) ?? {};
     const rest = { ...existing };
     delete rest.instructions;
     const trimmed = personality.trim().slice(0, MAX_INSTRUCTIONS);
@@ -114,7 +116,7 @@ export async function readBotMemory(rawId: unknown, deps: BotMemoryDeps): Promis
   const botId = validBotId(rawId);
   const fallback = savedPersonality(botId, deps.host);
   try {
-    const raw = (await call(deps, "bot.get", { botId })) as { personality?: unknown; memories?: unknown; sharing?: unknown } | null;
+    const raw = (await call(deps, "bot.get", { botId })) as { personality?: unknown; memories?: unknown; sharing?: unknown; remote?: unknown } | null;
     if (!raw || typeof raw !== "object") throw new Error("The bot-memory plugin gave no answer.");
     const memories = (Array.isArray(raw.memories) ? raw.memories : [])
       .map(memoryOf)
@@ -128,6 +130,7 @@ export async function readBotMemory(rawId: unknown, deps: BotMemoryDeps): Promis
       available: true,
       personality: personality || fallback,
       memories,
+      ...(typeof raw.remote === "boolean" ? { remote: raw.remote } : {}),
       ...(typeof raw.sharing === "boolean" ? { sharing: raw.sharing } : {}),
     };
   } catch (error) {

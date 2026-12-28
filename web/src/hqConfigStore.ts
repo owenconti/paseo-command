@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api, readStore } from "./api";
 import type { Recipe } from "@diagonal-hq/bot-studio";
-import { botAvatarOf, sanitizeHQConfigs, type HQConfig, type HQConfigMap } from "./hqConfig";
+import { botAvatarOf, botConfigKey, botConfigOf, sanitizeHQConfigs, type HQConfig, type HQConfigMap } from "./hqConfig";
 import type { Agent } from "./types";
 
 type State = {
@@ -37,11 +37,11 @@ export async function refreshHQConfigs() {
 }
 
 /** Reads server-persisted HQ config with fallback to legacy localStorage instructions. */
-export function getHQConfig(configs: HQConfigMap, key: string): HQConfig {
-  const saved = configs[key];
+export function getHQConfig(configs: HQConfigMap, host: string | undefined, botId: string): HQConfig {
+  const saved = botConfigOf(configs, host, botId);
   // Only an avatar saved: the old instructions haven't been moved to the file yet.
   if (saved && Object.keys(saved).some((k) => k !== "avatar")) return saved;
-  const legacy = readStore<{ instructions?: string }>(`hq:${key}`, {});
+  const legacy = readStore<{ instructions?: string }>(`hq:${botConfigKey(host, botId)}`, {});
   return { ...(legacy.instructions ? { instructions: legacy.instructions } : {}), ...saved };
 }
 

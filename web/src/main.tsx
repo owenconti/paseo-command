@@ -56,7 +56,7 @@ import {
 import { HQDialog, hqThreadLabel, type HQSession, type HQAction, type HQPulse, type Lead } from "./ProjectHQ";
 import { HQRoster, type RosterWorker } from "./HQRoster";
 import { setBotRosterHidden, toggleBotRoster, useBotRosterHidden } from "./crew/botRosterStore";
-import { botConfigKey, botIdOf, botTilingKey, monitoredProjects } from "./hqConfig";
+import { isBotId, botIdOf, botTilingKey, monitoredProjects } from "./hqConfig";
 import { BotMemory } from "./BotMemory";
 import { BotSettings } from "./BotSettings";
 import { useBotMemoryCount } from "./botMemoryStore";
@@ -1061,7 +1061,7 @@ function App() {
   const workersForHQProject = useCallback(
     (p: Project, lead?: Agent) => {
       const id = lead && botIdOf(lead);
-      const cfg = getHQConfig(hqConfigs, id ? botConfigKey(lead.host, id) : projectKey(p));
+      const cfg = getHQConfig(hqConfigs, p.host, id ?? p.projectId);
       const monitored = monitoredProjects(p, projects, workspaces, cfg.linkedProjects);
       const workers = active.filter((a) => {
         if (a.hq) return false;
@@ -2311,20 +2311,15 @@ function App() {
   const hqDefaultDispatchTarget = useCallback(
     (brief?: { key: string; text: string }): DispatchTarget | undefined => {
       if (!hqProject) return undefined;
-      // When HQ lives in a non-git hub repo and links git projects, default dispatch to the first linked git project.
-      const linkedGit =
-        hqProject.kind !== "git"
-          ? hqMonitoredList.find((m) => !m.own && m.project.kind === "git")?.project
-          : undefined;
-      const targetProj = linkedGit ?? hqProject;
       return {
-        projectId: projectKey(targetProj),
-        isolation: targetProj.kind === "git" ? "worktree" : "local",
+        projectId: projectKey(hqProject),
+        isolation: hqProject.kind === "git" ? "worktree" : "local",
+        linkedProjects: [...(hqScope?.monitored.linkedKeys ?? [])],
         ...(botAgent && botIdOf(botAgent) ? { bot: botIdOf(botAgent) } : {}),
         ...(brief ? { brief } : {}),
       };
     },
-    [hqProject, hqMonitoredList, botAgent],
+    [hqProject, hqScope, botAgent],
   );
   // A worker for the selected Bot: a New agent tab in the working panel (the Bot's, or the roster worker's shown), the
   // Bot and its roster staying beside it; once dispatched the panel shows the new worker.
@@ -4175,6 +4170,9 @@ function App() {
           if (parsed.kind === "memory" && tiledHQ && agent.hq) {
             const memoryBot = botIdOf(agent);
             if (!memoryBot) return null;
+            const handoffs = active.filter((a) =>
+              a.handoffBot === memoryBot && (isBotId(memoryBot) || sameHost(a, agent)),
+            );
             const memoryLabels = hqProject ? hqThreadLabel(wsAgents[0] ?? agent, hqProject, wsAgents) : null;
             return (
               <BotMemory
@@ -4182,7 +4180,7 @@ function App() {
                 host={agent.host}
                 botName={memoryLabels ? (memoryLabels.isDefault ? memoryLabels.heading : memoryLabels.threadLabel) : agentName(agent)}
                 hostLabel={hostLabelOf(agent)}
-                revision={[...wsAgents, ...active.filter((a) => a.handoffBot === memoryBot && sameHost(a, agent))].map((a) => `${a.id}:${isWorking(a) ? 1 : 0}`).join(",")}
+                revision={[...wsAgents, ...handoffs].map((a) => `${a.id}:${isWorking(a) ? 1 : 0}`).join(",")}
                 online={online && !agent.stale}
                 onNotice={setNotice}
               />

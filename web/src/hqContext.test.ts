@@ -72,3 +72,31 @@ test("HQ snapshot spans linked projects across hosts with branch and PR without 
   assert.doesNotMatch(message, /secret|closed/);
   assert.equal(withoutProjectStatus(message), "Status?");
 });
+
+test("a remote bot gets its default and routable online projects with host-wide running counts", () => {
+  const lead = { id: "lead", host: "mini", name: "Bot", projectId: "home", hq: true, status: "idle" } as Agent;
+  const rows = [
+    lead,
+    { ...lead, hq: false, id: "worker", projectId: "elsewhere", name: "Secret", status: "running" },
+    { ...lead, hq: false, id: "gone", projectId: "home", status: "running", archived: true },
+  ];
+  const message = withProjectStatus("Dispatch", rows, [], "lead", "home", {
+    monitoredKeys: new Set(["home@mini", "copy", "other@lab", "lost@offline"]),
+    hostLabels: new Map([["mini", "macmini"], ["local", "local"], ["lab", "diagonal-lab-1"]]),
+    localServerId: "studio",
+    projects: [
+      { projectId: "home", host: "mini", name: "App" },
+      { projectId: "copy", name: "App" },
+      { projectId: "other", host: "lab", name: "Linked" },
+      { projectId: "unrelated", host: "lab", name: "Secret" },
+      { projectId: "lost", host: "offline", name: "Offline" },
+    ],
+  });
+  assert.doesNotMatch(message, /Secret|Offline/);
+  const snapshot = JSON.parse(message.split("<paseo_hq_sessions>")[1].split("</paseo_hq_sessions>")[0]);
+  assert.deepEqual(snapshot.dispatchTargets, [
+    { label: "macmini", serverId: "mini", projectId: "home", project: "App", default: true, runningAgents: 1 },
+    { label: "local", serverId: "studio", projectId: "copy", project: "App", default: false, runningAgents: 0 },
+    { label: "diagonal-lab-1", serverId: "lab", projectId: "other", project: "Linked", default: false, runningAgents: 0 },
+  ]);
+});

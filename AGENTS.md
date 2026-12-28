@@ -249,6 +249,12 @@ and GitHub publication; report the published version and release link.
   The daemon label `paseo-command.hq` holds the project ID on that host. Ordinary archive protects a bot's conversation and its
   workspace. Reset bot replaces it and Remove bot archives it, both after confirmation. ⌘K's bot entries (page Command) keep
   `hq` among their keywords. Only bots get `hqPrompt` and a current project roster on sends (`src/hqContext.ts`, up to 40 names and statuses).
+  A bot dispatches on its own host and project by default, including from Dispatch worker and Dispatch reply.
+  The message snapshot (`<paseo_hq_sessions>` in `src/hqContext.ts`, assembled in `server/api/commands.ts`) includes
+  `dispatchTargets` for the bot's project (`default: true`), matching Git checkouts and linked projects on online hosts,
+  with labels, routable server IDs, project IDs and host-wide running agent counts. Only switch when asked for another host,
+  a free host or a linked project. Use the chosen project ID for `create_workspace` and the destination server ID for both
+  workspace and agent creation on another host. Switching Host in a bot draft prefers the same repository, then a linked project.
   A handoff names its bot (the user's ask): the label `paseo-command.handoff` holds the bot's id (`HANDOFF_LABEL`; "true" on those made
   before, whose bot isn't known), set by the bot's own `create_agent` (its `hqPrompt`, and `createAgentLabels` in the snapshot each
   message carries, so bots made earlier learn it) and by Dispatch worker, the bot's pane's + and Dispatch reply (`bot` in
@@ -261,8 +267,8 @@ and GitHub publication; report the published version and release link.
   a repeated request the same bot; an unnamed new bot in a folder with others is titled "Bot 2", "Bot 3"…). New bot thread inherits
   its source's id, Clear and Reset keep it (and so its settings, personality and memories), and Remove deletes the bot's settings and
   calls the plugin's `bot.delete` only with the bot's last thread. Each bot's settings are `settings.json`'s `hq[botConfigKey]`:
-  `host|botId` (`local|bot_…` on this Mac), or for a legacy bot its project's key (`projectKey`), as every bot's was, so nothing
-  moves. Its tiling key (`botTilingKey`): `bot:<host>:<botId>`, legacy `hq:<projectKey>`, so each bot's threads share a tab bar
+  `botId` across hosts for `bot_…` identities. `botConfigOf` falls back to the old `host|botId` entry until saved, when
+  `saveHQConfig` retires the old keys. Older bots named by their project keep the host-specific `projectKey`. Its tiling key (`botTilingKey`): `bot:<host>:<botId>`, legacy `hq:<projectKey>`, so each bot's threads share a tab bar
   apart from other bots in the folder; the crew list, the tab bar, ⌘K and the roster's linked projects group by it (`botKeyOf` in main).
   Each bot has an avatar of its own (the user's ask: `@diagonal-hq/bot-studio`, their npm package, robots drawn in code, no
   images; its repository is github.com/Diagonal-HQ/bot-studio) where an agent has its robot: `web/src/crew/BotAvatar.tsx`
@@ -285,16 +291,19 @@ and GitHub publication; report the published version and release link.
   `plugins/bot-memory`, installed per daemon as `visual-replies` is; it names a bot by `paseo-command.bot`, else
   `paseo-command.hq`, and gives its agents tools to save memories and update their personality). `web/server/botMemory.ts` bridges
   it over `invokePluginRpc("bot-memory", …)` (`bot.get`, `bot.set-personality`, `bot.save-memory`, `bot.delete-memory`, `bot.delete`;
-  10 s; answers checked): `GET /api/bots/:botId/memory?host=` (`{available, personality, memories, error?}`), `POST
+  10 s; answers checked): `GET /api/bots/:botId/memory?host=` (`{available, personality, memories, sharing?, remote?, error?}`), `POST
   /api/bots/:botId/personality|memories` and `…/memories/delete` (`{host, …}`; `DELETE /api/bots/:botId/memories/:key` too). A
   host without the plugin answers `available: false` with `settings.json`'s instructions as the personality: the tab says so calmly
   and still saves the personality there. Every personality save and a new bot's instructions go to the plugin (best effort) and are mirrored into
   `hq[botConfigKey].instructions` (up to 16,000 characters); one only the mirror has is given to the plugin as it's read. The tab reads again as a thread of the bot, or a session it dispatched, finishes a turn (what it
   saved shows), as the window comes back, and with its refresh button.
-  Sessions a bot dispatches work as the bot itself (the user's ask: as if it talked about several things at once): the plugin (0.2)
+  Sessions a bot dispatches work as the bot itself (the user's ask: as if it talked about several things at once): the plugin (0.2+)
   gives an agent whose `paseo-command.handoff` names a bot the bot's own tools, personality and memory index, told it is that bot in
   another conversation doing the work itself; on unless switched off per bot (`bot.set-sharing`, `POST /api/bots/:botId/sharing`,
-  `sharing` in the memory answer, absent from an older plugin), read as a session opens, and only on the bot's own host, where its memory is.
+  `sharing` in the memory answer, absent from an older plugin), read as each session opens.
+  With bot-memory 0.3+ and `remote: true`, sessions on any host connected to the same shared store can share the bot's
+  personality and memories. With `remote` false or absent, sharing is local to the bot's host. The Memory tab queries the
+  bot's own host and refreshes after its handoffs finish on any host for `bot_…` identities.
   The Settings tab (the user's ask; `botSettingsTabId()`, `web/src/BotSettings.tsx`, `.hq-settings` in `hq.css`; Bot options' Bot settings,
   the roster's Link projects, ⌘K "Show bot settings", `hq-settings`) replaced the Edit bot dialog: the open thread's name, the avatar and the
   linked projects (`LinkedProjects.tsx`, shared with Add and Reset bot), saved together with Save or ⌘S (only what changed, `POST /api/hq` `{edit}`;

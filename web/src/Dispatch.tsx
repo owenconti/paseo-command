@@ -26,6 +26,7 @@ import type {
 import { hostQuery } from "./types";
 import { projectKey, workspaceKey } from "./workspaces";
 import { repoOf } from "./github/paseo";
+import { monitoredProjects } from "./hqConfig";
 import { sameHost } from "./types";
 import { hostText, placeText } from "./names";
 import { ProviderIcon, plainText } from "./ui";
@@ -61,6 +62,7 @@ export type DispatchTarget = {
   brief?: { key: string; text: string };
   /** The bot it is dispatched from (its `botId`), kept on the new agent. */
   bot?: string;
+  linkedProjects?: string[];
   projectId?: string;
   workspaceId?: string;
   /** A host to start on, when no place is given. */
@@ -315,8 +317,19 @@ export function NewAgent({
   const chosenHost = hostChoices.find((h) => h.key === hostKey);
   const chooseHost = (key: string) => {
     setHostKey(key);
-    // A place on another host can't be kept.
-    if (!targetOn(target, key)) setTarget(firstTarget(key));
+    if (targetOn(target, key)) return;
+    // Always match from the bot's home project, even after switching hosts more than once.
+    const home = initial.bot && projects.find((p) => projectKey(p) === initial.projectId);
+    if (home) {
+      const scope = monitoredProjects(home, projects, workspaces, initial.linkedProjects);
+      // Own checkout first, then same repository, then explicitly linked projects.
+      const match = [...scope.keys].find((id) => targetOn(`p:${id}`, key));
+      if (match) {
+        setTarget(`p:${match}`);
+        return;
+      }
+    }
+    setTarget(firstTarget(key));
   };
   // A cleared agent's settings, else the left form's own (its profile, if it had one, comes back by itself).
   const settings =

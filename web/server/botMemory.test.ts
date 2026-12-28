@@ -35,11 +35,11 @@ const without: BotMemoryDeps = {
 test("the Memory tab reads, saves and deletes through the bot-memory plugin", async () => {
   const { calls, deps } = withPlugin();
   const botId = "bot_aaaaaaaaaaaa";
-  assert.deepEqual(await readBotMemory(botId, deps), { available: true, personality: "", memories: [], sharing: true });
+  assert.deepEqual(await readBotMemory(botId, deps), { available: true, personality: "", memories: [], sharing: true, remote: false });
   const saved = await saveBotPersonality(botId, { personality: "  Terse and kind.  " }, deps);
   assert.deepEqual(saved, { available: true, personality: "Terse and kind." });
   // Mirrored into settings.json, so the bot's system prompt and hosts without the plugin agree.
-  assert.equal(hqConfigs()[`local|${botId}`]?.instructions, "Terse and kind.");
+  assert.equal(hqConfigs()[botId]?.instructions, "Terse and kind.");
 
   const { memory } = await saveBotMemory(botId, { title: "Prefers pnpm", category: "preference", content: "Use pnpm." }, deps);
   assert.equal(memory.category, "preference");
@@ -69,6 +69,10 @@ test("the sessions a bot dispatches share its memory until that's switched off; 
   await assert.rejects(saveBotSharing(botId, { sharing: true }, without), /not installed/);
   const old: BotMemoryDeps = { invoke: async () => ({ personality: "", memories: [] }) };
   assert.equal("sharing" in (await readBotMemory(botId, old)), false);
+  assert.equal("remote" in (await readBotMemory(botId, old)), false);
+  const shared = fakeBotMemory(true);
+  assert.equal((await readBotMemory(botId, { invoke: async (_, method, input) => shared.handler(method, input) })).remote, true);
+  assert.equal("remote" in (await readBotMemory(botId, { invoke: async () => ({ remote: "true" }) })), false);
 });
 
 test("a host without the plugin still answers, with the personality settings.json keeps", async () => {
@@ -82,7 +86,9 @@ test("a host without the plugin still answers, with the personality settings.jso
 
   const saved = await saveBotPersonality(botId, { personality: "Speak plainly." }, { ...without, host: "srv_far" });
   assert.equal(saved.available, false);
-  assert.deepEqual(hqConfigs()[`srv_far|${botId}`], { instructions: "Speak plainly.", linkedProjects: ["p@srv_far"] });
+  assert.equal(hqConfigs()[`srv_far|${botId}`], undefined);
+  assert.equal((await readBotMemory(botId, without)).personality, "Speak plainly.");
+  assert.deepEqual(hqConfigs()[botId], { instructions: "Speak plainly.", linkedProjects: ["p@srv_far"] });
   await assert.rejects(saveBotMemory(botId, { title: "x", content: "y" }, without), /not installed/);
   assert.equal(await seedBotPersonality(botId, "Hi", without), false);
   assert.equal(await deleteBotEverything(botId, without), false);

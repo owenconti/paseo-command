@@ -22,6 +22,8 @@ export type BotMemoryData = {
   memories: MemoryEntry[];
   /** The sessions it dispatches work with both too; absent when the host's plugin is too old to say. */
   sharing?: boolean;
+  /** Shared store on bot-memory 0.3+, absent from older plugins. */
+  remote?: boolean;
   error?: string;
 };
 export type BotMemoryState = {

@@ -1145,6 +1145,46 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   await page.context().close();
 });
 
+test("Dispatch worker starts on the bot’s host and follows its repo and handoff when switching hosts", async () => {
+  const fleet = structuredClone(dungeon);
+  const home = fleet.projects[0];
+  const other = fleet.projects.find((p) => p.name === "experiments")!;
+  const repo = "acme/platform";
+  Object.assign(fleet.workspaces[0], { repo });
+  Object.assign(fleet.workspaces.find((w) => w.projectId === other.projectId)!, { repo: repo.toUpperCase() });
+  const bot = { ...fleet.agents[1], id: "a-bot", projectId: home.projectId, hq: true, botId: "bot_scout", name: "Scout" };
+  fleet.agents.push(bot);
+  const requests: any[] = [];
+  const page = await open({
+    mac: true, fleet,
+    accept: (path, body) => {
+      if (path !== "/api/dispatch") return true;
+      requests.push(body);
+      return { agentId: "a-events-0" };
+    },
+  });
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  await page.locator(".crew-side-bot").click();
+  await page.locator(".crew-bot-roster").getByRole("button", { name: "Dispatch worker" }).first().click();
+  const draft = page.locator(".crew-map .new-agent");
+  const host = draft.getByLabel("Host", { exact: true });
+  const where = draft.getByLabel("Where", { exact: true });
+  assert.equal(await host.inputValue(), "local");
+  assert.equal(await where.inputValue(), `p:${home.projectId}`);
+  await host.selectOption(other.host!);
+  assert.equal(await where.inputValue(), `p:${other.projectId}@${other.host}`);
+  await host.selectOption("local");
+  assert.equal(await where.inputValue(), `p:${home.projectId}`);
+  await host.selectOption(other.host!);
+  await draft.locator("#composer").fill("Check the build");
+  await draft.locator("#composer").press("Enter");
+  await waitFor(() => Promise.resolve(requests.length), (n) => n === 1, "dispatched");
+  assert.equal(requests[0].host, other.host);
+  assert.equal(requests[0].projectId, other.projectId);
+  assert.equal(requests[0].bot, bot.botId);
+  await page.context().close();
+});
+
 test("Bots: a roster worker's subagent opens inside the bot's view, and an archived worker falls back to the bot", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
@@ -1310,7 +1350,7 @@ test("a bot's Settings tab: its name, avatar, linked projects and sharing, saved
   fleet.agents.push(scout, { ...base, id: "a-hq-writer", botId: "bot_bbbbbbbbbbbb", name: "Writer", createdAt: "2026-12-18T10:02:00Z" });
   const requests: any[] = [];
   let hqConfig: any = {};
-  let plugin: "new" | "old" | "none" = "new";
+  let plugin: "new" | "local" | "old" | "none" = "new";
   let sharing = true;
   const page = await open({
     mac: true, fleet,
@@ -1326,14 +1366,14 @@ test("a bot's Settings tab: its name, avatar, linked projects and sharing, saved
       if (b.name !== undefined) fleet.agents.find((a) => a.id === scout.id)!.name = b.name || "HQ";
       if (b.linkedProjects) hqConfig = { ...hqConfig, linkedProjects: b.linkedProjects };
       if (b.avatar) hqConfig = { ...hqConfig, avatar: b.avatar };
-      return { agentId: scout.id, hq: { "local|bot_0123456789ab": hqConfig }, botId: "bot_0123456789ab" };
+      return { agentId: scout.id, hq: { bot_0123456789ab: hqConfig }, botId: "bot_0123456789ab" };
     },
   });
   await page.route("**/api/bots/*/memory*", (route) =>
     route.fulfill({
       json: plugin === "none"
         ? { available: false, personality: "", memories: [], error: "Plugin bot-memory is not installed" }
-        : { available: true, personality: "", memories: [], ...(plugin === "new" ? { sharing } : {}) },
+        : { available: true, personality: "", memories: [], ...(plugin === "new" || plugin === "local" ? { sharing, remote: plugin === "new" } : {}) },
     }),
   );
   await appEvent(page, "paseo:mode", { mode: "command" });
@@ -1380,6 +1420,8 @@ test("a bot's Settings tab: its name, avatar, linked projects and sharing, saved
 
   // Sharing with the sessions it dispatches is a switch of its own, saved at once.
   const share = settings.getByRole("switch", { name: "Share with the sessions it dispatches" });
+  await settings.getByText(/any host connected to the shared bot-memory store/).waitFor();
+  assert.equal(await settings.getByText(/Only sessions on/).count(), 0);
   assert.equal(await share.isChecked(), true);
   await share.click();
   await waitFor(() => share.isChecked(), (on) => !on, "sharing off");
@@ -1396,14 +1438,14 @@ test("a bot's Settings tab: its name, avatar, linked projects and sharing, saved
   await memoryRegion.waitFor();
 
   // An older plugin, or none: the switch says what it needs.
-  for (const [state, words] of [["old", /newer bot-memory plugin/], ["none", /Needs the bot-memory plugin/]] as const) {
+  for (const [state, words] of [["local", /Only sessions on this Mac/], ["old", /newer bot-memory plugin/], ["none", /Needs the bot-memory plugin/]] as const) {
     plugin = state;
     await memoryRegion.getByRole("button", { name: "Refresh memory" }).click();
     if (state === "none") await memoryRegion.getByText(/plugin isn’t running/).waitFor();
     else await waitFor(() => memoryRegion.getByRole("button", { name: "Refresh memory" }).isEnabled(), Boolean, "read again");
     await tab.click();
     await settings.getByText(words).waitFor();
-    assert.equal(await share.isDisabled(), true);
+    assert.equal(await share.isDisabled(), state !== "local");
     await page.locator('.crew-map .wt-tab[data-tab-id="memory"]').click();
   }
 

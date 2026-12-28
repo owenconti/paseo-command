@@ -1,4 +1,4 @@
-import { shownStatus, type Agent, type Project, type Workspace } from "./types";
+import { isArchived, isWorking, shownStatus, type Agent, type Project, type Workspace } from "./types";
 import { projectKey } from "./workspaces";
 
 const marker = "\n\n<paseo_hq_sessions>";
@@ -7,12 +7,16 @@ const end = "</paseo_hq_sessions>";
 export type HQContextExtras = {
   /** Host-qualified project keys monitored by this HQ (own + same-repo + explicitly linked). */
   monitoredKeys?: Set<string>;
+  /** Distinguish a matching checkout from a different linked project on the same host. */
+  autoKeys?: Set<string>;
   /** Workspaces for branch/PR/project fallback lookup (never exposes cwd/paths). */
   workspaces?: Pick<Workspace, "workspaceId" | "projectId" | "host" | "branch" | "pr">[];
   /** Projects for human-readable project names when sessions span multiple projects. */
   projects?: Pick<Project, "projectId" | "host" | "name">[];
-  /** Host display labels keyed by serverId (defaults to "local" when unset). */
+  /** Online hosts keyed by serverId, or "local" for Command’s host. */
   hostLabels?: Map<string, string>;
+  /** A bot on another daemon must address Command's host by its real id. */
+  localServerId?: string;
   /** The labels its handoffs carry, naming it: with each message, so a bot made before its prompt said so uses them too. */
   createAgentLabels?: Record<string, string>;
 };
@@ -95,7 +99,35 @@ export function withProjectStatus(
     return row;
   });
 
+  // Host load includes other projects too, even when the roster is truncated. Never expose their names.
+  const running = new Map<string, number>();
+  for (const a of agents) {
+    if (isArchived(a) || !isWorking(a)) continue;
+    const key = a.host || "local";
+    running.set(key, (running.get(key) ?? 0) + 1);
+  }
+  const dispatchTargets = extras?.hostLabels && [
+    { projectId, host: lead.host, name: projectNames.get(ownKey) },
+    ...(extras.projects ?? []).filter((p) => projectKey(p) !== ownKey && monitored.has(projectKey(p))),
+  ].flatMap((p) => {
+    const key = p.host || "local";
+    const label = extras.hostLabels?.get(key);
+    const serverId = p.host || (lead.host ? extras.localServerId : undefined);
+    if (!label || (lead.host && !serverId)) return [];
+    const pk = projectKey(p);
+    return [{
+      label,
+      serverId,
+      projectId: p.projectId,
+      project: p.name?.slice(0, 100),
+      default: pk === ownKey,
+      ...(extras.autoKeys?.has(pk) ? { sameRepo: true } : {}),
+      runningAgents: running.get(key) ?? 0,
+    }];
+  });
+
   const data = JSON.stringify({
+    dispatchTargets,
     total: others.length,
     sessions,
     ...(extras?.createAgentLabels ? { createAgentLabels: extras.createAgentLabels } : {}),

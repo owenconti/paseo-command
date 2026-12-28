@@ -10,7 +10,7 @@ import { daemonAgentId } from "./agentIdentity";
 import { AvatarField } from "./BotLook";
 import { loadBotMemory, saveBotSharing, useBotMemory } from "./botMemoryStore";
 import { setBotHidden, useHiddenBots } from "./crew/hiddenBots";
-import { botAvatarOf, botConfigKey, botIdOf, type HQConfigMap } from "./hqConfig";
+import { botAvatarOf, botConfigOf, botIdOf, type HQConfigMap } from "./hqConfig";
 import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
 import { LinkedProjects } from "./LinkedProjects";
 import { modelName } from "./model/fleet";
@@ -54,7 +54,7 @@ export function BotSettings({
 }) {
   const project = hq.project;
   const botId = botIdOf(agent) ?? agent.id;
-  const config = getHQConfig(configs, botConfigKey(agent.host, botId));
+  const config = getHQConfig(configs, agent.host, botId);
   const memory = useBotMemory(botId, agent.host);
   const hidden = useHiddenBots().includes(hq.botId);
 
@@ -89,7 +89,7 @@ export function BotSettings({
     try {
       // Instructions an old version kept only in this page's storage: saved with the rest, or they'd be left behind.
       const legacy =
-        config.instructions && !configs[botConfigKey(agent.host, botId)]?.instructions && !memory.data?.personality
+        config.instructions && !botConfigOf(configs, agent.host, botId)?.instructions && !memory.data?.personality
           ? config.instructions
           : undefined;
       const result = await api<{ hq?: unknown }>("hq", {
@@ -142,7 +142,9 @@ export function BotSettings({
       ? `Needs the bot-memory plugin, which isn’t running on ${there}.`
       : sharing === undefined
         ? `Needs a newer bot-memory plugin on ${there}: run “paseo plugin update bot-memory” there.`
-        : `They work as the bot itself, in several conversations at once. Only sessions on ${there}, and a change applies as each one opens.`;
+        : memory.data.remote === true
+          ? "Sessions dispatched on any host connected to the shared bot-memory store share this bot’s personality and memories. Changes apply as each session opens."
+          : `They work as the bot itself, in several conversations at once. Only sessions on ${there}, and a change applies as each one opens.`;
   const waiting = online ? "Wait for the bot to finish first" : "Offline";
 
   return (

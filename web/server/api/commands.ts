@@ -7,9 +7,8 @@ import {
   permissionResponse,
 } from "../daemon";
 import { BOT_LABEL, HANDOFF_LABEL, HQ_LABEL } from "../agentPrompt";
-import { botConfigKey } from "../../src/hqConfig";
 import { TUNING, snapshotHosts, view } from "../fleet";
-import { monitoredProjects } from "../../src/hqConfig";
+import { botConfigOf, monitoredProjects } from "../../src/hqConfig";
 import { withProjectStatus } from "../../src/hqContext";
 import type { Agent, PendingPermission, Project, Workspace } from "../../src/types";
 import { hqConfigs } from "../settings";
@@ -21,6 +20,8 @@ import { paseo } from "./cli";
 import { rawBody } from "./http";
 import {
   hostKey,
+  registryNow,
+  remotesOf,
   resolveHost,
   sdk,
   timed,
@@ -108,16 +109,23 @@ async function agentPost(
       if (projectId) {
         const ownHost = hostKey(host);
         const ownAgents = view(ownHost, "agents");
-        const ownPerms = view(ownHost, "permissions");
-        if (ownAgents && !ownAgents.stale && ownPerms && !ownPerms.stale) {
-          const hqKey = botConfigKey(host?.serverId, snapshot.labels?.[BOT_LABEL] || projectId);
-          const cfg = hqConfigs()[hqKey];
+        if (ownAgents && !ownAgents.stale) {
+          const botId = snapshot.labels?.[BOT_LABEL] || projectId;
+          const cfg = botConfigOf(hqConfigs(), host?.serverId, botId);
+          const registry = registryNow();
+          const hostLabels = new Map(
+            remotesOf(registry).filter((h) => h.online).map((h) => [h.serverId, h.label]),
+          );
+          if (host) hostLabels.set(host.serverId, host.label);
+          if (!host || (registry.localId && registry.hosts.some((h) => h.local && h.status === "online")))
+            hostLabels.set("local", "local");
           const allAgents: Agent[] = [];
           const allPerms: PendingPermission[] = [];
           const allProjects: Project[] = [];
           const allWorkspaces: Workspace[] = [];
           const qualify = (hk: string, rawId: string) => (hk === "local" ? rawId : `${hk}|${rawId}`);
           for (const hk of new Set<string>([ownHost, ...snapshotHosts()])) {
+            if (!hostLabels.has(hk)) continue;
             const aView = view(hk, "agents");
             if (!aView || aView.stale) continue;
             const hostId = hk === "local" ? undefined : hk;
@@ -155,9 +163,11 @@ async function agentPost(
             cfg?.linkedProjects,
           );
           const leadId = qualify(ownHost, agentId);
-          const botId = snapshot.labels?.[BOT_LABEL] || projectId;
           message = withProjectStatus(prompt, allAgents, allPerms, leadId, projectId, {
             monitoredKeys: monitored.keys,
+            autoKeys: monitored.autoKeys,
+            hostLabels,
+            localServerId: registry.localId,
             workspaces: allWorkspaces,
             projects: allProjects,
             createAgentLabels: { [HANDOFF_LABEL]: botId },
