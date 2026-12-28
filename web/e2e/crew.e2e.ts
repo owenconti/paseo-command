@@ -885,7 +885,6 @@ test("the crew list holds each agent's forks and subagents, folded; each opens i
   assert.equal(await tree.locator(".crew-tree-sub").count(), 2);
   // Each subagent is a small robot in its model's colour, working while it runs.
   assert.equal(await tree.locator(".crew-tree-sub .crew-tree-bot .crew-bot").count(), 2);
-  if (process.env.SHOT) await tree.screenshot({ path: process.env.SHOT });
   await tree.getByRole("button", { name: "1 closed" }).click();
   await tree.getByRole("button", { name: /Which branch\?/ }).waitFor();
   // A fork opens as a side tile beside the conversation, marked in the tree; the card refocuses the main agent.
@@ -1369,6 +1368,14 @@ test("each bot has its own avatar: rolled in Add bot, customized from its tile, 
   await dialog.waitFor({ state: "detached" });
   assert.equal(requests.length, 1);
   await page.getByRole("button", { name: "Bot options" }).click();
+  // The menu's panel holds all its items, each on one line.
+  const options = page.getByRole("menu", { name: "Bot options" });
+  const panel = (await options.boundingBox())!;
+  for (const item of await options.getByRole("menuitem").all()) {
+    const b = (await item.boundingBox())!;
+    assert.ok(b.y >= panel.y && b.y + b.height <= panel.y + panel.height && b.x >= panel.x && b.x + b.width <= panel.x + panel.width, "inside the panel");
+    assert.ok(b.height < 40, "on one line");
+  }
   await page.getByRole("menuitem", { name: "Customize avatar…" }).click();
   await dialog.locator("bot-studio").getByRole("button", { name: "Reset", exact: true }).click();
   await dialog.getByRole("button", { name: "Save avatar" }).click();
@@ -1382,14 +1389,33 @@ test("each bot has its own avatar: rolled in Add bot, customized from its tile, 
   await add.getByRole("combobox", { name: "Provider", exact: true }).selectOption("claude");
   const field = add.getByRole("group", { name: "Avatar", exact: true });
   await field.locator("bot-avatar").waitFor();
+  // Beneath the name, and drawn from it as it's typed.
+  const nameField = add.getByLabel("Agent name");
+  assert.ok((await nameField.boundingBox())!.y < (await field.boundingBox())!.y, "the name comes first");
+  const look = () => field.locator("bot-avatar").evaluate((el) => (el.shadowRoot ?? el).querySelector("canvas")!.toDataURL());
+  const unnamed = await look();
+  await nameField.fill("Archivist");
+  await waitFor(look, (d) => d !== unnamed, "the name draws it");
+  const named = await look();
+  await nameField.fill("");
+  await waitFor(look, (d) => d === unnamed, "no name, the first again");
+  await nameField.fill("Archivist");
+  await waitFor(look, (d) => d === named, "the same name, the same look");
   await field.getByRole("button", { name: "Shuffle" }).click();
+  await waitFor(look, (d) => d !== named, "shuffled");
+  // A look chosen stays, whatever the name becomes.
+  const shuffled = await look();
+  await nameField.fill("Archivist II");
+  assert.equal(await look(), shuffled);
   await field.getByRole("button", { name: "Customize…" }).click();
   await field.locator("bot-studio").waitFor();
   await field.getByRole("button", { name: "Hide the editor" }).click();
   await add.getByRole("button", { name: "Create bot" }).click();
   await add.waitFor({ state: "detached" });
   assert.equal(requests[2].provider, "claude");
-  assert.ok(requests[2].avatar.seed && requests[2].avatar.mix);
+  assert.equal(requests[2].name, "Archivist II");
+  assert.equal(requests[2].avatar.seed, "Archivist");
+  assert.ok(requests[2].avatar.mix);
   await page.context().close();
 });
 

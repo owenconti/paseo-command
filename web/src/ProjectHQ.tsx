@@ -653,10 +653,15 @@ function HQForm({
   const [error, setError] = useState("");
   // One add, one bot, even if the request is sent twice.
   const clientKey = useRef(`add-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
-  // Its look: a new bot starts with one that no other bot has.
+  // Its look: a new bot's is drawn from its name as it's typed (rolled again if another bot looks like that), until one
+  // is chosen (shuffled or customized), which a new name then leaves alone.
   const [team] = useState(() => bots.filter((b) => !agent || botIdOf(b) !== botId || b.host !== agent.host).map((b) => botAvatarOf(configs, b)));
-  const [savedLook] = useState(() => (agent ? botAvatarOf(configs, agent) : firstLook(clientKey.current, team)));
-  const [avatar, setAvatar] = useState(savedLook);
+  const [savedLook] = useState(() => (agent ? botAvatarOf(configs, agent) : undefined));
+  const unnamed = placeText(project.name, "Project") + " bot";
+  const seed = name.trim() || unnamed;
+  const drawn = useMemo(() => savedLook ?? firstLook(seed, team), [savedLook, seed, team]);
+  const [chosen, setChosen] = useState<Recipe | null>(null);
+  const avatar = chosen ?? drawn;
   const [customizing, setCustomizing] = useState(false);
   const query = hostQuery(project.host);
 
@@ -752,7 +757,7 @@ function HQForm({
         body.name = name.trim();
         body.linkedProjects = linked;
         body.instructions = trimmedInstructions;
-        if (agent && !sameLook(avatar, savedLook)) body.avatar = lookToSave(avatar, agent);
+        if (agent && chosen) body.avatar = lookToSave(avatar, agent);
       } else {
         if (agent) body.confirm = true;
         body.provider = provider;
@@ -796,6 +801,16 @@ function HQForm({
               <p>Reset archives the current conversation and starts a fresh one with these settings.</p>
             )}
             <div className="new-agent-form">
+              <label className="hq-instructions">
+                Agent name
+                <input
+                  maxLength={60}
+                  value={name}
+                  placeholder={unnamed}
+                  disabled={busy}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
               {kind !== "reset" && (
                 <AvatarField
                   avatar={avatar}
@@ -803,19 +818,9 @@ function HQForm({
                   open={customizing}
                   disabled={busy}
                   onOpen={setCustomizing}
-                  onChange={setAvatar}
+                  onChange={(look) => setChosen(sameLook(look, drawn) ? null : look)}
                 />
               )}
-              <label className="hq-instructions">
-                Agent name
-                <input
-                  maxLength={60}
-                  value={name}
-                  placeholder={placeText(project.name, "Project") + " bot"}
-                  disabled={busy}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
 
               {configuringModel && profiles.length > 0 && (
                 <label className="hq-instructions">

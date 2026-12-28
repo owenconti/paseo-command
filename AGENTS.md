@@ -271,8 +271,9 @@ and GitHub publication; report the published version and release link.
   bounded, parts this version doesn't know kept; `POST /api/hq` `{edit, avatar}`, null for the first look again), through edits,
   clears and resets, and goes with the bot. Customize avatar… (the tile's right-click menu, Bot options, ⌘K "Customize the bot’s
   avatar…", `hq-avatar`) opens the package's editor (`<bot-studio>`, `web/src/BotLook.tsx`) in the bot dialog; Add bot and Edit
-  bot have an Avatar row (Shuffle, or the editor in place), a new bot starting with a look apart from the others'
-  (`botLooks.ts`). Its `download` buttons are left off (WKWebView ignores blob downloads). Tests: `src/botLooks.test.ts`,
+  bot have an Avatar row beneath the name (Shuffle, or the editor in place). A new bot's look is seeded by its name (the user's
+  ask), redrawn as it's typed (unnamed, "<project> bot"; rolled again when another bot looks like that, `botLooks.ts`), until one is
+  shuffled or customized, which a new name then keeps; saved with the bot, so a later rename changes nothing. Its `download` buttons are left off (WKWebView ignores blob downloads). Tests: `src/botLooks.test.ts`,
   `src/hqConfig.test.ts`, `server/api/hq.test.ts`, `e2e/crew.e2e.ts`.
   The Memory tab (`memoryTabId()`, `web/src/BotMemory.tsx`, `botMemoryStore.ts`, `.hq-memory` in `hq.css`; ⌘K "Show bot memory",
   `hq-memory`; the tab bar counts its memories once read): the bot's personality (role, voice, standing rules; Save or ⌘S, an
