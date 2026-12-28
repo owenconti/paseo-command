@@ -59,6 +59,11 @@ export function rootAgent(
     agent.workspaceId !== parent.workspaceId,
   );
 }
+/** Handed off by a bot: the label names it, or says "true" on handoffs made before it did. */
+const handedOff = (agent: AgentRecord | undefined) => {
+  const by = label(agent, HANDOFF_LABEL);
+  return by && by !== "false" ? by : "";
+};
 /**
  * Whether the agent has a parent on this host (the Paseo app's `parentAgentId`).
  * The app never notifies about one, nor counts it as needing you.
@@ -66,7 +71,7 @@ export function rootAgent(
 export function childAgent(agent: AgentRecord | undefined, serverId?: string) {
   // HQ delegates independent conversations. Even if the daemon recorded
   // the caller as a parent, they have their own attention and lifecycle.
-  if (label(agent, HANDOFF_LABEL) === "true") return false;
+  if (handedOff(agent)) return false;
   if (!label(agent, "paseo.parent-agent-id")) return false;
   const parentServer = label(agent, "paseo.parent-server-id");
   return !(parentServer && serverId && parentServer !== serverId);
@@ -275,12 +280,14 @@ export function hostRows(input: {
     const subagentsRunning =
       busy.has(row.id) || Boolean(subagents?.some(runningSubagent));
     const unread = unreadAgent(e.agent, child, subagentsRunning);
+    const handoffBot = handedOff(e.agent);
     return {
       ...row,
       ...(projectId ? { projectId } : {}),
       ...(label(e.agent, HQ_LABEL) === projectId && projectId
         ? { hq: true, botId: label(e.agent, BOT_LABEL) || projectId, name: row.name === "-" ? "HQ" : row.name }
         : title ? { title } : {}),
+      ...(handoffBot && handoffBot !== "true" ? { handoffBot } : {}),
       ...(child ? { child } : {}),
       ...(subagentsRunning ? { subagentsRunning } : {}),
       ...(subagents ? { subagents } : {}),

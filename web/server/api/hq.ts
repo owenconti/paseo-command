@@ -220,7 +220,7 @@ export async function openHQ(body: Body, mark: Mark) {
       ...(title ? { title } : {}),
       autoArchive: false,
       idempotencyKey: agentKey,
-      systemPrompt: hqPrompt(projectId, instructions),
+      systemPrompt: hqPrompt(projectId, botId, instructions),
     }),
     TUNING.writeMs,
   );

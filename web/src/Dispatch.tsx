@@ -59,6 +59,8 @@ export type DraftSettings = {
 /** Host-qualified keys (`projectKey`, `workspaceKey`): IDs repeat across hosts. */
 export type DispatchTarget = {
   brief?: { key: string; text: string };
+  /** The bot it is dispatched from (its `botId`), kept on the new agent. */
+  bot?: string;
   projectId?: string;
   workspaceId?: string;
   /** A host to start on, when no place is given. */
@@ -578,6 +580,7 @@ export function NewAgent({
       if (base.trim()) body.base = base.trim();
     }
     if (host) body.host = host;
+    if (initial.bot) body.bot = initial.bot;
     try {
       // Daemon versions name the new agent differently.
       const result = await api<{

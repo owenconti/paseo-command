@@ -100,11 +100,13 @@ export const HQ_LABEL = "paseo-command.hq";
 /** A bot's own identity (`bot_…`), shared by its threads, kept across clears and resets; several bots can share a
  * project folder. Legacy bots have none: their `HQ_LABEL` project id names them. The bot-memory plugin reads both. */
 export const BOT_LABEL = "paseo-command.bot";
+/** On a conversation a bot handed off, by itself or with Dispatch worker / Dispatch reply: which bot (its `BOT_LABEL`, or a
+ * legacy bot's project id). Handoffs made before it named the bot say only "true". */
 export const HANDOFF_LABEL = "paseo-command.handoff";
 /** Marks short-lived background metadata helpers (`runHelper` in helpers.ts). */
 export const SUMMARY_LABEL = "paseo-command-summary";
 
-export function hqPrompt(projectId: string, instructions: string) {
+export function hqPrompt(projectId: string, botId: string, instructions: string) {
   return `${AGENT_SYSTEM_PROMPT}
 
 <paseo_command_hq>
@@ -119,7 +121,7 @@ When asked to dispatch, write a self-contained brief with the goal, agreed const
 Use Paseo create_workspace on the target host with projectId ${JSON.stringify(projectId)} (or the requested
 linked project's projectId), using a new worktree for Git projects unless the user requests local work.
 Then use Paseo create_agent with that workspaceId, a short title, the brief as initialPrompt, notifyOnFinish false
-and labels {"${HANDOFF_LABEL}":"true"}.
+and labels {"${HANDOFF_LABEL}":${JSON.stringify(botId)}}, exactly so: that is your own id, which tells the app who handed the work off.
 This is a separate conversation the user will manage directly. Do not use a hidden helper or implement it here.
 Report the session title after successful creation. If the tools are unavailable, give the user just the
 brief to use with Dispatch reply. Never claim work started without confirmation from Paseo.

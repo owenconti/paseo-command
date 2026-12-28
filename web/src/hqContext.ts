@@ -13,6 +13,8 @@ export type HQContextExtras = {
   projects?: Pick<Project, "projectId" | "host" | "name">[];
   /** Host display labels keyed by serverId (defaults to "local" when unset). */
   hostLabels?: Map<string, string>;
+  /** The labels its handoffs carry, naming it: with each message, so a bot made before its prompt said so uses them too. */
+  createAgentLabels?: Record<string, string>;
 };
 
 type SnapshotSession = {
@@ -93,7 +95,11 @@ export function withProjectStatus(
     return row;
   });
 
-  const data = JSON.stringify({ total: others.length, sessions }).replaceAll("<", "\\u003c");
+  const data = JSON.stringify({
+    total: others.length,
+    sessions,
+    ...(extras?.createAgentLabels ? { createAgentLabels: extras.createAgentLabels } : {}),
+  }).replaceAll("<", "\\u003c");
   return prompt + marker + data + end;
 }
 

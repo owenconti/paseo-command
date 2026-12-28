@@ -39,7 +39,8 @@ test("a bot opens once per add, stays in the checkout and survives renames", asy
   assert.match(created.labels[BOT_LABEL], /^bot_[a-f0-9]{12}$/);
   assert.match(created.systemPrompt, /create_workspace/);
   assert.match(created.systemPrompt, /list_agents/);
-  assert.ok(created.systemPrompt.includes(HANDOFF_LABEL));
+  // Its handoffs name it.
+  assert.ok(created.systemPrompt.includes(`labels {"${HANDOFF_LABEL}":"${created.labels[BOT_LABEL]}"}`));
   local.renameProject(projectId, "New name");
   assert.equal((await post("hq", { projectId, provider: "claude", clientKey: "add-1" })).data.agentId, agentId);
   const other = await post("hq", { projectId, host, provider: "claude" });
@@ -96,7 +97,9 @@ test("a handoff remains a full, independently readable conversation after HQ res
     attentionReason: "finished" as const,
     labels: { "paseo.parent-agent-id": "hq", [HANDOFF_LABEL]: "true" },
   };
-  for (const present of [true, false]) {
+  // By the bot it names; those from before it named one say only "true".
+  for (const by of ["true", "bot_0123456789ab"]) for (const present of [true, false]) {
+    worker.labels[HANDOFF_LABEL] = by;
     const rows = hostRows({
       projects: [{ projectId }],
       workspaces: [{ id: "w", projectId }],
@@ -106,6 +109,7 @@ test("a handoff remains a full, independently readable conversation after HQ res
     const row = rows.agents.find((a) => a.id === worker.id);
     assert.ok(row?.unread);
     assert.ok(!row.child);
+    assert.equal(row.handoffBot, by === "true" ? undefined : by);
   }
 });
 
@@ -151,6 +155,8 @@ test("HQ sends carry current session names and statuses only from the same host 
   assert.equal(result.status, 200, JSON.stringify(result.data));
   const sent = local.callsOf("sendMessage").at(-1)!.args[1];
   assert.match(sent, /Keyboard shortcuts.*running/);
+  // What its handoffs carry, for bots made before their prompt said so.
+  assert.ok(sent.includes(`"createAgentLabels":{"${HANDOFF_LABEL}":"${local.agents.get(agentId)!.labels[BOT_LABEL]}"}`), sent);
   assert.doesNotMatch(sent, /Other project|Other host/);
 });
 

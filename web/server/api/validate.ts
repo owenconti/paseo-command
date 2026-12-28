@@ -3,7 +3,7 @@ import {
   behavior as validBehavior,
   images as validImages,
 } from "../daemon";
-import { AGENT_SYSTEM_PROMPT } from "../agentPrompt";
+import { AGENT_SYSTEM_PROMPT, HANDOFF_LABEL } from "../agentPrompt";
 import { providerAndModel } from "../rows";
 
 /** A request body: a JSON object, its fields not yet validated. */
@@ -193,6 +193,7 @@ export type DispatchPlan = {
     title?: string;
     initialPrompt: string;
     clientMessageId?: string;
+    labels?: Record<string, string>;
     systemPrompt: string;
     images?: { data: string; mimeType: string }[];
   };
@@ -281,6 +282,10 @@ export function dispatchPlan(
         ? { clientMessageId: id(body.messageId) }
         : {}),
       systemPrompt: AGENT_SYSTEM_PROMPT,
+      // Dispatched from a bot: the same label as its own handoffs.
+      ...(present(body.bot)
+        ? { labels: { [HANDOFF_LABEL]: text(body.bot, "bot", 1024) } }
+        : {}),
       ...(imgs?.length ? { images: imgs } : {}),
     },
   };

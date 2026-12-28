@@ -6,7 +6,7 @@ import {
   images as validImages,
   permissionResponse,
 } from "../daemon";
-import { BOT_LABEL, HQ_LABEL } from "../agentPrompt";
+import { BOT_LABEL, HANDOFF_LABEL, HQ_LABEL } from "../agentPrompt";
 import { botConfigKey } from "../../src/hqConfig";
 import { TUNING, snapshotHosts, view } from "../fleet";
 import { monitoredProjects } from "../../src/hqConfig";
@@ -155,10 +155,12 @@ async function agentPost(
             cfg?.linkedProjects,
           );
           const leadId = qualify(ownHost, agentId);
+          const botId = snapshot.labels?.[BOT_LABEL] || projectId;
           message = withProjectStatus(prompt, allAgents, allPerms, leadId, projectId, {
             monitoredKeys: monitored.keys,
             workspaces: allWorkspaces,
             projects: allProjects,
+            createAgentLabels: { [HANDOFF_LABEL]: botId },
           });
         }
       }

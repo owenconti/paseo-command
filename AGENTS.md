@@ -249,7 +249,10 @@ and GitHub publication; report the published version and release link.
   The daemon label `paseo-command.hq` holds the project ID on that host. Ordinary archive protects a bot's conversation and its
   workspace. Reset bot replaces it and Remove bot archives it, both after confirmation. ⌘K's bot entries (page Command) keep
   `hq` among their keywords. Only bots get `hqPrompt` and a current project roster on sends (`src/hqContext.ts`, up to 40 names and statuses).
-  Paseo tool handoffs with `paseo-command.handoff=true` count as independent conversations even when the
+  A handoff names its bot (the user's ask): the label `paseo-command.handoff` holds the bot's id (`HANDOFF_LABEL`; "true" on those made
+  before, whose bot isn't known), set by the bot's own `create_agent` (its `hqPrompt`, and `createAgentLabels` in the snapshot each
+  message carries, so bots made earlier learn it) and by Dispatch worker, the bot's pane's + and Dispatch reply (`bot` in
+  `POST /api/dispatch`); the fleet's rows carry it as `Agent.handoffBot` (`hostRows.ts`). Handoffs count as independent conversations even when the
   daemon records a parent. Dispatch reply opens an editable New agent brief with its own draft.
   Several bots per project folder (the user's ask): each bot has its own identity, the daemon label `paseo-command.bot`
   (`BOT_LABEL` in `agentPrompt.ts`, `bot_` and 12 hex characters), beside `paseo-command.hq` (its project); the fleet's rows carry it as

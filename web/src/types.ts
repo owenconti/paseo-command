@@ -8,6 +8,8 @@ export type Agent = {
   hq?: boolean;
   /** A bot's identity (`paseo-command.bot`, else its project id for a bot made before bots had one), shared by its threads. */
   botId?: string;
+  /** The bot that handed this conversation off (its `botId`); none when nobody did, or it isn't known which. */
+  handoffBot?: string;
   name: string;
   /** The title set in the Paseo app (its workspace's), shown in place of `name`. */
   title?: string;

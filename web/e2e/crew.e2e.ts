@@ -1122,6 +1122,8 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   assert.equal(requests[2].projectId, project.projectId);
   assert.equal(requests[2].prompt, "Add keyboard shortcuts for Files.");
   assert.ok(requests[2].branch);
+  // It names the bot (made before bots had ids, so by its project).
+  assert.equal(requests[2].bot, project.projectId);
   // Stays with the bot, its roster beside, and shows the new worker in the working panel.
   await roster.locator(".hq-worker-card[data-selected]").waitFor();
   assert.equal(await botCards.first().getAttribute("aria-current"), "true");

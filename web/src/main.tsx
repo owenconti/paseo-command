@@ -2308,10 +2308,11 @@ function App() {
       return {
         projectId: projectKey(targetProj),
         isolation: targetProj.kind === "git" ? "worktree" : "local",
+        ...(botAgent && botIdOf(botAgent) ? { bot: botIdOf(botAgent) } : {}),
         ...(brief ? { brief } : {}),
       };
     },
-    [hqProject, hqMonitoredList],
+    [hqProject, hqMonitoredList, botAgent],
   );
   // A worker for the selected Bot: a New agent tab in the working panel (the Bot's, or the roster worker's shown), the
   // Bot and its roster staying beside it; once dispatched the panel shows the new worker.

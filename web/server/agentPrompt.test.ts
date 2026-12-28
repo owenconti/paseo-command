@@ -4,6 +4,7 @@ import {
   AGENT_SYSTEM_PROMPT,
   WORKSPACE_TERMINAL,
 } from "./agentPrompt";
+import { HANDOFF_LABEL } from "./agentPrompt";
 import { dispatchPlan } from "./api/validate";
 
 test("new agents are told to explain the context before asking a question", () => {
@@ -55,4 +56,16 @@ test("dispatched agents are not forced to orchestrate", () => {
   );
   assert.equal(plan.agent.systemPrompt, AGENT_SYSTEM_PROMPT);
   assert.ok(!plan.agent.systemPrompt.includes("paseo_command_orchestrate"));
+});
+
+test("an agent dispatched from a bot carries which bot; any other carries no labels", () => {
+  const plan = (more: object) =>
+    dispatchPlan(
+      { projectId: "p", prompt: "Go", provider: "claude", ...more },
+      [{ projectId: "p", path: "/p" }],
+      [{ provider: "claude", status: "available" }],
+    ).agent;
+  assert.deepEqual(plan({ bot: "bot_0123456789ab" }).labels, { [HANDOFF_LABEL]: "bot_0123456789ab" });
+  assert.equal(plan({}).labels, undefined);
+  assert.throws(() => plan({ bot: { id: "bot" } }));
 });
