@@ -8,7 +8,7 @@
  *  hides or shows the list; its right edge resizes it.
  *  Above the sessions, pinned whatever the Display menu says, the Bots (HQ leads, blended into Command from the old HQ
  *  tab): a grid of compact tiles, one per active thread (its robot and name; the rest on hover), filling the list's width
- *  up to three across (one bot shown takes the whole row, two half each), its + adding a bot (the HQ dialog). A bot can be hidden (right-click, Bot options, ⌘K; `hiddenBots.ts`): it comes back while active or open,
+ *  up to two across (one bot shown takes the whole row, two half each), its + adding a bot (the HQ dialog). A bot can be hidden (right-click, Bot options, ⌘K; `hiddenBots.ts`): it comes back while active or open,
  *  and the head's "N hidden" shows the rest, dimmed. The search filters both, hidden bots too. */
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -550,7 +550,7 @@ export function CrewSide(props: Props) {
               </button>
             </div>
             {!botsShut && botTiles.length > 0 && (
-              // As many ~150 px columns as fit, up to three and no more than the tiles: they always fill the list's width.
+              // As many ~150 px columns as fit, up to two and no more than the tiles: they always fill the list's width.
               <div
                 className="crew-side-bots-grid"
                 data-cols={botCols}

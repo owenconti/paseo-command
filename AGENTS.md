@@ -208,12 +208,12 @@ and GitHub publication; report the published version and release link.
   at the top of Command's crew list (`CrewSide.tsx` `bots`, built in CrewCommand's `botItems`: by project, then bot, then age), above the
   sessions whatever the Display menu says; its head folds it (`bots` in `crew:sideCollapsed`) and its + adds a bot (the
   `HQDialog`; disabled with why on hover while offline or no project's host is online; ⌘K "Add bot…"). The bots are compact tiles in a
-  grid (the user's ask, after Grok's macOS sidebar) that fills the list's width, up to three across, in columns of at least
-  ~150 px (the user's ask: `.crew-side-bots-grid`, `repeat(var(--bot-cols, 3), minmax(0, 1fr))`, `--bot-cols` (and `data-cols`)
+  grid (the user's ask, after Grok's macOS sidebar) that fills the list's width, up to two across (the user's ask), in columns of at least
+  ~150 px (the user's ask: `.crew-side-bots-grid`, `repeat(var(--bot-cols, 2), minmax(0, 1fr))`, `--bot-cols` (and `data-cols`)
   set by `CrewSide` from `botColumns` in `web/src/crew/botGrid.ts` (pure, `botGrid.test.ts`): as many `BOT_COL_WIDTH` 150 px columns
   (2 px gap) as fit the list's measured content width (a ResizeObserver, else its width less 17 px of padding and border), at most
-  `BOT_COLS` 3 and never more than the tiles shown, so 3 → 2 → 1 as the list narrows: one column under ~319 px (the default 300 px
-  too), two up to ~470 px, three from ~471 px (`SIDE.max` 480); one bot takes the whole row, two half each when two columns fit;
+  `BOT_COLS` 2 and never more than the tiles shown, so 2 → 1 as the list narrows: one column under ~319 px (the default 300 px
+  too), two from there up (`SIDE.max` 480); one bot takes the whole row, two half each when two columns fit;
   the arrow keys move by the tiles' places, so they follow whatever columns show): each only its `Portrait` (44 px: glow, mark, drones; an unread reply's gold dot on its corner) over its
   one-line title (`hqThreadLabel`, among its own bot's threads: the project for the first unnamed thread, "Project · Bot 2" for
   others, an unnamed thread of a named bot after it ("Scout 2"), else the thread's own name), the selected one a soft raised card. Everything else is the tile's tooltip (`data-tip`): its title; "Ready" while idle

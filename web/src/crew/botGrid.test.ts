@@ -8,16 +8,17 @@ test("narrow crew lists show the bots one per row", () => {
   assert.equal(botColumns(318, 4), 1);
 });
 
-test("medium crew lists show two columns", () => {
+test("wider crew lists show two columns", () => {
   assert.equal(botColumns(319, 4), 2);
   assert.equal(botColumns(340, 4), 2);
   assert.equal(botColumns(420, 4), 2);
   assert.equal(botColumns(470, 4), 2);
 });
 
-test("wide crew lists show three columns, never more", () => {
-  assert.equal(botColumns(471, 4), 3);
-  assert.equal(botColumns(480, 4), 3);
+test("the widest crew lists still show two columns, never more", () => {
+  assert.equal(BOT_COLS, 2);
+  assert.equal(botColumns(471, 4), 2);
+  assert.equal(botColumns(480, 4), 2);
   assert.equal(botColumns(600, 9), BOT_COLS);
   assert.equal(botColumns(2000, 9), BOT_COLS);
 });
@@ -30,9 +31,9 @@ test("fewer bots than fit fill the width between them", () => {
 });
 
 test("a measured grid width wins over the list's width", () => {
-  // A classic scrollbar takes 15 px from a 480 px list: two columns, not three cramped ones.
-  assert.equal(botColumns(480, 4, 448), 2);
-  assert.equal(botColumns(480, 4, 463), 3);
+  // A classic scrollbar takes 15 px from a 325 px list: one column, not two cramped ones.
+  assert.equal(botColumns(325, 4), 2);
+  assert.equal(botColumns(325, 4, 293), 1);
   assert.equal(botColumns(0, 3), 1);
   assert.equal(botColumns(400, 0), 1);
 });

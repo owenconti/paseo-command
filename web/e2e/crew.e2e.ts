@@ -1421,7 +1421,7 @@ test("each bot has its own avatar: rolled in Add bot, customized from its tile, 
   await page.context().close();
 });
 
-test("the Bots grid fills the crew list's width in ~150 px columns, 3 → 2 → 1 as it narrows; the arrow keys follow its rows", async () => {
+test("the Bots grid fills the crew list's width in ~150 px columns, 2 → 1 as it narrows; the arrow keys follow its rows", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
   const base = { ...fleet.agents[0], projectId: project.projectId, hq: true, status: "closed", unread: false };
@@ -1513,9 +1513,9 @@ test("the Bots grid fills the crew list's width in ~150 px columns, 3 → 2 → 
   // Medium (368 px): two columns.
   await resize("ArrowRight", 8, (w) => w === 368, "the list medium");
   const medium = await sizes(2, "medium");
-  // Widest (480 px): three across, never more.
+  // Widest (480 px): still two across, never more.
   await resize("Shift+ArrowRight", 3, (w) => w === 480, "the list widest");
-  const wide = await sizes(3, "wide");
+  const wide = await sizes(2, "wide");
   assert.ok(wide.one.width > def.one.width + 100, "a lone bot fills the wider list");
   assert.ok(Math.abs(medium.two.widths[0]! - wide.two.widths[0]!) > 20, "two bots split the width between them, wide or medium");
   await page.context().close();
