@@ -7,7 +7,7 @@ import { archivedAgent, feedOf } from "../live";
 import { providerAndModel } from "../rows";
 import { hqConfigs, saveHQConfig } from "../settings";
 import { botConfigKey, cleanAvatar, MAX_INSTRUCTIONS, sanitizeHQConfig } from "../../src/hqConfig";
-import { deleteBotEverything, seedBotPersonality } from "../botMemory";
+import { botPersonality, deleteBotEverything, forgetBotMemories, seedBotPersonality } from "../botMemory";
 import { affectedKeys, type Mark } from "./commands";
 import { hostKey, resolveHost, sdk, timed } from "./hosts";
 import { providers } from "./reads";
@@ -35,6 +35,8 @@ export async function openHQ(body: Body, mark: Mark) {
   if (editing && !reset) throw Error("Select an HQ agent to edit.");
   if (reset && !editing && body.confirm !== true) throw Error("Reset requires confirmation");
   const adding = !spawn && !reset;
+  const forget = body.forgetMemories === true;
+  if (forget && (!reset || editing || removing || quick)) throw Error("Only a reset can forget a bot's memories.");
   // Its avatar's recipe; null goes back to the one drawn from its id.
   const avatar = body.avatar ? cleanAvatar(body.avatar) : undefined;
   if (body.avatar && !avatar) throw Error("Invalid avatar");
@@ -165,7 +167,7 @@ export async function openHQ(body: Body, mark: Mark) {
       ? body.instructions
         ? text(body.instructions, "instructions", MAX_INSTRUCTIONS)
         : ""
-      : inherit
+      : inherit || reset
         ? (existing.instructions ?? "")
         : "";
   const title = body.name
@@ -207,6 +209,12 @@ export async function openHQ(body: Body, mark: Mark) {
       )
     ).workspace?.id;
   if (!workspaceId) throw Error("Could not open the project checkout.");
+  // Forgotten before the fresh conversation opens, whose prompt lists what the bot remembers; back if it can't open.
+  const remember = forget ? await forgetBotMemories(botId, memory) : undefined;
+  // Its new personality too: the plugin puts the one it has in that prompt.
+  const reseed = !!reset && !quick && body.instructions !== undefined;
+  const before = reseed ? await botPersonality(botId, memory) : undefined;
+  if (reseed) await seedBotPersonality(botId, instructions, memory);
   const agent = await timed(
     client.createAgent({
       cwd,
@@ -223,11 +231,19 @@ export async function openHQ(body: Body, mark: Mark) {
       systemPrompt: hqPrompt(projectId, botId, instructions),
     }),
     TUNING.writeMs,
-  );
-  if (!agent?.id || archivedAgent(agent) || (!spawn && agent.id === current?.id))
-    throw Error("Paseo did not return a fresh HQ conversation.");
+  )
+    .then((made) => {
+      if (!made?.id || archivedAgent(made) || (!spawn && made.id === current?.id))
+        throw Error("Paseo did not return a fresh HQ conversation.");
+      return made;
+    })
+    .catch(async (error) => {
+      if (before !== undefined) await seedBotPersonality(botId, before, memory);
+      await remember?.();
+      throw error;
+    });
   // The bot-memory plugin keeps the personality too, where the host has it (never failing the bot without it).
-  if (!spawn && !quick && body.instructions !== undefined && (instructions || reset))
+  if (!spawn && !quick && !reset && instructions)
     await seedBotPersonality(botId, instructions, memory);
   // Persist HQ config (linked projects, custom instructions, profile/thinking/mode) on disk
   // when creating the initial lead or explicitly resetting with settings.

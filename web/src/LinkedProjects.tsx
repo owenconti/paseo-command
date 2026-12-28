@@ -1,7 +1,7 @@
 /** The projects a bot watches besides its own (its roster and status snapshots): the Add and Reset bot dialogs' and the
- * Settings tab's checklist. Its repository's other checkouts are ticked for good ("same repo"). */
-import { useMemo } from "react";
-import { Laptop, Server } from "lucide-react";
+ * Settings tab's checklist, searched by name and host, those linked as it opens first. Its repository's other checkouts are ticked for good ("same repo"). */
+import { useMemo, useState } from "react";
+import { Laptop, Search, Server } from "lucide-react";
 import { monitoredProjects } from "./hqConfig";
 import { hostText, placeText } from "./names";
 import type { Host, Project, Workspace } from "./types";
@@ -32,25 +32,51 @@ export function LinkedProjects({
     () => monitoredProjects(project, allProjects, workspaces, linked).autoKeys,
     [project, allProjects, workspaces, linked],
   );
-  const others = useMemo(
-    () =>
-      allProjects
-        .filter((p) => !p.stale && projectKey(p) !== pKey)
-        .sort((a, b) => a.name.localeCompare(b.name) || (a.host ?? "").localeCompare(b.host ?? "")),
-    [allProjects, pKey],
-  );
+  const [first] = useState(linked);
+  const [query, setQuery] = useState("");
+  const others = useMemo(() => {
+    const top = (p: Project) => (first.includes(projectKey(p)) || auto.has(projectKey(p)) ? 0 : 1);
+    return allProjects
+      .filter((p) => !p.stale && projectKey(p) !== pKey)
+      .sort((a, b) => top(a) - top(b) || a.name.localeCompare(b.name) || (a.host ?? "").localeCompare(b.host ?? ""));
+  }, [allProjects, pKey, first, auto]);
   const hostLabelOf = (p: Project) => {
     if (!p.host) return "local";
     const found = hosts.find((h) => h.serverId === p.host);
     return found ? hostText(found) : hostText(p);
   };
   if (!others.length) return null;
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = others.filter((p) => {
+    const text = `${p.name} ${hostLabelOf(p)}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+  const count = others.filter((p) => auto.has(projectKey(p)) || linked.includes(projectKey(p))).length;
   return (
     <fieldset className={`hq-link-fieldset${className ? ` ${className}` : ""}`}>
       <legend>Linked projects (monitored across hosts)</legend>
       <p className="hq-field-note">Sessions in linked projects appear in this bot’s roster and status snapshots.</p>
+      <div className="hq-link-search">
+        <Search size={13} aria-hidden="true" />
+        <input
+          type="search"
+          aria-label="Search projects to link"
+          placeholder="Search projects or hosts"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // Esc clears the search first; empty, it's the dialog's.
+            if (e.key !== "Escape" || !query) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setQuery("");
+          }}
+        />
+        <span aria-live="polite">{count} linked</span>
+      </div>
       <div className="hq-link-list">
-        {others.map((p) => {
+        {!found.length && <p className="hq-field-note hq-link-none">No projects match “{query.trim()}”.</p>}
+        {found.map((p) => {
           const pk = projectKey(p);
           const isAuto = auto.has(pk);
           return (

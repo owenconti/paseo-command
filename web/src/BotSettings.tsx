@@ -255,7 +255,7 @@ export function BotSettings({
           <div className="hq-settings-card">
             <Row
               title={[modelName(agent.provider), agent.thinking].filter(Boolean).join(" · ")}
-              note="Reset starts a fresh conversation, with another model or mode if you like. Its memory stays."
+              note="Reset starts a fresh conversation, with another model or mode if you like. Its memories stay unless you say so."
             >
               <button type="button" className="secondary" disabled={!hq.reset} data-tip={hq.reset ? undefined : waiting} onClick={hq.reset}>
                 Reset bot…

@@ -300,6 +300,10 @@ and GitHub publication; report the published version and release link.
   linked projects (`LinkedProjects.tsx`, shared with Add and Reset bot), saved together with Save or ⌘S (only what changed, `POST /api/hq` `{edit}`;
   unsaved changes kept while another tab shows, Discard drops them), Share with the sessions it dispatches (saved at once; disabled with
   what's missing when the host's plugin is old or absent), Show in Bots, its model, Reset bot…, and Archive thread or Remove bot….
+  Add and Reset bot are a wide two-column dialog (`.hq-dialog-wide`), their linked projects (the tab's too) searched by name and host, those
+  linked first. Reset (the user's ask) fills in the personality the bot has now, read again as it opens (sent only when the plugin gave it or it was
+  typed, so a host that didn't answer never has it overwritten), and Keep its memories, ticked by default: unticked, `forgetMemories` deletes them all
+  (`forgetBotMemories`). Both reach the plugin before the fresh conversation opens, whose prompt carries them, and are put back if it can't open.
   Tests include `server/api/hq.test.ts`, `server/botMemory.test.ts`, `src/hqConfig.test.ts` and `e2e/crew.e2e.ts`.
 - The last user message stays above the input in conversations, bots and reply forks (`web/src/composer/LastMessage.tsx`).
   Click the row or use ⌘K to expand or collapse it. The focused pane owns that command. The preview follows sent messages,

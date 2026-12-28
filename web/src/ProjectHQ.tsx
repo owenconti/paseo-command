@@ -39,7 +39,7 @@ import { AvatarField, AvatarStudio } from "./BotLook";
 import { firstLook } from "./botLooks";
 import { LinkedProjects } from "./LinkedProjects";
 import { botAvatarOf, botConfigKey, botIdOf, isBotId, type HQConfigMap } from "./hqConfig";
-import { loadBotMemory } from "./botMemoryStore";
+import { loadBotMemory, useBotMemory } from "./botMemoryStore";
 import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
 import { notifyTileLayout } from "./tiling/store";
 import { useBotRosterHidden } from "./crew/botRosterStore";
@@ -454,7 +454,7 @@ export function HQDialog({
     >
       <section
         ref={dialog}
-        className="command-dialog archive-dialog hq-dialog panel"
+        className={`command-dialog archive-dialog hq-dialog panel${action.kind === "add" || action.kind === "reset" ? " hq-dialog-wide" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="hq-title"
@@ -636,7 +636,23 @@ function HQForm({
   const [thinking, setThinking] = useState(saved.thinking ?? agent?.thinking ?? "");
   const [mode, setMode] = useState(saved.mode ?? "");
   const [name, setName] = useState(agent?.name === "HQ" || agent?.name === "Bot" ? "" : (agent?.name ?? ""));
-  const [instructions, setInstructions] = useState(saved.instructions ?? "");
+  // The personality it has now, which the bot can change itself: read again as the dialog opens, and what's typed wins.
+  const resetting = kind === "reset";
+  const { data: memory, reload: readMemory } = useBotMemory(resetting ? botId : undefined, agent?.host);
+  const [reading, setReading] = useState(resetting);
+  useEffect(() => {
+    if (!resetting) return;
+    let on = true;
+    void readMemory().finally(() => on && setReading(false));
+    return () => {
+      on = false;
+    };
+  }, [resetting, readMemory]);
+  const [typed, setTyped] = useState<string | null>(null);
+  const instructions = typed ?? (memory?.personality || saved.instructions || "");
+  const memories = memory?.available ? memory.memories.length : 0;
+  const [keep, setKeep] = useState(true);
+  const forgetting = resetting && !keep && memories > 0;
   const [linked, setLinked] = useState<string[]>(() => saved.linkedProjects ?? []);
   const [error, setError] = useState("");
   // One add, one bot, even if the request is sent twice.
@@ -728,7 +744,10 @@ function HQForm({
         if (profileUnchanged && chosenProfile?.id) body.profile = chosenProfile.id;
         if (profileUnchanged && chosenProfile?.features) body.features = chosenProfile.features;
         body.name = name.trim();
-        body.instructions = trimmedInstructions;
+        // Not sure it's what the bot has (its host didn't answer) and not typed here: left as it is, never overwritten.
+        const old = !!saved.instructions && !(cfgKey && configs[cfgKey]?.instructions);
+        if (!resetting || typed !== null || memory?.available || old) body.instructions = trimmedInstructions;
+        if (forgetting) body.forgetMemories = true;
         body.linkedProjects = linked;
       }
       if (kind === "add") {
@@ -740,7 +759,7 @@ function HQForm({
       if (result.hq !== undefined) patchHQConfigs(result.hq);
       else void refreshHQConfigs();
       const savedBot = result.botId ?? botId;
-      if (savedBot && !removing && body.instructions !== undefined) void loadBotMemory(savedBot, project.host);
+      if (savedBot && !removing) void loadBotMemory(savedBot, project.host);
       done(result.agentId ? agentClientId(result.agentId, project.host) : undefined, result.warning);
     } catch (e) {
       setError(errorMessage(e));
@@ -761,6 +780,7 @@ function HQForm({
             {kind === "reset" && (
               <p>Reset archives the current conversation and starts a fresh one with these settings.</p>
             )}
+            <div className="hq-form-cols">
             <div className="new-agent-form">
               <label className="hq-instructions">
                 Agent name
@@ -897,6 +917,22 @@ function HQForm({
                 </>
               )}
 
+              <label className="hq-instructions">
+                Personality &amp; instructions
+                <textarea
+                  rows={9}
+                  maxLength={16000}
+                  disabled={busy || reading}
+                  value={reading ? "" : instructions}
+                  onChange={(e) => setTyped(e.target.value)}
+                  placeholder={reading ? "Reading its personality…" : "For example, use Claude for reviews and Codex for implementation."}
+                />
+                {resetting && !reading && !memory?.available && (
+                  <span className="hq-field-note">The copy saved with its settings: the bot’s host didn’t give its memory.</span>
+                )}
+              </label>
+            </div>
+            <div className="new-agent-form">
               <LinkedProjects
                 className="hq-instructions"
                 project={project}
@@ -907,18 +943,32 @@ function HQForm({
                 disabled={busy}
                 onChange={setLinked}
               />
-
-              <label className="hq-instructions">
-                Personality &amp; instructions
-                <textarea
-                  rows={4}
-                  maxLength={16000}
-                  disabled={busy}
-                  value={instructions}
-                  onChange={(e) => setInstructions(e.target.value)}
-                  placeholder="For example, use Claude for reviews and Codex for implementation."
-                />
-              </label>
+              {resetting && (
+                <label className="hq-instructions hq-keep-row" data-forget={forgetting || undefined}>
+                  <input
+                    type="checkbox"
+                    aria-label="Keep its memories"
+                    checked={!forgetting}
+                    disabled={busy || reading || !memories}
+                    onChange={(e) => setKeep(e.target.checked)}
+                  />
+                  <span>
+                    <b>Keep its memories</b>
+                    <small>
+                      {reading
+                        ? "Reading its memories…"
+                        : !memory?.available
+                          ? "They can’t be read right now, so they stay."
+                          : !memories
+                            ? "It hasn’t saved any yet."
+                            : forgetting
+                              ? `${memories === 1 ? "The one it saved" : `All ${memories}`} will be deleted for good, for every conversation of this bot. Its personality stays.`
+                              : `It has ${memories} saved, shared by all its conversations.`}
+                    </small>
+                  </span>
+                </label>
+              )}
+            </div>
             </div>
           </>
         )}
@@ -933,15 +983,17 @@ function HQForm({
           Cancel
         </button>
         <button
-          className={removing ? "danger" : "primary"}
-          disabled={busy || (configuringModel && !providers.some((p) => p.provider === provider))}
+          className={removing || forgetting ? "danger" : "primary"}
+          disabled={busy || reading || (configuringModel && !providers.some((p) => p.provider === provider))}
           onClick={submit}
         >
           {busy
             ? "Saving…"
             : removing
               ? "Remove and archive"
-              : kind === "reset"
+              : forgetting
+                ? "Reset and forget"
+                : resetting
                   ? "Reset bot"
                   : "Create bot"}
         </button>

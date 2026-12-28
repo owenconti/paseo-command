@@ -192,6 +192,16 @@ export async function deleteBotMemory(rawId: unknown, rawKey: unknown, deps: Bot
   return { deleted: raw?.deleted === true };
 }
 
+/** The personality the plugin has for a bot, or undefined when it doesn't answer. Never throws. */
+export async function botPersonality(botId: string, deps: Pick<BotMemoryDeps, "invoke">): Promise<string | undefined> {
+  try {
+    const raw = (await call(deps, "bot.get", { botId: validBotId(botId) })) as { personality?: unknown } | null;
+    return typeof raw?.personality === "string" ? raw.personality : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Seed a new bot's personality on its host's plugin; a host without it keeps settings.json's. Never throws. */
 export async function seedBotPersonality(botId: string, personality: string, deps: Pick<BotMemoryDeps, "invoke">) {
   try {
@@ -200,6 +210,39 @@ export async function seedBotPersonality(botId: string, personality: string, dep
   } catch {
     return false;
   }
+}
+
+/**
+ * Forget every memory a bot saved (a reset that doesn't keep them), its personality staying. All or none: when one can't
+ * be deleted, those already gone are saved again and it throws. The answer puts them back, for a reset that then fails.
+ */
+export async function forgetBotMemories(rawId: unknown, deps: Pick<BotMemoryDeps, "invoke">): Promise<() => Promise<void>> {
+  const botId = validBotId(rawId);
+  const raw = (await call(deps, "bot.get", { botId })) as { memories?: unknown } | null;
+  if (!raw || !Array.isArray(raw.memories)) throw new Error("The bot-memory plugin gave no answer.");
+  const gone: MemoryEntry[] = [];
+  // Oldest first, so they come back in the order they were saved.
+  const memories = raw.memories
+    .map(memoryOf)
+    .filter((m): m is MemoryEntry => !!m)
+    .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  const restore = async () => {
+    for (const { key, title, category, content } of gone)
+      await call(deps, "bot.save-memory", { botId, key, title, category, content }).catch(() => {});
+  };
+  try {
+    for (let i = 0; i < memories.length; i += 10) {
+      const batch = memories.slice(i, i + 10);
+      const done = await Promise.allSettled(batch.map((m) => call(deps, "bot.delete-memory", { botId, key: m.key })));
+      gone.push(...batch.filter((_, n) => done[n]!.status === "fulfilled"));
+      const refused = done.find((d) => d.status === "rejected");
+      if (refused) throw refused.reason;
+    }
+  } catch (error) {
+    await restore();
+    throw error;
+  }
+  return restore;
 }
 
 /** Forget everything the plugin kept for a bot removed for good. Never throws. */

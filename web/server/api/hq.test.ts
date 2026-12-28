@@ -384,6 +384,64 @@ test("one folder holds several distinct bots, each with its own threads, setting
   }
 });
 
+test("a reset keeps the bot's memories unless asked to forget them, and one that fails puts back what it changed", async () => {
+  const p = "prj_forget";
+  local.addProject({ projectId: p, path: "/forget" });
+  const memory = fakeBotMemory();
+  // How many agents had been made at each write: the plugin puts what it has in the fresh one's prompt as it opens.
+  const agentsMade = () => local.calls.filter((c) => c.method === "createAgent").length;
+  const writes: { method: string; after: number }[] = [];
+  local.plugins["bot-memory"] = (method: string, input: any) => {
+    if (method !== "bot.get") writes.push({ method, after: agentsMade() });
+    return memory.handler(method, input);
+  };
+  try {
+    const made = await post("hq", { projectId: p, provider: "claude", instructions: "Terse." });
+    const { botId } = made.data;
+    const titles = () => [...memory.bots.get(botId)!.memories.values()].map((m) => m.title);
+    for (let i = 0; i < 12; i++) memory.handler("bot.save-memory", { botId, title: `Memory ${i}`, content: "x" });
+    // The bot changed its own personality since.
+    memory.handler("bot.set-personality", { botId, personality: "Terse and kind." });
+    let current = made.data.agentId;
+    const reset = async (extra: object) => {
+      local.touch(current, { status: "idle" });
+      const r = await post("hq", { projectId: p, replace: current, confirm: true, provider: "claude", ...extra });
+      if (r.status === 200) current = r.data.agentId;
+      return r;
+    };
+    // Kept by default, and a personality nobody sent is left as it is.
+    assert.equal((await reset({})).status, 200);
+    assert.equal(titles().length, 12);
+    assert.equal(memory.bots.get(botId)!.personality, "Terse and kind.");
+    assert.equal((await get("hq")).data.hq[`local|${botId}`]?.instructions, "Terse.");
+
+    // Failing to open a fresh one leaves everything as it was.
+    local.fail.createAgent = "Cannot create";
+    assert.equal((await reset({ forgetMemories: true, instructions: "New." })).status, 400);
+    assert.deepEqual(titles().sort(), Array.from({ length: 12 }, (_, i) => `Memory ${i}`).sort());
+    assert.equal(memory.bots.get(botId)!.personality, "Terse and kind.");
+
+    delete local.fail.createAgent;
+    writes.length = 0;
+    const agents = agentsMade();
+    assert.equal((await reset({ forgetMemories: true, instructions: "New." })).status, 200);
+    assert.equal(titles().length, 0);
+    assert.equal(writes.length, 13, "twelve forgotten, one personality");
+    assert.ok(writes.every((w) => w.after === agents), "all before the fresh conversation opens");
+    assert.equal(memory.bots.get(botId)!.personality, "New.");
+
+    // Never outside a reset; and a host that can't forget refuses, the conversation kept.
+    assert.equal((await post("hq", { projectId: p, provider: "claude", forgetMemories: true })).status, 400);
+    delete local.plugins["bot-memory"];
+    const kept = current;
+    assert.equal((await reset({ forgetMemories: true })).status, 400);
+    assert.equal(local.agents.get(kept)?.archivedAt, null);
+  } finally {
+    delete local.fail.createAgent;
+    delete local.plugins["bot-memory"];
+  }
+});
+
 test("a bot keeps its avatar through edits, new threads, clears and resets, and it goes with the bot", async () => {
   const p = "prj_avatar";
   local.addProject({ projectId: p, path: "/avatar", name: "Avatar" });

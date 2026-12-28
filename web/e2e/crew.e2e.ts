@@ -1421,6 +1421,83 @@ test("a bot's Settings tab: its name, avatar, linked projects and sharing, saved
   await page.context().close();
 });
 
+test("Reset bot: the bot's own personality is there to edit, projects to link are searched, and its memories are kept unless you say so", async () => {
+  const fleet = structuredClone(dungeon);
+  const project = fleet.projects[0];
+  const scout = { ...fleet.agents[0], id: "a-hq-scout", name: "Scout", projectId: project.projectId, hq: true, botId: "bot_0123456789ab", status: "closed", unread: false, createdAt: "2026-12-18T10:00:00Z" };
+  delete (scout as { subagents?: unknown }).subagents;
+  fleet.agents.push(scout);
+  for (let i = 1; i <= 14; i++) fleet.projects.push({ ...fleet.projects[0], projectId: `prj_x${i}`, name: `tool-${i}` });
+  const requests: any[] = [];
+  let answers = true;
+  const page = await open({
+    mac: true, fleet,
+    accept: (path, body) => {
+      if (path !== "/api/hq") return true;
+      requests.push(body);
+      return { agentId: scout.id, botId: scout.botId };
+    },
+  });
+  const memories = [1, 2, 3].map((n) => ({ key: `m${n}`, title: `Memory ${n}`, category: "fact", content: "x", createdAt: "2026-12-18T10:00:00Z", updatedAt: "2026-12-18T10:00:00Z" }));
+  await page.route("**/api/bots/*/memory*", (route) =>
+    route.fulfill({
+      json: answers
+        ? { available: true, personality: "You scout for risks.", memories, sharing: true }
+        : { available: false, personality: "An old copy.", memories: [], error: "The host took too long to answer." },
+    }),
+  );
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  await crewList(page).locator(".crew-side-bot").first().click();
+  const reset = async () => {
+    await page.getByRole("button", { name: "Bot options" }).click();
+    await page.getByRole("menuitem", { name: "Reset bot…" }).click();
+    return page.getByRole("dialog", { name: "Reset bot" });
+  };
+  let dialog = await reset();
+  const personality = dialog.getByLabel("Personality & instructions");
+  await waitFor(() => personality.inputValue(), (v) => v === "You scout for risks.", "its personality");
+  assert.ok((await dialog.boundingBox())!.width > 800, "a wide dialog");
+
+  // Search by name or host; Esc clears it before it closes the dialog.
+  const search = dialog.getByRole("searchbox", { name: "Search projects to link" });
+  const rows = dialog.locator(".hq-link-row");
+  const all = await rows.count();
+  await search.fill("tool-12");
+  assert.equal(await rows.count(), 1);
+  await rows.first().locator("input").check();
+  await dialog.getByText("1 linked").waitFor();
+  await search.fill("nothing here");
+  await dialog.getByText("No projects match “nothing here”.").waitFor();
+  await search.press("Escape");
+  assert.equal(await rows.count(), all);
+  assert.equal(await dialog.isVisible(), true);
+
+  // Kept by default; unticked, it says what goes.
+  const keep = dialog.getByRole("checkbox", { name: "Keep its memories" });
+  assert.equal(await keep.isChecked(), true);
+  await dialog.getByText("It has 3 saved").waitFor();
+  await keep.uncheck();
+  await dialog.getByText(/All 3 will be deleted for good/).waitFor();
+  await dialog.getByRole("button", { name: "Reset and forget" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(requests[0].forgetMemories, true);
+  assert.equal(requests[0].instructions, "You scout for risks.");
+  assert.deepEqual(requests[0].linkedProjects.length, 1);
+
+  // Its host didn't answer: nothing here overwrites what the bot has.
+  answers = false;
+  dialog = await reset();
+  await waitFor(() => personality.inputValue(), (v) => v === "An old copy.", "the saved copy");
+  await dialog.getByText(/didn’t give its memory/).waitFor();
+  assert.equal(await keep.isDisabled(), true);
+  assert.equal(await keep.isChecked(), true);
+  await dialog.getByRole("button", { name: "Reset bot", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal("forgetMemories" in requests[1], false);
+  assert.equal("instructions" in requests[1], false);
+  await page.context().close();
+});
+
 test("each bot has its own avatar: rolled in Add bot, customized from its tile, Bot options or ⌘K, and shared by its threads; agents keep their robots", async () => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
