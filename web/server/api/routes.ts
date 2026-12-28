@@ -18,7 +18,7 @@ import { helperCandidates, runHelper } from "../helpers";
 import { replyAsks } from "../asks";
 import { probeRoute } from "../probe";
 import { readVisualPage } from "../visual";
-import { deleteBotMemory, readBotMemory, saveBotMemory, saveBotPersonality, type BotMemoryDeps } from "../botMemory";
+import { deleteBotMemory, readBotMemory, saveBotMemory, saveBotPersonality, saveBotSharing, type BotMemoryDeps } from "../botMemory";
 import { linearRoute } from "../linear/route";
 import { activityRoute } from "../activity/route";
 import { glanceRoute } from "../glance";
@@ -611,7 +611,7 @@ export async function handleApi(
 
 /**
  * A Bot's Memory tab (botMemory.ts, the bot-memory plugin on the bot's host): `GET /api/bots/:botId/memory?host=`,
- * `POST /api/bots/:botId/personality` and `…/memories` (`{host, …}`), `DELETE /api/bots/:botId/memories/:key?host=`.
+ * `POST /api/bots/:botId/personality`, `…/sharing` and `…/memories` (`{host, …}`), `DELETE /api/bots/:botId/memories/:key?host=`.
  */
 async function botsRoute(req: IncomingMessage, url: URL, reply: ReturnType<typeof replier>) {
   try {
@@ -638,6 +638,8 @@ async function botsRoute(req: IncomingMessage, url: URL, reply: ReturnType<typeo
     const body = await bodyOf(req, 96 * 1024);
     if (parts.length === 2 && what === "personality")
       return reply(200, await saveBotPersonality(botId, body, await depsFor(body.host)));
+    if (parts.length === 2 && what === "sharing")
+      return reply(200, await saveBotSharing(botId, body, await depsFor(body.host)));
     if (parts.length === 2 && what === "memories")
       return reply(200, await saveBotMemory(botId, body, await depsFor(body.host)));
     if (parts.length === 3 && what === "memories" && key === "delete")

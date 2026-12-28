@@ -1084,15 +1084,18 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   await title.waitFor();
   await roster.waitFor();
 
-  // Bot options: Edit renames & links another project in place, without archiving.
+  // Bot options: Bot settings opens the Settings tab, which links another project in place, without archiving.
   await page.getByRole("button", { name: "Bot options" }).click();
-  await page.getByRole("menuitem", { name: /Edit bot/ }).click();
-  const editDialog = page.getByRole("dialog", { name: "Edit bot" });
+  await page.getByRole("menuitem", { name: "Bot settings" }).click();
+  const settingsTab = page.getByRole("region", { name: "Bot settings" });
   if (otherProject) {
-    await editDialog.locator(".hq-link-row", { hasText: otherProject.name }).locator("input[type=checkbox]").check();
+    await settingsTab.locator(".hq-link-row", { hasText: otherProject.name }).locator("input[type=checkbox]").check();
+  } else {
+    await settingsTab.getByLabel("Name").fill("Renamed");
   }
-  await editDialog.getByRole("button", { name: "Save changes" }).click();
-  await editDialog.waitFor({ state: "hidden" });
+  await settingsTab.getByRole("button", { name: "Save", exact: true }).click();
+  await waitFor(() => Promise.resolve(requests.length), (n) => n === 2, "the settings saved");
+  await page.locator('.crew-map .wt-tab[data-kind="agent"]').first().click();
   assert.equal(requests[1].edit, true);
   assert.equal(requests[1].remove, undefined);
 
@@ -1106,7 +1109,7 @@ test("Bots sit above the sessions in Command's crew list: add one, open it in pl
   // ⌘K finds the bot's actions by "hq" too.
   await page.keyboard.press("Meta+k");
   await palette(page).getByRole("combobox").fill("hq");
-  await palette(page).getByRole("option", { name: /Edit bot instructions/ }).waitFor();
+  await palette(page).getByRole("option", { name: /Show bot settings/ }).waitFor();
   assert.equal(await palette(page).getByRole("option", { name: /Show HQ/ }).count(), 0);
   await page.keyboard.press("Escape");
   await palette(page).waitFor({ state: "hidden" });
@@ -1294,6 +1297,127 @@ test("Bots are compact avatar tiles; a bot hides (right-click, Bot options, ⌘K
   await palette(page).getByRole("combobox").fill("show bot in sidebar");
   await palette(page).getByRole("option", { name: /Show bot in sidebar/ }).click();
   await waitFor(() => page.evaluate(() => localStorage.getItem("paseo-command:crew:hiddenBots")), (v) => v === "[]", "⌘K unhid it");
+  await page.context().close();
+});
+
+test("a bot's Settings tab: its name, avatar, linked projects and sharing, saved in place; it replaces the Edit bot dialog", async () => {
+  const fleet = structuredClone(dungeon);
+  const project = fleet.projects[0];
+  const other = fleet.projects.find((p) => p.name !== project.name)!;
+  const base = { ...fleet.agents[0], projectId: project.projectId, hq: true, botId: "bot_0123456789ab", status: "closed", unread: false };
+  delete (base as { subagents?: unknown }).subagents;
+  const scout = { ...base, id: "a-hq-scout", name: "Scout", createdAt: "2026-12-18T10:00:00Z" };
+  fleet.agents.push(scout, { ...base, id: "a-hq-writer", botId: "bot_bbbbbbbbbbbb", name: "Writer", createdAt: "2026-12-18T10:02:00Z" });
+  const requests: any[] = [];
+  let hqConfig: any = {};
+  let plugin: "new" | "old" | "none" = "new";
+  let sharing = true;
+  const page = await open({
+    mac: true, fleet,
+    accept: (path, body) => {
+      const b = body as any;
+      if (path === "/api/bots/bot_0123456789ab/sharing") {
+        requests.push({ path, ...b });
+        sharing = b.sharing;
+        return { sharing };
+      }
+      if (path !== "/api/hq") return true;
+      requests.push(b);
+      if (b.name !== undefined) fleet.agents.find((a) => a.id === scout.id)!.name = b.name || "HQ";
+      if (b.linkedProjects) hqConfig = { ...hqConfig, linkedProjects: b.linkedProjects };
+      if (b.avatar) hqConfig = { ...hqConfig, avatar: b.avatar };
+      return { agentId: scout.id, hq: { "local|bot_0123456789ab": hqConfig }, botId: "bot_0123456789ab" };
+    },
+  });
+  await page.route("**/api/bots/*/memory*", (route) =>
+    route.fulfill({
+      json: plugin === "none"
+        ? { available: false, personality: "", memories: [], error: "Plugin bot-memory is not installed" }
+        : { available: true, personality: "", memories: [], ...(plugin === "new" ? { sharing } : {}) },
+    }),
+  );
+  await appEvent(page, "paseo:mode", { mode: "command" });
+  const side = crewList(page);
+  const tile = (name: string) => side.locator(".crew-side-bot").filter({ has: page.getByText(name, { exact: true }) });
+  await tile("Scout").click();
+  // Beside its threads and Memory; an ordinary session has none.
+  const tab = page.locator('.crew-map .wt-tab[data-tab-id="bot-settings"]');
+  await tab.click();
+  const settings = page.getByRole("region", { name: "Bot settings" });
+  const save = settings.getByRole("button", { name: "Save", exact: true });
+  const name = settings.getByLabel("Name");
+  assert.equal(await name.inputValue(), "Scout");
+  assert.equal(await save.isDisabled(), true, "nothing to save yet");
+
+  // Changes wait for Save, through a look at another tab, and Discard drops them.
+  await name.fill("Ranger");
+  await settings.getByText("Unsaved").waitFor();
+  await page.locator('.crew-map .wt-tab[data-tab-id="memory"]').click();
+  await tab.click();
+  assert.equal(await name.inputValue(), "Ranger");
+  await settings.getByRole("button", { name: "Discard" }).click();
+  assert.equal(await name.inputValue(), "Scout");
+
+  // ⌘S saves only what changed (never the crew list's ⌘S here).
+  await settings.locator(".hq-link-row", { hasText: other.name }).first().locator("input").check();
+  await name.fill("Ranger");
+  await name.press("Meta+s");
+  await waitFor(() => Promise.resolve(requests.length), (n) => n === 1, "saved");
+  assert.equal(requests[0].edit, true);
+  assert.equal(requests[0].replace, scout.id);
+  assert.equal(requests[0].name, "Ranger");
+  assert.equal(requests[0].linkedProjects.length, 1);
+  assert.equal("avatar" in requests[0], false);
+  assert.equal("instructions" in requests[0], false);
+  await settings.getByText("Unsaved").waitFor({ state: "detached" });
+  await tile("Ranger").waitFor();
+  assert.equal(await side.isVisible(), true);
+  await settings.getByRole("button", { name: "Shuffle" }).click();
+  await save.click();
+  await waitFor(() => Promise.resolve(requests.length), (n) => n === 2, "the avatar saved");
+  assert.ok(requests[1].avatar.mix);
+  assert.equal("name" in requests[1], false);
+
+  // Sharing with the sessions it dispatches is a switch of its own, saved at once.
+  const share = settings.getByRole("switch", { name: "Share with the sessions it dispatches" });
+  assert.equal(await share.isChecked(), true);
+  await share.click();
+  await waitFor(() => share.isChecked(), (on) => !on, "sharing off");
+  assert.equal(requests[2].sharing, false);
+
+  // Hidden from the grid, and Reset and Remove as in Bot options.
+  await settings.getByRole("switch", { name: "Show in Bots" }).click();
+  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:crew:hiddenBots")), '["a-hq-scout"]');
+  await settings.getByRole("switch", { name: "Show in Bots" }).click();
+  await settings.getByRole("button", { name: "Remove bot…" }).click();
+  await page.getByRole("dialog", { name: "Remove bot" }).getByRole("button", { name: "Cancel" }).click();
+  await settings.getByRole("button", { name: "Open Memory" }).click();
+  const memoryRegion = page.getByRole("region", { name: "Bot memory" });
+  await memoryRegion.waitFor();
+
+  // An older plugin, or none: the switch says what it needs.
+  for (const [state, words] of [["old", /newer bot-memory plugin/], ["none", /Needs the bot-memory plugin/]] as const) {
+    plugin = state;
+    await memoryRegion.getByRole("button", { name: "Refresh memory" }).click();
+    if (state === "none") await memoryRegion.getByText(/plugin isn’t running/).waitFor();
+    else await waitFor(() => memoryRegion.getByRole("button", { name: "Refresh memory" }).isEnabled(), Boolean, "read again");
+    await tab.click();
+    await settings.getByText(words).waitFor();
+    assert.equal(await share.isDisabled(), true);
+    await page.locator('.crew-map .wt-tab[data-tab-id="memory"]').click();
+  }
+
+  // The roster's Link projects opens it too, from a worker's panel; ⌘K finds it.
+  const roster = page.locator(".crew-bot-roster");
+  await roster.locator(".hq-worker-card .hq-worker-main").first().click();
+  await tab.waitFor({ state: "detached" });
+  await roster.getByRole("button", { name: "Link projects" }).click();
+  await settings.waitFor();
+  await page.locator('.crew-map .wt-tab[data-kind="agent"]').first().click();
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("bot settings");
+  await palette(page).getByRole("option", { name: /Show bot settings/ }).click();
+  await settings.waitFor();
   await page.context().close();
 });
 

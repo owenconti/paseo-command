@@ -193,6 +193,7 @@
 .hq-link-row input[type="checkbox"] {
   flex: none;
   width: auto;
+  height: auto;
   margin: 0;
 }
 .hq-link-name {
@@ -1045,4 +1046,55 @@
   flex: 1 0 100%;
   min-width: 0;
   margin-bottom: 12px;
+}
+
+/* ── A Bot's Settings tile (BotSettings.tsx), in the Memory tile's look ─── */
+.hq-settings .hq-settings-form {
+  margin-top: 0;
+}
+.hq-settings-form > label > input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-normal);
+}
+.hq-settings-form > label > input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.hq-settings .hq-link-list {
+  max-height: 260px;
+}
+.hq-settings-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+.hq-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.hq-settings-row + .hq-settings-row {
+  border-top: 1px solid var(--line);
+}
+label.hq-settings-row {
+  cursor: pointer;
+}
+.hq-settings-row small {
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+.hq-settings-row > button {
+  flex: none;
 }

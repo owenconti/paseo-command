@@ -3,15 +3,13 @@ import {
   Archive,
   Brain,
   Building2,
-  Laptop,
   Link2,
   MessageSquarePlus,
   MoreHorizontal,
   Palette,
-  Pencil,
   RotateCcw,
   Send,
-  Server,
+  Settings,
   SlidersHorizontal,
   Trash2,
   Users,
@@ -39,8 +37,9 @@ import { providerModes } from "./Dispatch";
 import type { Recipe } from "@diagonal-hq/bot-studio";
 import { AvatarField, AvatarStudio } from "./BotLook";
 import { firstLook } from "./botLooks";
-import { botAvatarOf, botConfigKey, botIdOf, isBotId, monitoredProjects, type HQConfigMap } from "./hqConfig";
-import { loadBotMemory, useBotMemory } from "./botMemoryStore";
+import { LinkedProjects } from "./LinkedProjects";
+import { botAvatarOf, botConfigKey, botIdOf, isBotId, type HQConfigMap } from "./hqConfig";
+import { loadBotMemory } from "./botMemoryStore";
 import { getHQConfig, patchHQConfigs, refreshHQConfigs } from "./hqConfigStore";
 import { notifyTileLayout } from "./tiling/store";
 import { useBotRosterHidden } from "./crew/botRosterStore";
@@ -71,9 +70,9 @@ export type Lead = {
 
 export type HQAction =
   | { kind: "add" }
-  | { kind: "edit" | "avatar" | "reset" | "remove"; lead: Lead };
+  | { kind: "avatar" | "reset" | "remove"; lead: Lead };
 
-const isDefaultHQName = (agent: Agent, project: Project) => {
+export const isDefaultHQName = (agent: Agent, project: Project) => {
   const projectName = placeText(project.name, "Project").trim().toLowerCase();
   const raw = agentName(agent).trim();
   const lower = raw.toLowerCase();
@@ -131,7 +130,8 @@ export type HQSession = {
   openRoster?: () => void;
   /** Show the bot's Memory tab (its personality and memories). */
   openMemory?: () => void;
-  edit?: () => void;
+  /** Show the bot's Settings tab (its name, avatar, linked projects; reset and remove). */
+  openSettings?: () => void;
   /** Open the bot's avatar editor. */
   avatar?: () => void;
   /** Immediately spawn another HQ conversation for this project with the same settings. */
@@ -174,11 +174,11 @@ export function HQTools({ hq }: { hq: HQSession }) {
           )}
         </button>
       ) : (
-        hq.edit && (
+        hq.openSettings && (
           <button
             type="button"
             className="ghost-btn hq-link-btn"
-            onClick={hq.edit}
+            onClick={hq.openSettings}
             data-tip="Link projects across hosts so the bot can oversee their sessions"
           >
             <Link2 size={12} aria-hidden="true" />
@@ -201,7 +201,7 @@ export function HQTools({ hq }: { hq: HQSession }) {
   );
 }
 
-/** Overflow menu (`⋯`) in HQ's top toolbar row for Edit, the roster sidebar, Reset, and Remove. */
+/** Overflow menu (`⋯`) in HQ's top toolbar row for Bot settings, the roster sidebar, Reset, and Remove. */
 export function HQMenu({ hq }: { hq: HQSession }) {
   const [open, setOpen] = useState(false);
   const hidden = useHiddenBots().includes(hq.botId);
@@ -274,21 +274,21 @@ export function HQMenu({ hq }: { hq: HQSession }) {
               <span>Clear &amp; restart</span>
             </button>
           )}
-          {(hq.spawn || hq.clear) && (hq.edit || hq.openRoster || hq.openMemory) && (
+          {(hq.spawn || hq.clear) && (hq.openSettings || hq.openRoster || hq.openMemory) && (
             <div className="hq-menu-sep" role="separator" />
           )}
-          {hq.edit && (
+          {hq.openSettings && (
             <button
               type="button"
               role="menuitem"
               className="hq-menu-item"
               onClick={() => {
                 setOpen(false);
-                hq.edit?.();
+                hq.openSettings?.();
               }}
             >
-              <Pencil size={13} aria-hidden="true" />
-              <span>Edit bot instructions &amp; linked projects…</span>
+              <Settings size={13} aria-hidden="true" />
+              <span>Bot settings</span>
             </button>
           )}
           {hq.avatar && (
@@ -435,9 +435,7 @@ export function HQDialog({
   const title =
     action.kind === "add"
       ? "Add bot"
-      : action.kind === "edit"
-        ? "Edit bot"
-        : action.kind === "avatar"
+      : action.kind === "avatar"
           ? "Customize avatar"
           : action.kind === "remove"
             ? "Remove bot"
@@ -501,10 +499,10 @@ export function HQDialog({
         )}
         {lead && action.kind === "avatar" ? (
           <AvatarForm lead={lead} configs={configs} busy={busy} setBusy={setBusy} close={close} done={done} />
-        ) : project ? (
+        ) : project && action.kind !== "avatar" ? (
           <HQForm
             key={`${action.kind}:${projectKey(project)}`}
-            kind={action.kind === "avatar" ? "edit" : action.kind}
+            kind={action.kind}
             project={project}
             agent={lead?.agent}
             allProjects={allProjects}
@@ -590,9 +588,9 @@ function AvatarForm({
   );
 }
 
-const sameLook = (a: Recipe, b: Recipe) => JSON.stringify(a) === JSON.stringify(b);
+export const sameLook = (a: Recipe, b: Recipe) => JSON.stringify(a) === JSON.stringify(b);
 /** What to save: nothing once it's back to the look drawn from the bot's own id. */
-const lookToSave = (avatar: Recipe, agent: Agent) => (sameLook(avatar, botAvatarOf({}, agent)) ? null : avatar);
+export const lookToSave = (avatar: Recipe, agent: Agent) => (sameLook(avatar, botAvatarOf({}, agent)) ? null : avatar);
 
 // Remount when the user changes project. Models, providers, profiles and instructions
 // from a different host must never carry over.
@@ -624,17 +622,11 @@ function HQForm({
   done: (id?: string, warning?: string) => void;
 }) {
   const removing = kind === "remove";
-  const editing = kind === "edit";
   const configuringModel = kind === "add" || kind === "reset";
-  const pKey = projectKey(project);
   // A bot's own settings (`botConfigKey`); a new bot starts with none, whatever other bots in the folder have.
   const botId = agent ? botIdOf(agent) : undefined;
   const cfgKey = botId ? botConfigKey(agent?.host, botId) : undefined;
   const saved = useMemo(() => (cfgKey ? getHQConfig(configs, cfgKey) : {}), [configs, cfgKey]);
-  // The bot can change its own personality (the bot-memory plugin): edit what it has now, not an older copy.
-  const memory = useBotMemory(editing ? botId : undefined, agent?.host);
-  const pluginPersonality = memory.data?.available ? memory.data.personality : undefined;
-
   const [providers, setProviders] = useState<Provider[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [models, setModels] = useState<Model[]>([]);
@@ -645,10 +637,6 @@ function HQForm({
   const [mode, setMode] = useState(saved.mode ?? "");
   const [name, setName] = useState(agent?.name === "HQ" || agent?.name === "Bot" ? "" : (agent?.name ?? ""));
   const [instructions, setInstructions] = useState(saved.instructions ?? "");
-  const touchedInstructions = useRef(false);
-  useEffect(() => {
-    if (pluginPersonality !== undefined && !touchedInstructions.current) setInstructions(pluginPersonality);
-  }, [pluginPersonality]);
   const [linked, setLinked] = useState<string[]>(() => saved.linkedProjects ?? []);
   const [error, setError] = useState("");
   // One add, one bot, even if the request is sent twice.
@@ -664,23 +652,6 @@ function HQForm({
   const avatar = chosen ?? drawn;
   const [customizing, setCustomizing] = useState(false);
   const query = hostQuery(project.host);
-
-  const monitored = useMemo(
-    () => monitoredProjects(project, allProjects, workspaces, linked),
-    [project, allProjects, workspaces, linked],
-  );
-  const otherProjects = useMemo(
-    () =>
-      allProjects
-        .filter((p) => !p.stale && projectKey(p) !== pKey)
-        .sort((a, b) => a.name.localeCompare(b.name) || (a.host ?? "").localeCompare(b.host ?? "")),
-    [allProjects, pKey],
-  );
-  const hostLabelOf = (p: Project) => {
-    if (!p.host) return "local";
-    const found = hosts.find((h) => h.serverId === p.host);
-    return found ? hostText(found) : hostText(p);
-  };
 
   useEffect(() => {
     if (!configuringModel) return;
@@ -728,10 +699,6 @@ function HQForm({
     setMode(found.mode ?? "");
   };
 
-  const toggleLinked = (k: string) => {
-    setLinked((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]));
-  };
-
   const submit = async () => {
     setBusy(true);
     setError("");
@@ -752,12 +719,6 @@ function HQForm({
       if (removing) {
         body.confirm = true;
         body.remove = true;
-      } else if (editing) {
-        body.edit = true;
-        body.name = name.trim();
-        body.linkedProjects = linked;
-        body.instructions = trimmedInstructions;
-        if (agent && chosen) body.avatar = lookToSave(avatar, agent);
       } else {
         if (agent) body.confirm = true;
         body.provider = provider;
@@ -936,37 +897,16 @@ function HQForm({
                 </>
               )}
 
-              {otherProjects.length > 0 && (
-                <fieldset className="hq-instructions hq-link-fieldset">
-                  <legend>Linked projects (monitored across hosts)</legend>
-                  <p className="hq-field-note">
-                    Sessions in linked projects appear in this bot’s roster and status snapshots.
-                  </p>
-                  <div className="hq-link-list">
-                    {otherProjects.map((p) => {
-                      const pk = projectKey(p);
-                      const isAuto = monitored.autoKeys.has(pk);
-                      const checked = isAuto || linked.includes(pk);
-                      return (
-                        <label key={pk} className={`hq-link-row${isAuto ? " auto" : ""}`}>
-                          <input
-                            type="checkbox"
-                            disabled={busy || isAuto}
-                            checked={checked}
-                            onChange={() => toggleLinked(pk)}
-                          />
-                          <span className="hq-link-name">{placeText(p.name, "Project")}</span>
-                          <span className="hq-link-host">
-                            {p.host ? <Server size={10} aria-hidden="true" /> : <Laptop size={10} aria-hidden="true" />}
-                            {hostLabelOf(p)}
-                          </span>
-                          {isAuto && <span className="hq-link-tag">same repo</span>}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              )}
+              <LinkedProjects
+                className="hq-instructions"
+                project={project}
+                allProjects={allProjects}
+                workspaces={workspaces}
+                hosts={hosts}
+                linked={linked}
+                disabled={busy}
+                onChange={setLinked}
+              />
 
               <label className="hq-instructions">
                 Personality &amp; instructions
@@ -975,20 +915,9 @@ function HQForm({
                   maxLength={16000}
                   disabled={busy}
                   value={instructions}
-                  onChange={(e) => {
-                    touchedInstructions.current = true;
-                    setInstructions(e.target.value);
-                  }}
+                  onChange={(e) => setInstructions(e.target.value)}
                   placeholder="For example, use Claude for reviews and Codex for implementation."
                 />
-                {editing && (
-                  <span className="hq-field-note">
-                    Name and linked projects update immediately.{" "}
-                    {pluginPersonality !== undefined
-                      ? "The personality is saved to the bot’s memory at once; new threads start with it."
-                      : "Updated instructions apply on the next reset."}
-                  </span>
-                )}
               </label>
             </div>
           </>
@@ -1012,9 +941,7 @@ function HQForm({
             ? "Saving…"
             : removing
               ? "Remove and archive"
-              : editing
-                ? "Save changes"
-                : kind === "reset"
+              : kind === "reset"
                   ? "Reset bot"
                   : "Create bot"}
         </button>

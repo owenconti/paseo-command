@@ -20,6 +20,8 @@ export type BotMemoryData = {
   available: boolean;
   personality: string;
   memories: MemoryEntry[];
+  /** The sessions it dispatches work with both too; absent when the host's plugin is too old to say. */
+  sharing?: boolean;
   error?: string;
 };
 export type BotMemoryState = {
@@ -74,6 +76,12 @@ export async function saveBotPersonality(botId: string, host: string | undefined
     personality,
   });
   patch(botId, host, (d) => ({ ...d, personality: res.personality, available: res.available }));
+  return res;
+}
+
+export async function saveBotSharing(botId: string, host: string | undefined, sharing: boolean) {
+  const res = await api<{ sharing: boolean }>(`${base(botId)}/sharing`, { ...(host ? { host } : {}), sharing });
+  patch(botId, host, (d) => ({ ...d, sharing: res.sharing }));
   return res;
 }
 

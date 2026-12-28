@@ -58,6 +58,7 @@ import { HQRoster, type RosterWorker } from "./HQRoster";
 import { setBotRosterHidden, toggleBotRoster, useBotRosterHidden } from "./crew/botRosterStore";
 import { botConfigKey, botIdOf, botTilingKey, monitoredProjects } from "./hqConfig";
 import { BotMemory } from "./BotMemory";
+import { BotSettings } from "./BotSettings";
 import { useBotMemoryCount } from "./botMemoryStore";
 import { getHQConfig, useHQConfigs } from "./hqConfigStore";
 import { ArchiveWorkspaceDialog } from "./ArchiveWorkspaceDialog";
@@ -148,6 +149,7 @@ import {
   isDraftTab,
   parseTabId,
   reconcileLayout,
+  botSettingsTabId,
   memoryTabId,
   toolTabId,
   totalTabs,
@@ -224,6 +226,8 @@ import { PeersContext, type Peers } from "./peers";
 
 installNativeLinks();
 // The palette's page for each of the mode bar's places (its entries for the page on screen win ties).
+/** A tab that isn't a conversation of its own: a pane showing one keeps it as the selection settles. */
+const besideConversation = (kind: string) => ["tool", "draft", "memory", "settings"].includes(kind);
 const MODE_PAGES: Record<AppMode, Page> = {
   command: "Command",
   activity: "Activity",
@@ -1152,6 +1156,12 @@ function App() {
         tooltip: "The bot’s personality and memories",
         ...(memoryCount ? { badge: memoryCount } : {}),
       });
+      items.push({
+        id: botSettingsTabId(),
+        kind: "settings",
+        label: "Settings",
+        tooltip: "The bot’s name, avatar, linked projects and more",
+      });
     }
     for (const a of wsAgents) {
       const hqLabels = a.hq && hqProject ? hqThreadLabel(a, hqProject, wsAgents) : null;
@@ -1317,11 +1327,11 @@ function App() {
     const focused = activeTabInFocusedPane(current);
     const focusedP = parseTabId(focused);
     // Keep the user's active tab on initial mount of a saved layout (reload / mode switch), when already viewing
-    // a fork of this agent, or when viewing a tool/draft/memory split beside this visible agent.
+    // a fork of this agent, or when viewing a tool/draft/memory/settings split beside this visible agent.
     if (!selSub && focusedP) {
-      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && (focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "memory")) return;
+      if (firstSync && hasStoredWorkspaceLayout(tilingWsKey) && besideConversation(focusedP.kind)) return;
       if (focusedP.kind === "fork" && focusedP.agentId === selId) return;
-      if ((focusedP.kind === "tool" || focusedP.kind === "draft" || focusedP.kind === "memory") && allPanes(current.root).some((p) => p.active === desired)) return;
+      if (besideConversation(focusedP.kind) && allPanes(current.root).some((p) => p.active === desired)) return;
     }
     if (focused !== desired) {
       openWorkspaceTab(tilingWsKey, primaryTabId, desired, "active", tabs);
@@ -1401,7 +1411,7 @@ function App() {
     shownTool,
     hasWorkspace: agentHasRealWorkspace,
   });
-  const hqCmdRef = useRef<{ spawn?: () => void; clear?: () => void }>({});
+  const hqCmdRef = useRef<{ spawn?: () => void; clear?: () => void; settings?: () => void }>({});
 
   // A file link, or ⇧⌘G's branch changes, for a workspace: opens/focuses the Files tile in the workspace layout (Command or HQ).
   useEffect(() => {
@@ -1496,6 +1506,7 @@ function App() {
       if (!now.tiledHQ || !now.wsKey || !now.primaryTab) return;
       openWorkspaceTab(now.wsKey, now.primaryTab, memoryTabId(), "active", now.initialTabs);
     });
+    const offHQSettings = onAppCommand("hq-settings", () => hqCmdRef.current.settings?.());
     const offHQNew = onAppCommand("hq-new", () => {
       hqCmdRef.current.spawn?.();
     });
@@ -1535,6 +1546,7 @@ function App() {
       offPrevTab();
       offHQRoster();
       offHQMemory();
+      offHQSettings();
       offHQNew();
       offHQClear();
       offComposer();
@@ -2356,7 +2368,8 @@ function App() {
         openRoster: () => toggleBotRoster(),
         openMemory: () =>
           openWorkspaceTab(wsKey, pTab, memoryTabId(), "active", workspaceTabIdsRef.current),
-        edit: canMutate ? () => setHQAction({ kind: "edit", lead }) : undefined,
+        openSettings: () =>
+          openWorkspaceTab(wsKey, pTab, botSettingsTabId(), "active", workspaceTabIdsRef.current),
         avatar: canMutate ? () => setHQAction({ kind: "avatar", lead }) : undefined,
         spawn: canMutate ? () => void spawnHQThread(lead) : undefined,
         reportReply: setHQReply,
@@ -2407,6 +2420,21 @@ function App() {
     const bot = botKeyOf(botAgent);
     return rawLeads.filter((l) => l.bot === bot).map((l) => l.agent);
   }, [botAgent, rawLeads]);
+  /** The selected Bot's Settings tab; a roster worker on show gives the panel back to the bot first. */
+  const openBotSettings = () => {
+    if (!botAgent) return;
+    const own = wsAgentsOfBot.map((a) => agentTabId(a.id));
+    setRosterWorker(null);
+    openWorkspaceTab(
+      botKeyOf(botAgent),
+      agentTabId(botAgent.id),
+      botSettingsTabId(),
+      "active",
+      rosterWorkerAgent
+        ? [...own, memoryTabId(), botSettingsTabId(), toolTabId("files"), toolTabId("terminal"), toolTabId("browser")]
+        : workspaceTabIdsRef.current,
+    );
+  };
   const botRosterNode =
     rosterAvailable && hqProject && botAgent ? (
       <HQRoster
@@ -2427,13 +2455,13 @@ function App() {
         onOpenBot={() => setRosterWorker(null)}
         onOpen={openRosterWorker}
         onDispatch={() => openHQDispatch(undefined, false)}
-        onEditLinks={() => hqLead && setHQAction({ kind: "edit", lead: hqLead })}
+        onEditLinks={() => openBotSettings()}
         onHide={() => setBotRosterHidden(true)}
         onRespondPermission={(p, allow) => void respond(p, allow)}
       />
     ) : undefined;
   const hiddenBotIds = useHiddenBots();
-  hqCmdRef.current = { spawn: hq?.spawn, clear: hq?.clear };
+  hqCmdRef.current = { spawn: hq?.spawn, clear: hq?.clear, settings: hq?.openSettings };
   // The command palette (Cmd+K): what the app's keys and buttons do, for
   // what is open now, then (found by searching) every agent and place.
   const archivable =
@@ -2861,9 +2889,10 @@ function App() {
       id: "clear-hq-thread", page: "Command" as const, group: "Actions", label: "Clear & restart the bot thread",
       keywords: "hq clear restart fresh wipe reset thread headquarters bots", run: hq.clear,
     }] : []),
-    ...(hq?.edit ? [{
-      id: "edit-hq", page: "Command" as const, group: "Actions", label: "Edit bot instructions & linked projects…",
-      keywords: "hq project lead rename link hosts cross-host instructions settings headquarters bots", run: hq.edit,
+    ...(hq?.openSettings ? [{
+      id: "hq-settings", page: "Command" as const, group: "Navigate", label: "Show bot settings",
+      keywords: "hq project lead edit rename name link linked projects hosts cross-host instructions share memory sessions headquarters bots",
+      run: hq.openSettings,
     }] : []),
     ...(hq?.avatar ? [{
       id: "hq-avatar", page: "Command" as const, group: "Actions", label: "Customize the bot’s avatar…",
@@ -4153,8 +4182,27 @@ function App() {
                 host={agent.host}
                 botName={memoryLabels ? (memoryLabels.isDefault ? memoryLabels.heading : memoryLabels.threadLabel) : agentName(agent)}
                 hostLabel={hostLabelOf(agent)}
-                revision={wsAgents.map((a) => `${a.id}:${isWorking(a) ? 1 : 0}`).join(",")}
+                revision={[...wsAgents, ...active.filter((a) => a.handoffBot === memoryBot && sameHost(a, agent))].map((a) => `${a.id}:${isWorking(a) ? 1 : 0}`).join(",")}
                 online={online && !agent.stale}
+                onNotice={setNotice}
+              />
+            );
+          }
+          if (parsed.kind === "settings" && tiledHQ && hq) {
+            return (
+              <BotSettings
+                key={agent.id}
+                hq={hq}
+                agent={agent}
+                botName={hq.labels.isDefault ? hq.labels.heading : hq.labels.threadLabel}
+                hostLabel={hostLabelOf(agent)}
+                allProjects={projects}
+                workspaces={workspaces}
+                hosts={hosts}
+                configs={hqConfigs}
+                bots={rawLeads.map((l) => l.agent)}
+                online={online && !agent.stale}
+                onSaved={() => void refresh()}
                 onNotice={setNotice}
               />
             );

@@ -22,6 +22,7 @@ import {
   parseTabId,
   reconcileLayout,
   replaceTab,
+  botSettingsTabId,
   memoryTabId,
   setSplitRatio,
   toolTabId,
@@ -39,6 +40,7 @@ test("tab ID encoding round-trips agents, forks, and tools even with colons and 
   // The old Roster tab is a sidebar now: a stored "roster" tab is no tab.
   assert.equal(parseTabId("roster"), null);
   assert.deepEqual(parseTabId(memoryTabId()), { kind: "memory" });
+  assert.deepEqual(parseTabId(botSettingsTabId()), { kind: "settings" });
   assert.deepEqual(parseTabId(draftTabId("d:1")), { kind: "draft", draftId: "d:1" });
   assert.equal(parseTabId("garbage"), null);
 });

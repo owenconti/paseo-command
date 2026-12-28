@@ -2263,7 +2263,7 @@ export async function until(fn: () => unknown, ms = 5000, what = "condition") {
 
 /** The bot-memory plugin's RPCs over an in-memory store, as its `shared/memory.ts` contract says. */
 export function fakeBotMemory() {
-  const bots = new Map<string, { personality: string; memories: Map<string, any> }>();
+  const bots = new Map<string, { personality: string; memories: Map<string, any>; sharing?: boolean }>();
   let n = 0;
   const bot = (id: string) => {
     let b = bots.get(id);
@@ -2274,8 +2274,11 @@ export function fakeBotMemory() {
     switch (method) {
       case "bot.get": {
         const b = bots.get(input.botId);
-        return { botId: input.botId, personality: b?.personality ?? "", memories: [...(b?.memories.values() ?? [])] };
+        return { botId: input.botId, personality: b?.personality ?? "", memories: [...(b?.memories.values() ?? [])], sharing: b?.sharing ?? true };
       }
+      case "bot.set-sharing":
+        bot(input.botId).sharing = input.sharing;
+        return { botId: input.botId, sharing: input.sharing };
       case "bot.set-personality":
         bot(input.botId).personality = input.personality;
         return { botId: input.botId, personality: input.personality };

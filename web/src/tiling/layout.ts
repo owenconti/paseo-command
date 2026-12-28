@@ -24,6 +24,7 @@ export type ParsedTab =
   | { kind: "fork"; agentId: string; forkId: string }
   | { kind: "tool"; tool: ToolKind }
   | { kind: "memory" }
+  | { kind: "settings" }
   | { kind: "draft"; draftId: string };
 
 export type TilePane = {
@@ -63,6 +64,8 @@ export const forkTabId = (agentId: string, forkId: string): TabId =>
 export const toolTabId = (tool: ToolKind): TabId => `tool:${tool}`;
 /** A Bot's Memory tab: its personality and memories (BotMemory.tsx). */
 export const memoryTabId = (): TabId => "memory";
+/** A Bot's Settings tab: its name, avatar, linked projects, reset and remove (BotSettings.tsx). */
+export const botSettingsTabId = (): TabId => "bot-settings";
 export const draftTabId = (draftId: string): TabId => `draft:${encodeURIComponent(draftId)}`;
 
 const decode = (s: string) => {
@@ -78,6 +81,7 @@ export function parseTabId(id: TabId): ParsedTab | null {
   if (id === "tool:terminal") return { kind: "tool", tool: "terminal" };
   if (id === "tool:browser") return { kind: "tool", tool: "browser" };
   if (id === "memory") return { kind: "memory" };
+  if (id === "bot-settings") return { kind: "settings" };
   if (id.startsWith("agent:")) {
     const agentId = decode(id.slice("agent:".length));
     return agentId ? { kind: "agent", agentId } : null;

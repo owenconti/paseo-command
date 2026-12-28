@@ -226,12 +226,12 @@ and GitHub publication; report the published version and release link.
   While any are tucked away the head says "N hidden", which shows them in the grid dimmed until "Hide" (right-click → Show in Bots
   unhides one). The list's search finds every bot, hidden ones too, and filters bots and sessions together; ↑/↓ and J/K walk the
   tiles shown, then the sessions, as shown (←/→ and ↑/↓ move across and down the grid). Command keeps one selection (`selection` in main): a bot opens in place (`openLead`) with its tiling
-  (`tiledHQ` is a tiled agent whose `agent.hq` is set): its sibling threads, the Memory tab (below), `HQTools` and `HQMenu`
-  (Bot options: Edit bot instructions & linked projects, Customize avatar, New bot thread, Clear, Personality & memories, Show or hide the
+  (`tiledHQ` is a tiled agent whose `agent.hq` is set): its sibling threads, the Memory and Settings tabs (below), `HQTools` and `HQMenu`
+  (Bot options: Bot settings, Customize avatar, New bot thread, Clear, Personality & memories, Show or hide the
   roster, Reset bot, Remove bot, Dispatch reply).
   The bot's roster (the user's ask: it was a Roster tab) is a sidebar attached between the crew list and the working panel
   whenever a bot is selected (`HQRoster`, CrewCommand's `botRoster`, `.crew-bot-roster` in `crew.css`, sidebar styles in `hq.css`):
-  its 44 px head lined up with the crew list's (Roster, the count, and icon buttons Dispatch worker, Link projects, its tooltip
+  its 44 px head lined up with the crew list's (Roster, the count, and icon buttons Dispatch worker, Link projects (the Settings tab), its tooltip
   naming the linked projects and hosts, and Hide roster), the bot pinned on top (its robot, name and state, "Ready" while idle;
   `aria-current` while its own conversation shows), then its workers by state, each two lines (name; host, project, PR and
   model), its branch and the rest in its tooltip, a status word only under Needs you (Approval, Question, Failed), the one shown marked. Picking a worker keeps the bot the selection (its tile lit) and the roster open, and swaps
@@ -273,8 +273,8 @@ and GitHub publication; report the published version and release link.
   changes nothing, until the user changes it: the recipe is kept as `avatar` in `hq[botConfigKey]` (`cleanAvatar`: checked and
   bounded, parts this version doesn't know kept; `POST /api/hq` `{edit, avatar}`, null for the first look again), through edits,
   clears and resets, and goes with the bot. Customize avatar… (the tile's right-click menu, Bot options, ⌘K "Customize the bot’s
-  avatar…", `hq-avatar`) opens the package's editor (`<bot-studio>`, `web/src/BotLook.tsx`) in the bot dialog; Add bot and Edit
-  bot have an Avatar row beneath the name (Shuffle, or the editor in place). A new bot's look is seeded by its name (the user's
+  avatar…", `hq-avatar`) opens the package's editor (`<bot-studio>`, `web/src/BotLook.tsx`) in the bot dialog; Add bot and the
+  Settings tab have an Avatar row beneath the name (Shuffle, or the editor in place). A new bot's look is seeded by its name (the user's
   ask), redrawn as it's typed (unnamed, "<project> bot"; rolled again when another bot looks like that, `botLooks.ts`), until one is
   shuffled or customized, which a new name then keeps; saved with the bot, so a later rename changes nothing. Its `download` buttons are left off (WKWebView ignores blob downloads). Tests: `src/botLooks.test.ts`,
   `src/hqConfig.test.ts`, `server/api/hq.test.ts`, `e2e/crew.e2e.ts`.
@@ -288,10 +288,18 @@ and GitHub publication; report the published version and release link.
   10 s; answers checked): `GET /api/bots/:botId/memory?host=` (`{available, personality, memories, error?}`), `POST
   /api/bots/:botId/personality|memories` and `…/memories/delete` (`{host, …}`; `DELETE /api/bots/:botId/memories/:key` too). A
   host without the plugin answers `available: false` with `settings.json`'s instructions as the personality: the tab says so calmly
-  and still saves the personality there. Every personality save, the Edit bot dialog's instructions (prefilled from the plugin's
-  personality, as the bot may have changed it) and a new bot's instructions go to the plugin (best effort) and are mirrored into
-  `hq[botConfigKey].instructions` (up to 16,000 characters). The tab reads again as a thread of the bot finishes a turn (what it
+  and still saves the personality there. Every personality save and a new bot's instructions go to the plugin (best effort) and are mirrored into
+  `hq[botConfigKey].instructions` (up to 16,000 characters); one only the mirror has is given to the plugin as it's read. The tab reads again as a thread of the bot, or a session it dispatched, finishes a turn (what it
   saved shows), as the window comes back, and with its refresh button.
+  Sessions a bot dispatches work as the bot itself (the user's ask: as if it talked about several things at once): the plugin (0.2)
+  gives an agent whose `paseo-command.handoff` names a bot the bot's own tools, personality and memory index, told it is that bot in
+  another conversation doing the work itself; on unless switched off per bot (`bot.set-sharing`, `POST /api/bots/:botId/sharing`,
+  `sharing` in the memory answer, absent from an older plugin), read as a session opens, and only on the bot's own host, where its memory is.
+  The Settings tab (the user's ask; `botSettingsTabId()`, `web/src/BotSettings.tsx`, `.hq-settings` in `hq.css`; Bot options' Bot settings,
+  the roster's Link projects, ⌘K "Show bot settings", `hq-settings`) replaced the Edit bot dialog: the open thread's name, the avatar and the
+  linked projects (`LinkedProjects.tsx`, shared with Add and Reset bot), saved together with Save or ⌘S (only what changed, `POST /api/hq` `{edit}`;
+  unsaved changes kept while another tab shows, Discard drops them), Share with the sessions it dispatches (saved at once; disabled with
+  what's missing when the host's plugin is old or absent), Show in Bots, its model, Reset bot…, and Archive thread or Remove bot….
   Tests include `server/api/hq.test.ts`, `server/botMemory.test.ts`, `src/hqConfig.test.ts` and `e2e/crew.e2e.ts`.
 - The last user message stays above the input in conversations, bots and reply forks (`web/src/composer/LastMessage.tsx`).
   Click the row or use ⌘K to expand or collapse it. The focused pane owns that command. The preview follows sent messages,

@@ -14,7 +14,7 @@ export type AppCommand =
   | "workspace-prev-tab"
   | "hq-roster"
   | "hq-memory"
-  | "hq-edit"
+  | "hq-settings"
   | "hq-new"
   | "hq-clear"
   | "focus-composer"

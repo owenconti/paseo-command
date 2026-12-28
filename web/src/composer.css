@@ -1290,7 +1290,7 @@
   min-width: 0;
   order: 0;
 }
-.settings-menu input[role="switch"] {
+:is(.settings-menu, .hq-settings) input[role="switch"] {
   appearance: none;
   -webkit-appearance: none;
   flex: 0 0 32px;
@@ -1305,7 +1305,7 @@
   cursor: pointer;
   transition: background-color 140ms ease-out, border-color 140ms ease-out;
 }
-.settings-menu input[role="switch"]::before {
+:is(.settings-menu, .hq-settings) input[role="switch"]::before {
   content: "";
   display: block;
   width: 14px;
@@ -1314,25 +1314,25 @@
   background: var(--text-2);
   transition: transform 140ms ease-out;
 }
-.settings-menu input[role="switch"]:checked {
+:is(.settings-menu, .hq-settings) input[role="switch"]:checked {
   background: var(--accent);
   border-color: var(--accent);
 }
-.settings-menu input[role="switch"]:checked::before {
+:is(.settings-menu, .hq-settings) input[role="switch"]:checked::before {
   transform: translateX(12px);
   background: var(--panel-raised);
 }
-.settings-menu input[role="switch"]:focus-visible {
+:is(.settings-menu, .hq-settings) input[role="switch"]:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
-.settings-menu input[role="switch"]:disabled {
+:is(.settings-menu, .hq-settings) input[role="switch"]:disabled {
   opacity: 0.5;
   cursor: default;
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-menu input[role="switch"],
-  .settings-menu input[role="switch"]::before { transition: none; }
+  :is(.settings-menu, .hq-settings) input[role="switch"],
+  :is(.settings-menu, .hq-settings) input[role="switch"]::before { transition: none; }
 }
 .sound-toggle small {
   font-size: var(--fs-2xs);

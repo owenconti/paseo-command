@@ -7,6 +7,7 @@ import {
   readBotMemory,
   saveBotMemory,
   saveBotPersonality,
+  saveBotSharing,
   seedBotPersonality,
   type BotMemoryDeps,
 } from "./botMemory";
@@ -34,7 +35,7 @@ const without: BotMemoryDeps = {
 test("the Memory tab reads, saves and deletes through the bot-memory plugin", async () => {
   const { calls, deps } = withPlugin();
   const botId = "bot_aaaaaaaaaaaa";
-  assert.deepEqual(await readBotMemory(botId, deps), { available: true, personality: "", memories: [] });
+  assert.deepEqual(await readBotMemory(botId, deps), { available: true, personality: "", memories: [], sharing: true });
   const saved = await saveBotPersonality(botId, { personality: "  Terse and kind.  " }, deps);
   assert.deepEqual(saved, { available: true, personality: "Terse and kind." });
   // Mirrored into settings.json, so the bot's system prompt and hosts without the plugin agree.
@@ -57,6 +58,17 @@ test("the Memory tab reads, saves and deletes through the bot-memory plugin", as
     [...new Set(calls.map((c) => c.method))].sort(),
     ["bot.delete-memory", "bot.get", "bot.save-memory", "bot.set-personality"],
   );
+});
+
+test("the sessions a bot dispatches share its memory until that's switched off; an older plugin doesn't say", async () => {
+  const { deps } = withPlugin();
+  const botId = "bot_eeeeeeeeeeee";
+  assert.deepEqual(await saveBotSharing(botId, { sharing: false }, deps), { sharing: false });
+  assert.equal((await readBotMemory(botId, deps)).sharing, false);
+  await assert.rejects(saveBotSharing(botId, { sharing: "no" }, deps), /Invalid sharing/);
+  await assert.rejects(saveBotSharing(botId, { sharing: true }, without), /not installed/);
+  const old: BotMemoryDeps = { invoke: async () => ({ personality: "", memories: [] }) };
+  assert.equal("sharing" in (await readBotMemory(botId, old)), false);
 });
 
 test("a host without the plugin still answers, with the personality settings.json keeps", async () => {

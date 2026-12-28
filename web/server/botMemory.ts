@@ -32,6 +32,8 @@ export type BotMemory = {
   available: boolean;
   personality: string;
   memories: MemoryEntry[];
+  /** The sessions it dispatches work with both too; absent from a plugin that can't yet. */
+  sharing?: boolean;
   error?: string;
 };
 
@@ -112,7 +114,7 @@ export async function readBotMemory(rawId: unknown, deps: BotMemoryDeps): Promis
   const botId = validBotId(rawId);
   const fallback = savedPersonality(botId, deps.host);
   try {
-    const raw = (await call(deps, "bot.get", { botId })) as { personality?: unknown; memories?: unknown } | null;
+    const raw = (await call(deps, "bot.get", { botId })) as { personality?: unknown; memories?: unknown; sharing?: unknown } | null;
     if (!raw || typeof raw !== "object") throw new Error("The bot-memory plugin gave no answer.");
     const memories = (Array.isArray(raw.memories) ? raw.memories : [])
       .map(memoryOf)
@@ -122,7 +124,12 @@ export async function readBotMemory(rawId: unknown, deps: BotMemoryDeps): Promis
     const personality = str(raw.personality);
     // Saved only here (before the plugin was installed, or by a version whose saves never reached it): given to it now.
     if (!personality && fallback) await seedBotPersonality(botId, fallback, deps);
-    return { available: true, personality: personality || fallback, memories };
+    return {
+      available: true,
+      personality: personality || fallback,
+      memories,
+      ...(typeof raw.sharing === "boolean" ? { sharing: raw.sharing } : {}),
+    };
   } catch (error) {
     return { available: false, personality: fallback, memories: [], error: errorText(error) };
   }
@@ -144,6 +151,15 @@ export async function saveBotPersonality(rawId: unknown, body: Record<string, un
   }
   mirrorPersonality(botId, deps.host, personality);
   return { available, personality, ...(error ? { error } : {}) };
+}
+
+/** `POST /api/bots/:botId/sharing`: whether the sessions the bot dispatches get its personality and memory. */
+export async function saveBotSharing(rawId: unknown, body: Record<string, unknown>, deps: BotMemoryDeps) {
+  const botId = validBotId(rawId);
+  if (typeof body.sharing !== "boolean") throw new Error("Invalid sharing");
+  const raw = (await call(deps, "bot.set-sharing", { botId, sharing: body.sharing })) as { sharing?: unknown } | null;
+  if (typeof raw?.sharing !== "boolean") throw new Error("The bot-memory plugin didn't save it.");
+  return { sharing: raw.sharing };
 }
 
 /** `POST /api/bots/:botId/memories`: create a memory, or update the one with `key`. */
