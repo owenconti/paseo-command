@@ -73,10 +73,15 @@
   right: 0;
   z-index: 40;
   min-width: 215px;
+  width: max-content;
   padding: 4px;
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+/* It opens downwards: without this the popover's own bottom squeezed its panel to nothing behind the items. */
+.popover-menu.hq-menu {
+  bottom: auto;
 }
 .hq-menu-item {
   display: flex;
