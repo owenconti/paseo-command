@@ -43,7 +43,7 @@ const common = new Set(
   ),
 );
 
-export function selectProfile(raw: unknown, botId: string, question: string) {
+export function selectProfile(raw: unknown, botId: string, question: string, fallback?: (botId: string) => string) {
   const profile = raw as { botId?: unknown; sharing?: unknown; personality?: unknown; memories?: unknown } | null;
   if (!profile || profile.sharing === false || (profile.botId !== undefined && profile.botId !== botId)) return;
   const terms = new Set(words(question).filter((w) => !common.has(w)));
@@ -61,7 +61,7 @@ export function selectProfile(raw: unknown, botId: string, question: string) {
     return [{ match, key, title, updatedAt, content: clean((start ? "…" : "") + content.slice(start), 1100) }];
   });
   ranked.sort((a, b) => Number(b.match) - Number(a.match) || b.updatedAt.localeCompare(a.updatedAt));
-  const personality = clean(profile.personality, 2000);
+  const personality = clean(profile.personality, 2000) || clean(fallback?.(botId), 2000);
   const memories = budget(
     ranked.map(({ match, ...note }) => note),
     4000,
@@ -76,10 +76,18 @@ export function selectProfile(raw: unknown, botId: string, question: string) {
 export type Profile = NonNullable<ReturnType<typeof selectProfile>>;
 
 export async function readProfile(
-  client: { invokePluginRpc?(plugin: string, method: string, input: unknown): Promise<unknown> },
+  client: {
+    invokePluginRpc?(plugin: string, method: string, input: unknown): Promise<unknown>;
+    savedPersonality?(botId: string): string;
+  },
   botId: string,
   question: string,
 ) {
   if (!client.invokePluginRpc) return;
-  return selectProfile(await client.invokePluginRpc("bot-memory", "bot.get", { botId }), botId, question);
+  return selectProfile(
+    await client.invokePluginRpc("bot-memory", "bot.get", { botId }),
+    botId,
+    question,
+    client.savedPersonality,
+  );
 }

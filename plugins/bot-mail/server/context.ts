@@ -1,10 +1,67 @@
-import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { Address } from "../shared/mail";
-import { BOT, HQ, MAIL } from "./delivery";
+import { BOT, HQ, MAIL, type Snapshot } from "./delivery";
 import { budget, clean, readProfile, type Profile } from "./profile";
 
-type Api = PluginServerContext["paseo"] & Parameters<typeof readProfile>[0];
-type Server = Pick<PluginServerContext, "paseo" | "host">;
+// Only the reads shared by the plugin API and Command's pooled daemon clients.
+// Keeping this structural lets Command build without installing the plugin SDK.
+type Cursor = { epoch: string; seq: number };
+type Checkout = { currentBranch?: string | null; remoteUrl?: string | null };
+type Entry = {
+  agent: Snapshot & { updatedAt: string; internal?: boolean; background?: boolean };
+  project?: { projectKey?: string; checkout?: Checkout | null } | null;
+};
+type Workspace = {
+  id: string;
+  projectId: string | null;
+  branch?: string | null;
+  gitRuntime?: Checkout | null;
+  project?: { checkout?: Checkout | null } | null;
+};
+type Timeline = {
+  refetch(options: {
+    direction: "tail" | "before";
+    cursor?: Cursor;
+    projection: "projected";
+    limit: number;
+    timeoutMs: number;
+  }): Promise<{
+    entries: { item: { type: string; text?: unknown } }[];
+    error?: unknown;
+    staleCursor?: boolean;
+    hasOlder?: boolean;
+    startCursor?: Cursor | null;
+  }>;
+};
+type Api = Parameters<typeof readProfile>[0] & {
+  agents: {
+    ref(id: string): { timeline: Timeline };
+    list(options: {
+      filter: { includeArchived: true };
+      sort: [{ key: "updated_at"; direction: "desc" }];
+      page: { limit: number };
+      timeout: number;
+    }): Promise<{ entries: Entry[] }>;
+  };
+  workspaces: {
+    list(options: { page: { limit: number } }): Promise<{ entries: Workspace[] }>;
+    listArchived?(options: { limit: number; timeoutMs: number }): Promise<{
+      workspaces: { workspaceId: string; projectId: string | null; branch: string | null }[];
+    }>;
+  };
+  dispose?(): Promise<void>;
+};
+export type { Api as ContextApi };
+type Server = {
+  host: { id: string; label: string };
+  paseo: Api & {
+    hosts: {
+      list(): Promise<{
+        hosts: { serverId?: string | null; label?: string | null; enabled: boolean; status: string }[];
+      }>;
+      client(id: string): Promise<Api>;
+    };
+  };
+};
 const READ_MS = 2500;
 const PEER_MS = 1500;
 const EXCERPT_MS = 1500;
@@ -33,7 +90,7 @@ async function turns(api: Api, id: string, excerpt = false, timeout = READ_MS) {
   const timeline = api.agents.ref(id).timeline;
   const recent: { role: string; text: string }[] = [];
   const deadline = Date.now() + timeout;
-  let cursor: { epoch: string; seq: number } | undefined;
+  let cursor: Cursor | undefined;
   for (let page = 0; page < (excerpt ? 1 : 3); page++) {
     const timeoutMs = deadline - Date.now();
     if (timeoutMs <= 0) break;
@@ -80,12 +137,21 @@ async function directory(host: Host) {
       }),
     ),
     optional(READ_MS, () => api.workspaces.list({ page: { limit: 200 } })),
-    optional(READ_MS, () => api.workspaces.listArchived({ limit: 100, timeoutMs: READ_MS })),
+    api.workspaces?.listArchived
+      ? optional(READ_MS, () => api.workspaces.listArchived!({ limit: 100, timeoutMs: READ_MS }))
+      : undefined,
   ]);
-  const workspaces = new Map(
+  const workspaces = new Map<string, { projectId: string | null; branch?: string | null; remoteUrl?: string | null }>(
     (archived?.workspaces ?? []).map((w) => [w.workspaceId, { projectId: w.projectId, branch: w.branch }]),
   );
-  for (const w of active?.entries ?? []) workspaces.set(w.id, { projectId: w.projectId, branch: w.branch ?? null });
+  for (const w of active?.entries ?? []) {
+    const checkout = w.project?.checkout;
+    workspaces.set(w.id, {
+      projectId: w.projectId,
+      branch: w.branch ?? w.gitRuntime?.currentBranch ?? checkout?.currentBranch,
+      remoteUrl: w.gitRuntime?.remoteUrl ?? checkout?.remoteUrl,
+    });
+  }
   return { host, entries: agents?.entries ?? [], workspaces };
 }
 
@@ -104,7 +170,7 @@ async function peers(server: Server, address: Address, owned: Api[]) {
         const api = await optional(PEER_MS, () => opening);
         if (!api) {
           // A late connection still belongs to this read.
-          void opening.then((late) => late.dispose()).catch(() => {});
+          void opening.then((late) => late.dispose?.()).catch(() => {});
           return;
         }
         owned.push(api);
@@ -125,8 +191,11 @@ async function sessions(server: Server, api: Api, address: Address, source: Addr
       address.host !== server.host.id ? directory({ api: server.paseo, ...server.host }) : undefined,
       peers(server, address, owned),
     ]);
+    const recipient = local.entries.find((e) => e.agent.id === address.thread);
     const repository = repo(
-      remoteUrl ?? local.entries.find((e) => e.agent.id === address.thread)?.project?.checkout?.remoteUrl,
+      remoteUrl ??
+        recipient?.project?.checkout?.remoteUrl ??
+        local.workspaces.get(recipient?.agent.workspaceId ?? "")?.remoteUrl,
     );
     const candidates = [local, broker, ...others].flatMap((d) => {
       if (!d) return [];
@@ -150,7 +219,7 @@ async function sessions(server: Server, api: Api, address: Address, source: Addr
         // Legacy bot identities are project IDs, local to their daemon.
         const dispatched = labels[HANDOFF] === address.bot && (!remote || address.bot?.startsWith("bot_"));
         const sameProject = remote
-          ? repository && repository === repo(project?.checkout?.remoteUrl)
+          ? repository && repository === repo(project?.checkout?.remoteUrl ?? workspace?.remoteUrl)
           : (workspace?.projectId ?? project?.projectKey) === address.project;
         if (!dispatched && !sameProject) return [];
         const summary = {
@@ -182,7 +251,7 @@ async function sessions(server: Server, api: Api, address: Address, source: Addr
     );
     return budget(rows, 6500);
   } finally {
-    for (const peer of owned) void peer.dispose().catch(() => {});
+    for (const peer of owned) void peer.dispose?.().catch(() => {});
   }
 }
 

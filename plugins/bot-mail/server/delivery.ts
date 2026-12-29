@@ -1,3 +1,4 @@
+import type { context } from "./context";
 import { redact } from "./profile";
 import { botKey, pending, running, type Address, type Ticket } from "../shared/mail";
 import { Mailbox } from "./mailbox";
@@ -44,7 +45,8 @@ export type Connection = {
   result(id: string): Promise<{ status: string; lastMessage: string | null }>;
   cancel(id: string): Promise<unknown>;
   archive(id: string): Promise<unknown>;
-  context?(address: Address, question: string): Promise<string | object>;
+  // The prompt serializes this object once. A pre-encoded string would nest JSON as text.
+  context?(address: Address, question: string): ReturnType<typeof context>;
   release?(): Promise<void>;
 };
 export type Connect = (host: string, ticket: Ticket) => Promise<Connection>;

@@ -2,23 +2,60 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { Mailbox } from "../../../plugins/bot-mail/server/mailbox";
+import { context, type ContextApi } from "../../../plugins/bot-mail/server/context";
 import { readProfile } from "../../../plugins/bot-mail/server/profile";
 import { Delivery, matches, type Connect } from "../../../plugins/bot-mail/server/delivery";
 import { request, type Address, type Change, type Request, type Ticket } from "../../../plugins/bot-mail/shared/mail";
 import { dataDir } from "../subagentArchive";
 import { readSettings, writeSettings } from "../settings";
-import { memoryOf, savedPersonality } from "../botMemory";
+import { savedPersonality } from "../botMemory";
 import { bodyOf, type Reply } from "./http";
-import { hostRegistry, resolveHost, sdk, timed } from "./hosts";
+import { hostRegistry, resolveHost, sdk, timed, type DaemonClient } from "./hosts";
 import { errorText } from "../wire";
+
+// The app owns these pooled clients. The shared reader only disposes clients
+// opened by the daemon plugin. Archived agents come from fetchAgents on both.
+function mailApi(client: DaemonClient, host?: string): ContextApi {
+  return {
+    invokePluginRpc: (plugin, method, input) => client.invokePluginRpc(plugin, method, input),
+    savedPersonality: (botId) => savedPersonality(botId, host),
+    agents: {
+      list: (options) => client.fetchAgents(options),
+      ref: (id) => ({
+        timeline: {
+          refetch: ({ timeoutMs, ...options }) => client.fetchAgentTimeline(id, { ...options, timeout: timeoutMs }),
+        },
+      }),
+    },
+    workspaces: { list: (options) => client.fetchWorkspaces(options) },
+  };
+}
+
+const hosts = {
+  async list() {
+    // Command's registry includes the local daemon and omits disabled registrations.
+    const registry = await hostRegistry();
+    return { hosts: registry.hosts.map((h) => ({ ...h, enabled: true })) };
+  },
+  async client(id: string) {
+    const remote = await resolveHost(id);
+    return mailApi(await sdk(remote), remote?.serverId);
+  },
+};
 
 /** Fallback for installations without the standalone daemon plugin. The same
  * queue and worker run in the app server, and resume on its next start. */
-const connect: Connect = async (serverId) => {
+const connect: Connect = async (serverId, ticket) => {
   const remote = await resolveHost(serverId, "write");
   const client = await sdk(remote);
+  const api = mailApi(client, remote?.serverId);
+  let remoteUrl: string | null | undefined;
   return {
-    fetch: async (id) => (await timed(client.fetchAgent(id)))?.agent,
+    fetch: async (id) => {
+      const row = await timed(client.fetchAgent(id));
+      if (id === ticket.target.thread) remoteUrl = row?.project?.checkout?.remoteUrl;
+      return row?.agent;
+    },
     start: async (input) => {
       const agent = await timed(
         client.createAgent({
@@ -44,33 +81,16 @@ const connect: Connect = async (serverId) => {
     result: (id) => timed(client.waitForFinish(id, 1000), 5000),
     cancel: (id) => timed(client.cancelAgent(id)),
     archive: (id) => timed(client.archiveAgent(id)),
-    // Read a bounded slice of the recipient's own context only when sharing is
-    // enabled. Neither the inbox nor the sender receives this private context.
-    context: async (target, question) => {
-      const profile = (await timed(client.invokePluginRpc("bot-memory", "bot.get", { botId: target.bot }), 3000).catch(
-        () => null,
-      )) as { botId?: unknown; sharing?: unknown; personality?: unknown; memories?: unknown } | null;
-      if (profile?.sharing !== true || profile.botId !== target.bot) return "";
-      const personality = (
-        typeof profile.personality === "string" ? profile.personality : savedPersonality(target.bot!, remote?.serverId)
-      ).slice(0, 4000);
-      const terms = new Set(question.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu));
-      const notes = (Array.isArray(profile.memories) ? profile.memories : [])
-        .slice(0, 200)
-        .map(memoryOf)
-        .flatMap((note) =>
-          note &&
-          (note.category === "project" || note.category === "decision") &&
-          note.title
-            .toLowerCase()
-            .split(/[^\p{L}\p{N}]+/u)
-            .some((word) => terms.has(word))
-            ? [{ title: note.title, content: note.content.slice(0, 800) }]
-            : [],
-        )
-        .slice(0, 3);
-      return JSON.stringify({ personality, notes });
-    },
+    context: (address, question) =>
+      context(
+        { host: { id: serverId, label: remote?.label ?? serverId }, paseo: { ...api, hosts } },
+        api,
+        address,
+        question,
+        ticket.source,
+        undefined,
+        remoteUrl,
+      ),
   };
 };
 
@@ -145,18 +165,19 @@ async function plugin(host: string, body: unknown) {
 // to the configured broker. A slow or missing plugin must not block admission.
 async function profiles(targets: Address[], question: string) {
   async function forTarget(target: Address) {
-    const client = await sdk(await resolveHost(target.host));
+    const remote = await resolveHost(target.host);
+    const client = await sdk(remote);
     if (!target.bot || !matches(target, (await client.fetchAgent(target.thread))?.agent)) return;
-    const profile = await readProfile(client, target.bot, question);
+    const profile = await readProfile(mailApi(client, remote?.serverId), target.bot, question);
     if (profile) return { host: target.host, thread: target.thread, profile };
   }
-  const rows = await Promise.all(targets.map((target) => timed(forTarget(target), 1800).catch(() => undefined)));
+  const rows = await Promise.all(targets.map((target) => timed(forTarget(target), 3000).catch(() => undefined)));
   return rows.filter((row) => !!row);
 }
 
 async function approvalProfiles(broker: string, change: Change) {
   if (change.action !== "approve" && change.action !== "resume") return;
-  const tickets = await timed(plugin(broker, { op: "list" }), 1500).catch(() => []);
+  const tickets = await timed(plugin(broker, { op: "list" }), 2500).catch(() => []);
   const ticket = tickets.find((t) => t.id === change.id && t.revision === change.revision);
   return ticket && profiles([ticket.target], ticket.question);
 }

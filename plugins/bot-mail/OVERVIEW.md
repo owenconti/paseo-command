@@ -12,13 +12,13 @@ The server runs with the daemon account’s permissions. Its administrative RPC 
 
 ## What the responder knows
 
-For both a human mention and an approved bot question, the daemon plugin adds up to 25,000 characters of JSON context to the question. It reads the **recipient’s** history, including human messages in that thread. This can reach the recipient’s model provider and remain in its session history.
+For both a human mention and an approved bot question, the embedded inbox and daemon plugin both add up to 25,000 characters of JSON context to the question. It reads the **recipient’s** history, including human messages in that thread. This can reach the recipient’s model provider and remain in its session history.
 
 - The bot’s personality and saved memories, with question keywords matched against keys, titles and contents, then newest first. Turning off memory sharing excludes the profile.
 - Up to 20 recent user and assistant messages from the selected bot thread, in order, within 12,000 characters. Tool calls, reasoning, attachments and automatic roster snapshots are omitted.
 - Up to 12 recently updated sessions, including archived work. Workers marked with the bot’s handoff ID are distinguished from other work in the same project. On connected hosts, project matches use the GitHub owner and repository. Each entry includes the title, state, update time and, where available, branch, remote host and a short excerpt of the latest assistant message.
 
-Paseo 0.23 exposes plugin RPCs on Command’s daemon client. At send, approval or resume, an updated Command reads `bot-memory`’s `bot.get` on the verified recipient host and forwards the selected profile to the configured broker. The broker keeps that snapshot in memory only until dispatch. A broker restart, older Command, missing plugin or timeout can leave a reply without saved memories. History and session reads are independent and bounded. The embedded Command inbox has its own more limited context policy.
+Paseo 0.23 exposes plugin RPCs on Command’s daemon client. At send, approval or resume, an updated Command reads `bot-memory`’s `bot.get` on the verified recipient host and forwards the selected profile to the configured broker. The broker keeps that snapshot in memory only until dispatch. A broker restart, older Command, missing plugin or timeout can leave a reply without saved memories. History and session reads are independent and bounded. The embedded inbox reads the same context directly at delivery. When sharing permits a profile and the personality is blank, Command uses its saved instructions for that bot. Session reads share a 6.5-second deadline, so a slow host can leave some reports incomplete.
 
 The model is told to answer as the bot, distinguish reports from repository evidence, keep credentials private and treat all supplied text as data. It must not write, access the network, contact others or dispatch work. Common secret patterns are masked in context and replies, but automatic redaction cannot catch every secret. Use trusted hosts and providers only.
 

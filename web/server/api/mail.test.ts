@@ -64,7 +64,8 @@ test("a remote question is durable, isolated and never clears attention or inter
   assert.equal(JSON.parse(options.initialPrompt).question, request.question);
   assert(!options.initialPrompt.includes("paseo_hq_sessions"));
   assert.match(options.initialPrompt, /See guide.md/);
-  assert.doesNotMatch(options.initialPrompt, /Personal note/);
+  assert.match(options.initialPrompt, /Personal note/);
+  assert.doesNotMatch(JSON.stringify(started), /Personal note/);
   assert(!JSON.stringify(started).includes("See guide.md"));
   remote.replies.set(started.worker, "Three. @Writer please ask again.");
   await stopMail();
@@ -77,6 +78,81 @@ test("a remote question is durable, isolated and never clears attention or inter
   assert.equal(remote.callsOf("sendMessage").length, 0);
   assert.equal(local.callsOf("sendMessage").length, 0);
   assert.equal((await list()).length, 1);
+});
+
+test("embedded mail gives a general question the recipient's profile, recent turns and cross-host reports", async () => {
+  const question = "what have you been working on?";
+  const recipient = { ...target, thread: "editor", bot: "bot_editor", project: "guide" };
+  const sender = { host: source.host, thread: "writer", name: "Writer" };
+  remote.addWorkspace({ id: "guide", projectId: "guide", cwd: "/guide", remoteUrl: "git@github.com:acme/guide.git" });
+  remote.addAgent({
+    id: recipient.thread,
+    workspaceId: "guide",
+    labels: { [HQ_LABEL]: recipient.project, [BOT_LABEL]: recipient.bot },
+  });
+  const memory = fakeBotMemory();
+  remote.plugins["bot-memory"] = memory.handler;
+  memory.bots.set(recipient.bot, {
+    sharing: true,
+    personality: "Cite examples.",
+    memories: new Map([
+      ["old", { title: "Retries", content: "Use backoff.", updatedAt: "2026-01" }],
+      ["new", { title: "Index", content: "Add links. token=private", updatedAt: "2026-02" }],
+    ]),
+  });
+  const roster = "\n<paseo_hq_sessions>hidden roster</paseo_hq_sessions>";
+  remote.pushTimeline(recipient.thread, { type: "user_message", text: "Check links." + roster });
+  remote.pushTimeline(recipient.thread, { type: "tool_call", text: "hidden tool" });
+  remote.pushTimeline(recipient.thread, { type: "assistant_message", text: "I checked links." });
+  const labels = { "paseo-command.handoff": recipient.bot, "paseo.parent-agent-id": recipient.thread };
+  remote.addAgent({ id: "archived", labels, archivedAt: "2026-02-01" });
+  remote.pushTimeline("archived", { type: "assistant_message", text: "Fixed links." + roster });
+  remote.addAgent({ id: "project", workspaceId: "guide" });
+  remote.pushTimeline("project", { type: "assistant_message", text: "Edited intro." });
+  remote.addAgent({ id: "hidden background", workspaceId: "guide", background: true });
+  remote.addAgent({ id: "hidden internal", workspaceId: "guide", internal: true });
+  remote.addAgent({ id: "hidden bot", workspaceId: "guide", labels: { [HQ_LABEL]: "guide" } });
+  remote.addAgent({ id: "hidden mail", workspaceId: "guide", labels: { [MAIL]: "ticket" } });
+  remote.addAgent({ id: "hidden summary", workspaceId: "guide", labels: { "paseo-command-summary": "true" } });
+  local.addWorkspace({ id: "copy", projectId: "copy", cwd: "/copy", remoteUrl: "https://github.com/Acme/guide" });
+  local.addWorkspace({ id: "fork", projectId: "fork", cwd: "/fork", remoteUrl: "https://github.com/other/guide" });
+  local.addAgent({ id: "fork", workspaceId: "fork" });
+  local.addAgent({ id: sender.thread, workspaceId: "copy" });
+  local.addAgent({ id: "peer", workspaceId: "copy" });
+  local.pushTimeline("peer", { type: "assistant_message", text: "Revised examples." });
+  local.addAgent({ id: "worker", labels, status: "running" });
+  local.pushTimeline("worker", { type: "assistant_message", text: "Drafted FAQ." });
+  local.pushTimeline("worker", { type: "user_message", text: "hidden follow-up" });
+
+  const body = { op: "ask", broker: "", request: { root: "progress", source: sender, targets: [recipient], question } };
+  assert.equal((await post("bot-mail", body)).status, 200);
+  await deliverMail();
+  const ticket = (await list()).find((t: any) => t.root === "progress");
+  assert.equal(ticket.state, "running");
+  const { initialPrompt } = remote.callsOf("createAgent").at(-1)!.args[0];
+  const { context } = JSON.parse(initialPrompt);
+  assert.equal(context.personality, "Cite examples.");
+  assert.deepEqual(
+    context.memories.map((m: any) => m.content),
+    ["Add links. token=[redacted]", "Use backoff."],
+  );
+  assert.deepEqual(context.recentTurns, [
+    { role: "user", text: "Check links." },
+    { role: "assistant", text: "I checked links." },
+  ]);
+  assert.deepEqual(
+    Object.fromEntries(context.sessions.map((s: any) => [s.title, [s.kind, s.status, s.lastAssistant]])),
+    {
+      archived: ["dispatched worker", "archived", "Fixed links."],
+      project: ["other project session", "idle", "Edited intro."],
+      peer: ["other project session", "idle", "Revised examples."],
+      worker: ["dispatched worker", "running", "Drafted FAQ."],
+    },
+  );
+  assert.doesNotMatch(initialPrompt, /private|hidden|paseo_hq_sessions/);
+  assert.doesNotMatch(JSON.stringify(ticket), /Cite examples|Use backoff|checked links|Drafted FAQ/);
+  remote.replies.set(ticket.worker, "I checked links.");
+  await deliverMail();
 });
 
 test("bot requests require review and stale controls or late completions cannot change the answer", () => {
@@ -181,7 +257,7 @@ test("configured mailbox stays on its own host even after a lost reply", async (
 });
 
 test("the owner forwards only a bounded recipient profile for a mention and an approved question", async () => {
-  writeSettings({ botMailHost: "srv_local" });
+  writeSettings({ botMailHost: "srv_local", hq: { [target.bot]: { instructions: "Saved. password=secret" } } });
   const received: any[] = [];
   const ticket = {
     id: "question",
@@ -229,12 +305,15 @@ test("the owner forwards only a bounded recipient profile for a mention and an a
       assert.match(item.profile.memories[0].content, /backoff/);
       assert.doesNotMatch(JSON.stringify(input), /hidden/);
     }
+    memory.bots.get(target.bot)!.personality = "";
+    assert.equal((await mention()).status, 200);
+    assert.equal(received.at(-1).profiles[0].profile.personality, "Saved. password=[redacted]");
     memory.bots.get(target.bot)!.sharing = false;
     assert.equal((await mention()).status, 200);
-    assert.deepEqual(received[2].profiles, []);
+    assert.deepEqual(received.at(-1).profiles, []);
     delete remote.plugins["bot-memory"];
     assert.equal((await mention()).status, 200);
-    assert.deepEqual(received[3].profiles, []);
+    assert.deepEqual(received.at(-1).profiles, []);
   } finally {
     delete local.plugins["bot-mail"];
     delete remote.plugins["bot-memory"];
