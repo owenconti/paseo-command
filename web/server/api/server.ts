@@ -17,6 +17,7 @@ import { shuttingDown } from "./http";
 import { handleApi } from "./routes";
 import { handleUpgrade } from "./stream";
 import { LSP } from "../lsp";
+import { startMail, stopMail } from "./mail";
 import { startPrLabels, stopPrLabels } from "../prLabels";
 import { BROWSER_HOST, stopBrowserHost } from "../browserHost";
 
@@ -59,6 +60,7 @@ export function attachApiServer(server: ApiServer) {
   retainCleanup(server);
   // Workspaces' PR labels are kept while the app serves (server/prLabels.ts).
   startPrLabels();
+  startMail();
   let shutdownPromise: Promise<void> | undefined;
   const shutdown = () =>
     (shutdownPromise ??= (async () => {
@@ -67,6 +69,7 @@ export function attachApiServer(server: ApiServer) {
       if (last) {
         closeAdmission();
         stopPrLabels();
+        await stopMail();
       }
       stopBrowserHost();
       stopLive();

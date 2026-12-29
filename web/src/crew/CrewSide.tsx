@@ -17,6 +17,7 @@ import { STATE_NAMES, modelName } from "../model/fleet";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
 import { shortAgo } from "../activity/rows";
+import { InboxButton } from "../BotMail";
 import { Portrait } from "./parts";
 import type { RosterAgent, RosterWorkspace } from "./roster";
 import { groupItems, type SideGroupOf, type SideItem } from "./sideList";
@@ -523,6 +524,7 @@ export function CrewSide(props: Props) {
                 })()}
                 <span className="crew-side-group-count">{allBots.length}</span>
               </button>
+              <InboxButton />
               {!q && tucked > 0 && (
                 <button
                   type="button"

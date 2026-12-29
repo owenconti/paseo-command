@@ -57,6 +57,7 @@ import { HQDialog, hqThreadLabel, type HQSession, type HQAction, type HQPulse, t
 import { HQRoster, type RosterWorker } from "./HQRoster";
 import { setBotRosterHidden, toggleBotRoster, useBotRosterHidden } from "./crew/botRosterStore";
 import { isBotId, botIdOf, botTilingKey, monitoredProjects } from "./hqConfig";
+import { MailContext, useMailbox, InboxDialog, mailActions, actionText } from "./BotMail";
 import { BotMemory } from "./BotMemory";
 import { BotSettings } from "./BotSettings";
 import { useBotMemoryCount } from "./botMemoryStore";
@@ -1088,6 +1089,8 @@ function App() {
       }),
     [rawLeads, workersForHQProject, stateOfAgent, sessionStatus, hostLabelOf],
   );
+
+  const mail = useMailbox(leads, hosts, hqConfigs, active, openLead);
 
   // The selected Bot's scope (its roster), whichever agent the working panel shows.
   const hqProject = botAgent && !dispatchTarget && !addingProject ? projectOf(botAgent) : undefined;
@@ -2545,6 +2548,10 @@ function App() {
       // Sent at once, as the tray's buttons do (only when its {{pr}} has a pull request to name).
       ...(live && !isArchived(a) && !viewSelection?.subagent
         ? [
+            ...(mail.people.some(p => p.address.bot !== mail.source(a).bot) ? [{
+              id: "mention-bot", page: "Command" as const, group: "Actions", label: "Mention a bot…",
+              keywords: "ask @ question inbox bot mail", run: () => runAppCommand("mention-bot"),
+            }] : []),
             ...presets.flatMap((p, i) => [
               {
                 id: `agent-preset-${i}`,
@@ -2871,6 +2878,20 @@ function App() {
       : [];
   const paletteCommands: Command[] = [
     ...mermaidPalette(diagramCommand),
+    { id: "bot-inbox", page: "Command", group: "Navigate", label: "Show bot inbox",
+      keywords: "bot mail messages activity replies questions requests mention", run: () => mail.open() },
+    { id: "bot-mail-settings", page: "Command", group: "Actions", label: "Bot inbox delivery settings…",
+      keywords: "bot mail host offline plugin daemon", run: () => mail.open("configure") },
+    ...mail.tickets.flatMap(t => {
+      const run = mail.conversation(t);
+      return run ? [{id: "bot-mail-open-" + t.id, page: "Command" as const, group: "Navigate",
+        label: "Show conversation · " + t.target.name + " · " + t.question.slice(0,54), searchOnly: true, keywords: "bot inbox mail", run}] : [];
+    }),
+    ...mail.tickets.flatMap(t => mailActions(t.state).map(action => ({
+      id: `bot-mail-${action}-${t.id}`, page: "Command" as const, group: "Actions",
+      label: `${actionText[action]}… · ${t.target.name} · ${t.question.slice(0, 54)}`,
+      searchOnly: true, keywords: "bot mail inbox " + action, run: () => mail.open(t.id, action),
+    }))),
     // The Bots (HQ leads, the crew list's pinned section): "hq" stays a keyword for muscle memory.
     ...(addHQ ? [{
       id: "add-hq", page: "Command" as const, group: "Actions", label: "Add bot…",
@@ -4428,6 +4449,7 @@ function App() {
     ) : undefined;
 
   return (
+    <MailContext.Provider value={mail}>
     <LastMessageContext.Provider value={setLastMessageOpen}>
     <MotionConfig reducedMotion="user" transition={spring}>
       <main
@@ -4635,6 +4657,7 @@ function App() {
             />
           )}
         </AnimatePresence>
+        {mail.opened !== null && <InboxDialog />}
         <PresetsEditorHost />
         <ProfilesEditorHost hosts={hosts} providers={providers} />
         <CommandPalette
@@ -4646,6 +4669,7 @@ function App() {
       </main>
     </MotionConfig>
     </LastMessageContext.Provider>
+    </MailContext.Provider>
   );
 }
 /** A background workspace archive: in progress, done, or failed with Retry. */

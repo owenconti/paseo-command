@@ -1,4 +1,5 @@
 import { File as FileIcon, LoaderCircle, Slash } from "lucide-react";
+import { BotAvatar } from "../crew/BotAvatar";
 import { pathText } from "../names";
 import { placePopover } from "../popover";
 import type { Agent } from "../types";
@@ -37,6 +38,7 @@ export function Autocomplete({
     )
   )
     return null;
+  const withBots = matches.some(m => "bot" in m);
   const withPresets = matches.some((m) => m.command?.kind === "preset");
   return (
     <div
@@ -45,7 +47,7 @@ export function Autocomplete({
       role="listbox"
       aria-label={
         trigger?.type === "file"
-          ? "Files"
+          ? withBots ? "Bots and files" : "Files"
           : withPresets
             ? "Commands, skills and presets"
             : "Commands and skills"
@@ -54,7 +56,7 @@ export function Autocomplete({
       <div className="autocomplete-head">
         {trigger?.type === "file" ? (
           <>
-            <FileIcon size={11} /> Files in{" "}
+            <FileIcon size={11} /> {withBots ? "Bots and files in" : "Files in"}{" "}
             {pathText(
               (agent?.cwd ?? folder ?? "").split("/").slice(-2).join("/"),
               agent ? [agent.id, agent.shortId] : [],
@@ -97,7 +99,14 @@ export function Autocomplete({
             if (el && i === active) el.scrollIntoView({ block: "nearest" });
           }}
         >
-          {"command" in m && m.command ? (
+          {"bot" in m ? (
+            <>
+              <BotAvatar size={22} avatar={m.bot.avatar} state={m.bot.offline ? "offline" : "idle"} />
+              <b>@{m.bot.address.name}</b>
+              <span>{m.bot.projectName} · {m.bot.hostLabel}{m.bot.offline && " · Offline"}</span>
+              <em>bot</em>
+            </>
+          ) : "command" in m && m.command ? (
             <>
               <b>{m.command.kind === "preset" ? "" : "/"}{m.command.name}</b>
               {m.command.argumentHint && <code>{m.command.argumentHint}</code>}

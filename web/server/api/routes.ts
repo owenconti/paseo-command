@@ -87,6 +87,7 @@ import {
   usage,
 } from "./reads";
 import { startLive } from "./stream";
+import { mailRoute } from "./mail";
 import { openHQ } from "./hq";
 import { archiveSubagents, subagentTimeline } from "./subagents";
 import { AGENT_COMMANDS, MAX_PROMPT, id } from "./validate";
@@ -207,6 +208,7 @@ export async function handleApi(
   void importClaudeCodeOnce();
   if (url.pathname === "/api/skill-usage") return skillUsageRoute(req, reply);
   startLive();
+  if (url.pathname === "/api/bot-mail") return mailRoute(req, url, reply);
   if (url.pathname.startsWith("/api/bots/")) return botsRoute(req, url, reply);
   try {
     const parts = url.pathname.split("/").filter(Boolean).slice(1);

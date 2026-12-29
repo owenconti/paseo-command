@@ -284,6 +284,14 @@ and GitHub publication; report the published version and release link.
   ask), redrawn as it's typed (unnamed, "<project> bot"; rolled again when another bot looks like that, `botLooks.ts`), until one is
   shuffled or customized, which a new name then keeps; saved with the bot, so a later rename changes nothing. Its `download` buttons are left off (WKWebView ignores blob downloads). Tests: `src/botLooks.test.ts`,
   `src/hqConfig.test.ts`, `server/api/hq.test.ts`, `e2e/crew.e2e.ts`.
+  Bot inbox (`web/src/BotMail.tsx`, `web/server/api/mail.ts`, `plugins/bot-mail/`): choose up to four @bots alongside @files
+  in an existing conversation. Recipients are explicit draft chips, pinned to a host, bot and active thread. Send only the
+  text question, never the user's ordinary send, roster, attachments or transcript. Inline answers are keyed by source
+  thread and message. The Bots heading and ⌘K open the inbox and delivery settings. A standalone @Name: question line
+  in a bot reply is a proposal needing a click, never a command. A shared SQLite queue and single-turn responder
+  run on the app server (headless too), or on an explicitly chosen daemon (`settings.json`'s `botMailHost`, owner-only
+  `mail.v1` RPC). On Paseo 0.23+ the optional plugin adds bot_mail_ask and bot_mail_status to project bots.
+  Test on fakes only. See `plugins/bot-mail/OVERVIEW.md`, `web/server/api/mail.test.ts` and `web/e2e/crew.e2e.ts`.
   The Memory tab (`memoryTabId()`, `web/src/BotMemory.tsx`, `botMemoryStore.ts`, `.hq-memory` in `hq.css`; ⌘K "Show bot memory",
   `hq-memory`; the tab bar counts its memories once read): the bot's personality (role, voice, standing rules; Save or ⌘S, an
   "Unsaved" mark) and its memories (category pills All/Preference/Decision/Project/Fact/Note, search, Add memory, edit and delete

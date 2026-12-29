@@ -38,6 +38,7 @@ export type AppCommand =
   | "agent-archive"
   | "agent-mode"
   | "agent-last-message"
+  | "mention-bot"
   | "agent-preset"
   | "agent-question-toggle"
   | "page-text-bigger"

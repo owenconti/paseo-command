@@ -1,0 +1,212 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { IncomingMessage } from "node:http";
+import { Mailbox } from "../../../plugins/bot-mail/server/mailbox";
+import { Delivery, type Connect } from "../../../plugins/bot-mail/server/delivery";
+import { request, type Change, type Request, type Ticket } from "../../../plugins/bot-mail/shared/mail";
+import { dataDir } from "../subagentArchive";
+import { readSettings, writeSettings } from "../settings";
+import { memoryOf, savedPersonality } from "../botMemory";
+import { bodyOf, type Reply } from "./http";
+import { hostRegistry, resolveHost, sdk, timed } from "./hosts";
+import { errorText } from "../wire";
+
+/** Fallback for installations without the standalone daemon plugin. The same
+ * queue and worker run in the app server, and resume on its next start. */
+const connect: Connect = async (serverId) => {
+  const remote = await resolveHost(serverId, "write");
+  const client = await sdk(remote);
+  return {
+    fetch: async (id) => (await timed(client.fetchAgent(id)))?.agent,
+    start: async (input) => {
+      const agent = await timed(
+        client.createAgent({
+          workspaceId: input.workspaceId,
+          cwd: input.cwd,
+          provider: input.provider,
+          model: input.model,
+          modeId: input.modeId,
+          providerOptions: input.options,
+          systemPrompt: input.systemPrompt,
+          initialPrompt: input.prompt,
+          title: "Bot inbox question",
+          background: true,
+          idempotencyKey: input.idempotencyKey,
+          labels: input.labels,
+          mcpServers: {},
+          toolPolicy: { preapproved: [] },
+        }),
+        30000,
+      );
+      return agent.id;
+    },
+    result: (id) => timed(client.waitForFinish(id, 1000), 5000),
+    cancel: (id) => timed(client.cancelAgent(id)),
+    archive: (id) => timed(client.archiveAgent(id)),
+    // Read a bounded slice of the recipient's own context only when sharing is
+    // enabled. Neither the inbox nor the sender receives this private context.
+    context: async (target, question) => {
+      const profile = (await timed(client.invokePluginRpc("bot-memory", "bot.get", { botId: target.bot }), 3000).catch(
+        () => null,
+      )) as { botId?: unknown; sharing?: unknown; personality?: unknown; memories?: unknown } | null;
+      if (profile?.sharing !== true || profile.botId !== target.bot) return "";
+      const personality = (
+        typeof profile.personality === "string" ? profile.personality : savedPersonality(target.bot!, remote?.serverId)
+      ).slice(0, 4000);
+      const terms = new Set(question.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu));
+      const notes = (Array.isArray(profile.memories) ? profile.memories : [])
+        .slice(0, 200)
+        .map(memoryOf)
+        .flatMap((note) =>
+          note &&
+          (note.category === "project" || note.category === "decision") &&
+          note.title
+            .toLowerCase()
+            .split(/[^\p{L}\p{N}]+/u)
+            .some((word) => terms.has(word))
+            ? [{ title: note.title, content: note.content.slice(0, 800) }]
+            : [],
+        )
+        .slice(0, 3);
+      return JSON.stringify({ personality, notes });
+    },
+  };
+};
+
+let current: Promise<{ box: Mailbox; delivery: Delivery; timer: ReturnType<typeof setInterval> }> | undefined;
+function embedded() {
+  if (!current)
+    current = import("node:sqlite")
+      .then(({ DatabaseSync }) => {
+        const box = new Mailbox(DatabaseSync, dataDir());
+        const delivery = new Delivery(box, connect);
+        const timer = setInterval(
+          () => void delivery.tick().catch(() => console.error("Could not process bot mail.")),
+          2000,
+        );
+        timer.unref();
+        return { box, delivery, timer };
+      })
+      .catch((error) => {
+        current = undefined;
+        throw error;
+      });
+  return current;
+}
+export function startMail() {
+  if (existsSync(join(dataDir(), "bot-mail.sqlite")))
+    void embedded().catch(() => console.error("Bot inbox is unavailable."));
+}
+export async function stopMail() {
+  const active = current;
+  current = undefined;
+  if (!active) return;
+  const { timer, box, delivery } = await active;
+  clearInterval(timer);
+  delivery.stop();
+  box.close();
+}
+
+export async function deliverMail() {
+  await (await embedded()).delivery.tick();
+}
+
+async function plugin(host: string, body: unknown) {
+  const client = await sdk(await resolveHost(host, "write"));
+  const response = (await timed(client.invokePluginRpc("bot-mail", "mail.v1", body), 8000)) as {
+    version?: number;
+    tickets?: Ticket[];
+  };
+  if (response?.version !== 1 || !Array.isArray(response.tickets)) throw Error("Bot inbox plugin unavailable");
+  // A missing or newer plugin must never substitute arbitrary control data
+  // for a real ticket or take down the conversation rendering its answer.
+  for (const t of response.tickets) {
+    if (
+      !t ||
+      typeof t.id !== "string" ||
+      typeof t.state !== "string" ||
+      !Number.isInteger(t.revision) ||
+      !Array.isArray(t.trace) ||
+      !t.trace.every((step) => step && Number.isFinite(step.at) && typeof step.state === "string") ||
+      (t.answer !== undefined && typeof t.answer !== "string") ||
+      (t.reason !== undefined && typeof t.reason !== "string") ||
+      !Number.isFinite(t.created) ||
+      !Number.isFinite(t.expires)
+    )
+      throw Error("Invalid bot inbox reply");
+    request({ root: t.root, source: t.source, targets: [t.target], question: t.question, after: t.after });
+  }
+  return response.tickets;
+}
+
+/** The configured broker is sticky. Never replay an uncertain write at a
+ * different broker. Existing on-device mail remains readable after opt-in. */
+export async function mailRoute(req: IncomingMessage, url: URL, reply: Reply) {
+  try {
+    if (url.search) throw Error("Unexpected parameters");
+    if (req.method !== "GET" && req.method !== "POST") return reply(405, { error: "Method not allowed" });
+    const settings = readSettings();
+    if (!settings) throw Error("Cannot read inbox settings");
+    const configured = typeof settings.botMailHost === "string" ? settings.botMailHost : "";
+    const body = req.method === "POST" ? await bodyOf(req, 52000) : undefined;
+    if (body && !req.headers["content-type"]?.startsWith("application/json"))
+      return reply(415, { error: "JSON required" });
+    const { box, delivery } = await embedded();
+    let remote: Ticket[] = [];
+    const broker = configured;
+    let unavailable = false;
+    if (body) {
+      const op = body.op;
+      if (op === "configure") {
+        if (body.broker !== configured || typeof body.next !== "string")
+          throw Error("Refresh the inbox before changing hosts.");
+        if (body.next) {
+          try {
+            await plugin(body.next, { op: "list" });
+          } catch {
+            throw Error("This host needs the Bot inbox plugin running on Paseo 0.23 or newer. No settings changed.");
+          }
+        }
+        if ((readSettings()?.botMailHost ?? "") !== configured) throw Error("Inbox host changed. Please try again.");
+        writeSettings({ botMailHost: body.next });
+        return reply(200, { ok: true });
+      }
+      if (op !== "ask" && op !== "change") throw Error("Invalid inbox operation");
+      if (typeof body.broker !== "string" || (body.broker !== configured && (body.broker !== "" || op !== "change")))
+        throw Error("The inbox host changed. Refresh before sending.");
+      if (op === "ask") {
+        const ask = request(body.request as Request);
+        const registry = await hostRegistry();
+        for (const a of [ask.source, ...ask.targets]) {
+          if (!registry.hosts.some((h) => h.serverId === a.host)) throw Error("Unknown bot host");
+        }
+        if (broker) await plugin(broker, { op, request: ask });
+        else box.ask(ask);
+      } else {
+        const change = body.change as Change;
+        if (!change || typeof change.id !== "string" || !Number.isInteger(change.revision))
+          throw Error("Invalid inbox action");
+        if (body.broker) await plugin(body.broker, { op, change });
+        else box.change(change);
+      }
+      if (!body.broker) delivery.wake();
+      return reply(200, { ok: true });
+    }
+    if (broker) {
+      try {
+        remote = await plugin(broker, { op: "list" });
+      } catch {
+        unavailable = true;
+      }
+    }
+    return reply(200, {
+      broker,
+      unavailable,
+      tickets: [...box.list().map((t) => ({ ...t, broker: "" })), ...remote.map((t) => ({ ...t, broker }))].sort(
+        (a, b) => b.created - a.created,
+      ),
+    });
+  } catch (error) {
+    return reply(400, { error: errorText(error) });
+  }
+}

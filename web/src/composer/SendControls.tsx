@@ -18,6 +18,7 @@ const behaviorLabel = (b: Behavior) =>
  * the agent runs and there is nothing to send.
  */
 export function SendControls({
+  botQuestion,
   running,
   disabled,
   sending,
@@ -33,6 +34,7 @@ export function SendControls({
   onSubmit,
   onCancel,
 }: {
+  botQuestion?: boolean;
   running: boolean;
   disabled: boolean;
   sending: boolean;
@@ -71,14 +73,14 @@ export function SendControls({
       <button
         className="send"
         // Labelled while the agent runs; only an icon otherwise.
-        data-tip={running ? undefined : "Send message (↵)"}
+        data-tip={botQuestion ? "Ask selected bots (↵)" : running ? undefined : "Send message (↵)"}
         aria-description={
           running
             ? `${behaviorLabel(defaultBehavior)} message (↵) · ${MOD}↵ send and interrupt · ⌥↵ send and steer`
             : undefined
         }
         aria-label={
-          running ? `${behaviorLabel(defaultBehavior)} message` : "Send message"
+          botQuestion ? "Ask selected bots" : running ? `${behaviorLabel(defaultBehavior)} message` : "Send message"
         }
         disabled={disabled || sending || !hasContent || !ready}
         onClick={() => onSubmit()}

@@ -10,12 +10,14 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { GitPullRequest, ImagePlus, Plus, Upload } from "lucide-react";
+import { useBotMail, type Recipient } from "./BotMail";
+import { botKey } from "../../plugins/bot-mail/shared/mail";
+import { GitPullRequest, ImagePlus, Plus, Upload, X } from "lucide-react";
 import { errorMessage, readStore, removeStore, writeStore } from "./api";
 import type { Usage } from "./contextUsage";
 import type { Agent, Mode } from "./types";
 import { pastedText } from "./paste";
-import { enqueue, toOutgoing, type Queued } from "./queue";
+import { enqueue, newMessageId, toOutgoing, type Queued } from "./queue";
 import { Lightbox } from "./Images";
 import { modalOpen } from "./focus";
 import { onOwnedAppCommand } from "./appCommands";
@@ -97,6 +99,8 @@ export function Composer({
   placeholder: hint,
   draftOwner = "dispatch",
   initialText = "",
+  mailAfter,
+  mailEnabled = false,
   draftScope = "",
   onQueued,
   pullRequest,
@@ -143,6 +147,8 @@ export function Composer({
   /** Kept apart from the agent's own draft (the Dungeon Board's dialogue box: ":world"), so two composers never
    * overwrite each other's text, attachments or answers. */
   draftScope?: string;
+  mailAfter?: string;
+  mailEnabled?: boolean;
   /** A message was queued (sent once the agent finishes). */
   onQueued?: () => void;
   /** The workspace's pull request, which a preset's `{{pr}}` names. */
@@ -159,6 +165,19 @@ export function Composer({
   const draftKey = `draft:${owner}`;
   const host = agent ? agent.host : draft?.host;
   const [text, setText] = useState(() => readStore(draftKey, initialText));
+  const mail = useBotMail();
+  const mailKey = "mail-recipients:" + owner;
+  const [recipients, setRecipients] = useState<Recipient[]>(() => mailEnabled ? readStore(mailKey, []) : []);
+  const retryKey = mailKey + ":attempt";
+  const [savedAttempt] = useState(() => readStore<{signature:string;root:string;after?:string} | null>(retryKey,null));
+  const retry = useRef(savedAttempt);
+  const selectRecipients = (next: Recipient[]) => {
+    if (next.length) writeStore(mailKey, next);
+    else removeStore(mailKey);
+    setRecipients(next);
+    removeStore(retryKey);
+    retry.current = null;
+  };
   const [attachments, setAttachments] = useAttachmentDraft(owner);
   const answersKey = `answers:${owner}`;
   const [answers, setAnswers] = useState<Answer[]>(() =>
@@ -332,6 +351,9 @@ export function Composer({
 
   // ── Autocomplete: /commands and @files at the start of any word ──
   const suggestions = useAutocomplete({
+    bots: mailEnabled && agent && mail && recipients.length < 4
+      ? mail.people.filter(b => botKey(b.address) !== botKey(mail.source(agent)) && !recipients.some(p => botKey(p.address) === botKey(b.address)))
+      : undefined,
     pinned: agent?.hq,
     canArchivePinned,
     agentId: agent?.id,
@@ -347,6 +369,12 @@ export function Composer({
   const choose = (index: number) => {
     const m = matches[index];
     if (!m || !trigger) return;
+    if ("bot" in m) {
+      selectRecipients([...recipients, m.bot]);
+      setText(text.slice(0, trigger.start) + text.slice(caret));
+      caretAfter.current = trigger.start;
+      return;
+    }
     if ("command" in m && m.command?.kind === "preset") {
       // The prompt takes the /name's place.
       const insert = presetText(m.command.prompt ?? "");
@@ -397,6 +425,30 @@ export function Composer({
     const asked = only ?? answers;
     const value = answersMessage(asked, text);
     if (!(value || attachments.length) || sending || disabled || !ready) return;
+    if (recipients.length) {
+      if (!mailEnabled || !agent || !mail) return onNotice("This conversation cannot send bot questions.");
+      if (asked.length || attachments.length || only) return onNotice("Bot questions are text only. Remove attachments and quick replies first.");
+      if (value.length > 4000) return onNotice("Keep bot questions under 4,000 characters.");
+      if (mail.broker === undefined || mail.unavailable || mail.error) return onNotice("The bot inbox is unavailable. Your draft is still here.");
+      const source = mail.source(agent);
+      const targets = recipients.map(p => p.address);
+      const signature = JSON.stringify([source, targets, value, mail.broker]);
+      if (retry.current?.signature !== signature) retry.current = {signature, root: newMessageId(), after: mailAfter};
+      writeStore(retryKey, retry.current);
+      const {root, after} = retry.current;
+      setSending(true);
+      try {
+        await mail.ask({root, source, targets, question:value, after}, mail.broker);
+        pendingDraft.current = null;
+        removeStore(draftKey);
+        setText("");
+        selectRecipients([]);
+        setHistoryIndex(-1);
+        soundEvent("sent");
+      } catch(e) { onNotice(errorMessage(e) || "Check the inbox before resending."); }
+      finally { setSending(false); }
+      return;
+    }
     const draftText = text;
     const items = attachments;
     if (running && how === "queue" && agent) {
@@ -535,6 +587,15 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent?.id, draftScope, disabled, isActive]);
 
+  useEffect(() => {
+    if (!mailEnabled || !isActive || disabled || sending) return;
+    return onOwnedAppCommand("mention-bot", () => {
+      const next = text.trimEnd() + (text.trim() ? " @" : "@");
+      setText(next);
+      requestAnimationFrame(() => placeCaret(next.length));
+    });
+  }, [mailEnabled, isActive, disabled, sending, text]);
+
   // ── Global shortcut: ⌘L focuses the composer ──
   // Not from behind a dialog: it would type into a field the dialog hides
   // (Dispatch gives ⌘L its own meaning).
@@ -582,6 +643,15 @@ export function Composer({
             matches.length,
         );
         return;
+      }
+      if (e.key === " " && trigger?.type === "file" && trigger.query && !suggestions.filesLoading) {
+        const name = trigger.query.toLowerCase();
+        const exact = matches.filter(m => "bot" in m && m.bot.address.name.toLowerCase() === name);
+        if (exact.length === 1 && !matches.some(m => "file" in m && m.file?.path.toLowerCase() === name)) {
+          e.preventDefault();
+          choose(matches.indexOf(exact[0]));
+          return;
+        }
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
@@ -674,6 +744,14 @@ export function Composer({
       <div
         className={`composer2 ${disabled ? "disabled" : ""} ${focused ? "focused" : ""}`}
       >
+        {recipients.length > 0 && <div className="mail-recipients">
+          <span>Ask separately</span>
+          {recipients.map(p => <button key={botKey(p.address)} type="button" disabled={sending}
+            aria-label={"Remove " + p.address.name} data-tip={p.projectName + " · " + p.hostLabel}
+            onClick={() => selectRecipients(recipients.filter(other => other !== p))}>
+            @{p.address.name} · {p.hostLabel}<X size={12}/>
+          </button>)}
+        </div>}
         <Autocomplete
           agent={agent}
           folder={draft?.source?.cwd}
@@ -711,8 +789,8 @@ export function Composer({
           ref={area}
           rows={1}
           value={text}
-          disabled={disabled}
-          placeholder={placeholder}
+          disabled={disabled || (recipients.length > 0 && sending)}
+          placeholder={recipients.length ? "Ask a read-only question. Only this text is shared." : placeholder}
           aria-label={label}
           onChange={(e) => {
             setText(e.target.value);
@@ -811,13 +889,14 @@ export function Composer({
           </div>
           <div className="composer-right">
             <SendControls
-              running={running}
+              botQuestion={recipients.length > 0}
+              running={running && !recipients.length}
               disabled={disabled}
               sending={sending}
               cancelling={cancelling}
               hasContent={hasContent}
               ready={ready}
-              hideOptions={!agent}
+              hideOptions={!agent || !!recipients.length}
               defaultBehavior={defaultBehavior}
               menuOpen={menu === "send"}
               onToggleMenu={() => setMenu(menu === "send" ? null : "send")}

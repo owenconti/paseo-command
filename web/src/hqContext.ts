@@ -130,7 +130,10 @@ export function withProjectStatus(
     dispatchTargets,
     total: others.length,
     sessions,
-    ...(extras?.createAgentLabels ? { createAgentLabels: extras.createAgentLabels } : {}),
+    ...(extras?.createAgentLabels ? {
+      createAgentLabels: extras.createAgentLabels,
+      botQuestions: "For a read-only question use bot_mail_ask if available. Otherwise propose a line @Bot name: question for the person to review and send.",
+    } : {}),
   }).replaceAll("<", "\\u003c");
   return prompt + marker + data + end;
 }

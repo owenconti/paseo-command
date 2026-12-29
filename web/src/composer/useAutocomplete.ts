@@ -3,10 +3,12 @@ import { api, errorMessage } from "../api";
 import { composerTrigger } from "../trigger";
 import { hostQuery } from "../types";
 import { refreshPresets, usePresetList } from "../presetsStore";
+import type { Recipient } from "../BotMail";
 import type { Command } from "./types";
 
 export type FileEntry = { path: string; kind: string };
 export type Match =
+  | { key: string; bot: Recipient; command?: undefined; file?: undefined }
   | { key: string; command: Command; file?: undefined }
   | { key: string; file: FileEntry; command?: undefined };
 
@@ -65,6 +67,7 @@ export type DraftSource = {
 /** Suggestions for the /command or @file being typed before the caret, for an
  * agent (`agentId`) or for a dispatch still being written (`draft`). */
 export function useAutocomplete({
+  bots,
   pinned,
   canArchivePinned,
   agentId,
@@ -73,6 +76,7 @@ export function useAutocomplete({
   before,
   focused,
 }: {
+  bots?: Recipient[];
   pinned?: boolean;
   canArchivePinned?: boolean;
   agentId?: string;
@@ -197,8 +201,13 @@ export function useAutocomplete({
   }, [open, trigger?.type, trigger?.query, source]);
   const matches = useMemo((): Match[] => {
     if (!open || !trigger) return [];
-    if (trigger.type === "file")
-      return files.map((f) => ({ key: f.path, file: f }));
+    if (trigger.type === "file") {
+      const term = trigger.query.toLowerCase();
+      const people = (bots ?? []).filter(b => [b.address.name, b.projectName, b.hostLabel].some(s => s.toLowerCase().includes(term)))
+        .map(bot => ({ key: "bot:" + bot.address.host + ":" + bot.address.thread, bot }));
+      const paths = files.map(file => ({ key: "file:" + file.path, file }));
+      return [...people, ...paths];
+    }
     const q = trigger.query.toLowerCase();
     // App commands (/new, /archive) replace the whole draft, so only at the start.
     const scored = [...(commands || []), ...presets]
@@ -223,7 +232,7 @@ export function useAutocomplete({
       .sort((a, b) => a.score - b.score || a.c.name.localeCompare(b.c.name));
     // A skill can share a name with a command (or /new, /archive).
     return scored.map(({ c }, i) => ({ key: `${c.name}:${i}`, command: c }));
-  }, [open, trigger, files, commands, presets]);
+  }, [open, trigger, bots, files, commands, presets]);
   useEffect(() => setActive(0), [triggerKey, trigger?.query]);
   return {
     trigger,

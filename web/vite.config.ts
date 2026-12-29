@@ -9,8 +9,8 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     strictPort: false,
-    // The Atlas world is bundled straight from the sibling rendering package.
-    fs: { allow: [".", "../rendering"] },
+    // Serve only the shared bot mail types and validators from the sibling plugin.
+    fs: { allow: [".", "../rendering", "../plugins/bot-mail/shared"] },
     allowedHosts: ["localhost"],
   },
   preview: {

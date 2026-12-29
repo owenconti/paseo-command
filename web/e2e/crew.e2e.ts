@@ -2285,3 +2285,75 @@ test("wide tables and code blocks break out past the prose cap and can open full
 
   await page.context().close();
 });
+
+test("bot mail mentions share the file picker, survive drafts and return inline without sending to the human thread", async () => {
+  const fleet = structuredClone(dungeon);
+  const base = { ...fleet.agents[0], projectId: fleet.projects[0].projectId, hq:true, status:"idle", unread:false };
+  delete (base as {subagents?:unknown}).subagents;
+  for (const [id,name,botId] of [["writer","Writer","bot_writer"],["docs","Docs","bot_docs"],["other","Other thread","bot_docs"],["ops","Ops","bot_ops"]]) {
+    fleet.agents.push({...base,id,name,botId,createdAt:"2026-12-18T10:00:00Z"} as typeof base);
+  }
+  const state = {broker:"",unavailable:false,tickets:[] as any[]};
+  const sent:string[]=[];
+  const page=await open({fleet,lists:{"bot-mail":state},
+    timeline:[{kind:"assistant",text:"@Docs: How many retries?",messageId:"r1"}],
+    routes:(_,sub)=>sub==="files"?{entries:[{path:"docs.md",kind:"file"}]}:undefined,
+    accept:(path,body:any)=>{
+      if(path.endsWith("/send"))sent.push(path);
+      if(path!=="/api/bot-mail")return true;
+      if(body.op==="ask"){
+        for(const target of body.request.targets)state.tickets.push({...body.request,target,
+          id:target.thread,state:"queued",created:Date.now(),trace:[],revision:1,broker:""});
+      }else{
+        const t=state.tickets.find(t=>t.id===body.change.id);
+        t.state=body.change.action==="pause"?"paused":"answered";t.revision++;
+        if(body.change.answer){t.answer=body.change.answer;t.manual=true}
+      }
+      return {ok:true};
+    }});
+  try{
+    page.setDefaultTimeout(8000);
+    const writer=page.locator(".crew-side-bot").filter({hasText:"Writer"});
+    await writer.click();
+    const area=page.locator(".session-footer textarea").first();
+    await page.getByRole("button",{name:"Ask @Docs once"}).waitFor();
+    assert.equal(state.tickets.length,0,"assistant text cannot start a request");
+    await area.fill("@Doc");
+    await page.getByRole("option",{name:/docs.md/}).waitFor();
+    const docs=page.getByRole("option",{name:/@Docs/});
+    await docs.click();
+    await page.getByRole("button",{name:"Remove Docs"}).waitFor();
+    await page.locator(".crew-side-bot").filter({hasText:"Ops"}).click();
+    await writer.click();
+    await page.getByRole("button",{name:"Remove Docs"}).waitFor();
+    await area.fill("@Ops");
+    await page.getByRole("option",{name:/@Ops/}).waitFor();
+    await area.press("Enter");
+    await area.fill("What is the retry limit?");
+    await page.getByRole("button",{name:"Ask selected bots"}).click();
+    await page.locator(".timeline .mail-item").nth(1).waitFor();
+    assert.equal(sent.length,0);
+    assert.equal(state.tickets.length,2);
+    assert.equal(state.tickets[0].question,"What is the retry limit?");
+    assert.equal(state.tickets[0].source.thread,"writer");
+    assert.equal(state.tickets[0].after,"r1");
+    await page.getByRole("button",{name:"Bot inbox",exact:true}).click();
+    const dialog=page.getByRole("dialog",{name:"Bot inbox"});
+    const item=dialog.locator(".mail-item").filter({hasText:"Docs"});
+    await dialog.getByLabel("Filter inbox by bot").selectOption("bot_docs");
+    assert.equal(await dialog.locator(".mail-item").count(),1);
+    await dialog.getByLabel("Filter inbox by bot").selectOption("");
+    await item.getByRole("button",{name:"Pause"}).click();
+    await item.getByText("Paused",{exact:true}).waitFor();
+    await item.getByRole("button",{name:"Answer yourself"}).click();
+    await item.getByLabel("Your answer").fill("Three retries.");
+    await item.getByRole("button",{name:"Send answer"}).click();
+    await item.getByText("Three retries.").waitFor();
+    await dialog.getByRole("button",{name:"Close inbox"}).click();
+    await page.locator(".timeline .mail-item").getByText("Three retries.").waitFor();
+    await page.getByRole("button",{name:"Ask @Docs once"}).click();
+    await waitFor(()=>Promise.resolve(state.tickets.length),n=>n===3,"approved proposal");
+    assert.equal(state.tickets[2].question,"How many retries?");
+    assert.equal(sent.length,0);
+  }finally{await page.context().close()}
+});

@@ -1,3 +1,4 @@
+import { InlineMail, ProposedMail, useBotMail, type Row as MailRow } from "./BotMail";
 import { hashText } from "./github/rows";
 import { HQMenu, HQTools, type HQSession } from "./ProjectHQ";
 import { PublishedPage } from "./visual/PublishedPage";
@@ -17,6 +18,7 @@ import { MODEL_COLORS, modelColor } from "./model/fleet";
 import { ChatDecorContext, ChatFooterContext, ChatHeaderMedalsContext } from "./chatDecor";
 import { toggleConversationOnly, useConversationOnly } from "./chatView";
 import {
+  Fragment,
   memo,
   useContext,
   useCallback,
@@ -318,6 +320,17 @@ export function SessionView({
     promptHistory,
   } = session;
   const reportReply = hq?.reportReply;
+  const mail = useBotMail();
+  const sourceAddress = mail?.source(agent);
+  const questions = useMemo(() =>
+    mail?.tickets.filter(t => t.source.host === sourceAddress?.host && t.source.thread === sourceAddress?.thread)
+      .slice(0, 30).reverse(), [mail?.tickets, sourceAddress?.host, sourceAddress?.thread]);
+  const lastBubble = useMemo(() => {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      if ("messageId" in e && e.messageId) return e.messageId;
+    }
+  }, [entries]);
   const latest = hq && !running ? [...entries].reverse().find((e) => e.kind === "assistant" || e.kind === "user") : undefined;
   const brief = latest?.kind === "assistant" ? latest.text.trim() : "";
   useEffect(() => {
@@ -469,6 +482,9 @@ export function SessionView({
               {f.waiting && <span className="waiting">waiting</span>}
             </button>
           ))}
+          {canDispatchThis && block.kind === "assistant" && block.messageId && replyText.includes("@") && (
+            <ProposedMail agent={agent} text={replyText} after={block.messageId}/>
+          )}
           {canDispatchThis && (
             <button
               type="button"
@@ -826,6 +842,7 @@ export function SessionView({
       <Timeline
         key={agent.id}
         entries={entries}
+        questions={questions}
         emptyMessage={hq ? "Discuss ideas here, check on project sessions, or ask the bot to dispatch work to a new agent." : undefined}
         loading={source === null && !error}
         imageHost={agent.host}
@@ -876,6 +893,8 @@ export function SessionView({
           />
         ))}
         <Composer
+          mailEnabled={!surface?.draftScope}
+          mailAfter={lastBubble}
           activity={
             <>
               {forks.collected.length > 0 && forks.shown !== "draft" && (
@@ -985,6 +1004,7 @@ const offsetIn = (view: Element, node: Element) =>
 
 export const Timeline = memo(function Timeline({
   emptyMessage,
+  questions,
   entries,
   loading,
   imageHost,
@@ -998,6 +1018,7 @@ export const Timeline = memo(function Timeline({
   links,
 }: {
   entries: Entry[];
+  questions?: MailRow[];
   emptyMessage?: string;
   loading: boolean;
   imageHost?: string;
@@ -1033,6 +1054,16 @@ export const Timeline = memo(function Timeline({
   // Conversation only (chatView.ts): the agent's thinking and tool calls left out.
   const only = useConversationOnly();
   const blocks = useMemo(() => (only ? conversationBlocks(allBlocks) : allBlocks), [allBlocks, only]);
+  const mailAt = new Map<number, MailRow[]>();
+  const anchors = new Map<string, number>();
+  if (questions?.length) blocks.forEach((b, i) => {
+    if ("messageId" in b && b.messageId) anchors.set(b.messageId, i);
+  });
+  for (const item of questions ?? []) {
+    const at = item.after ? anchors.get(item.after) ?? -1 : -1;
+    const index = at < 0 ? blocks.length : at;
+    mailAt.set(index, [...(mailAt.get(index) ?? []), item]);
+  }
   /** Hold the anchored row in place, or keep a pinned view at the bottom. */
   const settle = useCallback((el: HTMLDivElement) => {
     const held = anchor.current;
@@ -1154,7 +1185,7 @@ export const Timeline = memo(function Timeline({
             Reading timeline…
           </p>
         ) : (
-          !blocks.length &&
+          !blocks.length && !questions?.length &&
           !unavailable &&
           !pending.length && (
             <p className="timeline-note">
@@ -1164,14 +1195,17 @@ export const Timeline = memo(function Timeline({
         )}
         <Autolinks.Provider value={links}>
           {blocks.map((block, i) => (
-            <TimelineBlock
-              key={block.key}
-              block={block}
-              imageHost={imageHost}
-              live={running && i === blocks.length - 1}
-              extra={replyExtra?.(block)}
-            />
+            <Fragment key={block.key}>
+              <TimelineBlock
+                block={block}
+                imageHost={imageHost}
+                live={running && i === blocks.length - 1}
+                extra={replyExtra?.(block)}
+              />
+              {mailAt.has(i) && <InlineMail rows={mailAt.get(i)!} />}
+            </Fragment>
           ))}
+          {mailAt.has(blocks.length) && <InlineMail rows={mailAt.get(blocks.length)!} />}
           {pending.map((p) => (
             <div className="msg user pending" key={p.at}>
               <UserText text={p.text} pendingImages={p.images} />
