@@ -4,17 +4,29 @@ import { z } from "zod";
 import { defineRpc } from "@getpaseo/plugin";
 import { defineAgentTool, type PluginServerContext } from "@getpaseo/plugin/server";
 import { Delivery, HQ, MAIL, identity, type Connect } from "./server/delivery";
+import { context } from "./server/context";
+import { selectProfile, type Profile } from "./server/profile";
 import { Mailbox } from "./server/mailbox";
 import type { Change, Request } from "./shared/mail";
 
 export default function contribute(server: PluginServerContext) {
   const box = new Mailbox(DatabaseSync, server.dataDir);
-  const connect: Connect = async (host) => {
+  // Only the owner RPC can supply a profile. Keep it out of SQLite, status and list.
+  const snapshots = new Map<string, Profile>();
+  const connect: Connect = async (host, ticket) => {
     const local = host === server.host.id;
     const api = local ? server.paseo : await server.paseo.hosts.client(host);
+    let remoteUrl: string | null | undefined;
     return {
-      fetch: async (id) => (await api.agents.ref(id).refresh())?.agent,
+      fetch: async (id) => {
+        const row = await api.agents.ref(id).refresh();
+        if (id === ticket.target.thread) remoteUrl = row?.project?.checkout?.remoteUrl;
+        return row?.agent;
+      },
+      context: (address, question) =>
+        context(server, api, address, question, ticket.source, snapshots.get(ticket.id), remoteUrl),
       start: async (input) => {
+        snapshots.delete(ticket.id);
         const agent = await api.workspaces.ref(input.workspaceId).agents.create({
           idempotencyKey: input.idempotencyKey,
           title: "Bot inbox question",
@@ -41,14 +53,19 @@ export default function contribute(server: PluginServerContext) {
   const delivery = new Delivery(box, connect);
   const timer = setInterval(() => void delivery.tick().catch(() => console.error("Could not process bot mail.")), 2000);
   // Owner-only RPCs. Agent tools below never receive control over this surface.
+  const profiles = z
+    .array(z.object({ host: z.string(), thread: z.string(), profile: z.unknown() }))
+    .max(4)
+    .optional();
   const rpc = defineRpc({
     name: "mail.v1",
     permissions: ["daemon.manage"],
     input: z.discriminatedUnion("op", [
       z.object({ op: z.literal("list") }),
-      z.object({ op: z.literal("ask"), request: z.record(z.string(), z.unknown()) }),
+      z.object({ op: z.literal("ask"), profiles, request: z.record(z.string(), z.unknown()) }),
       z.object({
         op: z.literal("change"),
+        profiles,
         change: z.object({
           id: z.string(),
           revision: z.number().int(),
@@ -60,9 +77,18 @@ export default function contribute(server: PluginServerContext) {
     output: z.object({ version: z.literal(1), tickets: z.array(z.unknown()) }),
   });
   server.handle(rpc, async (body) => {
-    if (body.op === "ask") box.ask(body.request as Request);
-    if (body.op === "change") box.change(body.change as Change);
-    if (body.op !== "list") delivery.wake();
+    if (body.op !== "list") {
+      const changed = body.op === "ask" ? box.ask(body.request as Request) : [box.change(body.change as Change)];
+      for (const t of changed) {
+        if (!t || t.state !== "queued") continue;
+        const input = body.profiles?.find((p) => p.host === t.target.host && p.thread === t.target.thread);
+        const profile = selectProfile(input?.profile, t.target.bot!, t.question);
+        if (profile) snapshots.set(t.id, profile);
+      }
+      const live = new Set(box.work().map((t) => t.id));
+      for (const id of snapshots.keys()) if (!live.has(id)) snapshots.delete(id);
+      delivery.wake();
+    }
     return { version: 1 as const, tickets: box.list() };
   });
 

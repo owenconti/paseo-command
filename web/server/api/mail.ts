@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { Mailbox } from "../../../plugins/bot-mail/server/mailbox";
-import { Delivery, type Connect } from "../../../plugins/bot-mail/server/delivery";
-import { request, type Change, type Request, type Ticket } from "../../../plugins/bot-mail/shared/mail";
+import { readProfile } from "../../../plugins/bot-mail/server/profile";
+import { Delivery, matches, type Connect } from "../../../plugins/bot-mail/server/delivery";
+import { request, type Address, type Change, type Request, type Ticket } from "../../../plugins/bot-mail/shared/mail";
 import { dataDir } from "../subagentArchive";
 import { readSettings, writeSettings } from "../settings";
 import { memoryOf, savedPersonality } from "../botMemory";
@@ -139,6 +140,27 @@ async function plugin(host: string, body: unknown) {
   return response.tickets;
 }
 
+// The 0.23 plugin API has no cross-plugin RPC. Read on the recipient's daemon
+// via Command's authenticated client and pass only the selected, redacted notes
+// to the configured broker. A slow or missing plugin must not block admission.
+async function profiles(targets: Address[], question: string) {
+  async function forTarget(target: Address) {
+    const client = await sdk(await resolveHost(target.host));
+    if (!target.bot || !matches(target, (await client.fetchAgent(target.thread))?.agent)) return;
+    const profile = await readProfile(client, target.bot, question);
+    if (profile) return { host: target.host, thread: target.thread, profile };
+  }
+  const rows = await Promise.all(targets.map((target) => timed(forTarget(target), 1800).catch(() => undefined)));
+  return rows.filter((row) => !!row);
+}
+
+async function approvalProfiles(broker: string, change: Change) {
+  if (change.action !== "approve" && change.action !== "resume") return;
+  const tickets = await timed(plugin(broker, { op: "list" }), 1500).catch(() => []);
+  const ticket = tickets.find((t) => t.id === change.id && t.revision === change.revision);
+  return ticket && profiles([ticket.target], ticket.question);
+}
+
 /** The configured broker is sticky. Never replay an uncertain write at a
  * different broker. Existing on-device mail remains readable after opt-in. */
 export async function mailRoute(req: IncomingMessage, url: URL, reply: Reply) {
@@ -180,13 +202,14 @@ export async function mailRoute(req: IncomingMessage, url: URL, reply: Reply) {
         for (const a of [ask.source, ...ask.targets]) {
           if (!registry.hosts.some((h) => h.serverId === a.host)) throw Error("Unknown bot host");
         }
-        if (broker) await plugin(broker, { op, request: ask });
+        if (broker) await plugin(broker, { op, request: ask, profiles: await profiles(ask.targets, ask.question) });
         else box.ask(ask);
       } else {
         const change = body.change as Change;
         if (!change || typeof change.id !== "string" || !Number.isInteger(change.revision))
           throw Error("Invalid inbox action");
-        if (body.broker) await plugin(body.broker, { op, change });
+        if (body.broker)
+          await plugin(body.broker, { op, change, profiles: await approvalProfiles(body.broker, change) });
         else box.change(change);
       }
       if (!body.broker) delivery.wake();

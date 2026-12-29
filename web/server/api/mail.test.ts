@@ -180,6 +180,68 @@ test("configured mailbox stays on its own host even after a lost reply", async (
   }
 });
 
+test("the owner forwards only a bounded recipient profile for a mention and an approved question", async () => {
+  writeSettings({ botMailHost: "srv_local" });
+  const received: any[] = [];
+  const ticket = {
+    id: "question",
+    root: "review",
+    source,
+    target,
+    question: "Why retries?",
+    fromBot: true,
+    state: "review",
+    revision: 1,
+    created: 10,
+    expires: 20,
+    trace: [],
+  };
+  local.plugins["bot-mail"] = (_method, input: any) => {
+    if (input.op !== "list") received.push(input);
+    return { version: 1, tickets: [ticket] };
+  };
+  remote.addAgent({ id: target.thread, labels: { [BOT_LABEL]: target.bot, [HQ_LABEL]: target.project } });
+  const memory = fakeBotMemory();
+  remote.plugins["bot-memory"] = memory.handler;
+  memory.bots.set(target.bot, {
+    sharing: true,
+    personality: "Be brief.",
+    memories: new Map([
+      ["guide", { key: "guide", title: "Retry policy", content: "Retries use backoff. password=hidden" }],
+    ]),
+  });
+  try {
+    const broker = "srv_local";
+    const mention = () => post("bot-mail", { op: "ask", broker, request });
+    assert.equal((await mention()).status, 200);
+    assert.equal(
+      (await post("bot-mail", { op: "change", broker, change: { id: ticket.id, revision: 1, action: "approve" } }))
+        .status,
+      200,
+    );
+    assert.equal(received.length, 2);
+    for (const input of received) {
+      const [item] = input.profiles;
+      assert.equal(item.thread, target.thread);
+      assert.equal(item.host, target.host);
+      assert.equal(item.profile.botId, target.bot);
+      assert.equal(item.profile.personality, "Be brief.");
+      assert.match(item.profile.memories[0].content, /backoff/);
+      assert.doesNotMatch(JSON.stringify(input), /hidden/);
+    }
+    memory.bots.get(target.bot)!.sharing = false;
+    assert.equal((await mention()).status, 200);
+    assert.deepEqual(received[2].profiles, []);
+    delete remote.plugins["bot-memory"];
+    assert.equal((await mention()).status, 200);
+    assert.deepEqual(received[3].profiles, []);
+  } finally {
+    delete local.plugins["bot-mail"];
+    delete remote.plugins["bot-memory"];
+    writeSettings({ botMailHost: "" });
+  }
+});
+
 test("a full inbox refuses excess mail and a disconnection never replays a started job", async () => {
   const box = new Mailbox(DatabaseSync, join(dataDir(), "capacity"));
   try {

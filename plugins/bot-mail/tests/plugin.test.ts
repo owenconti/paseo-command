@@ -24,9 +24,13 @@ test("the real hook, tools and owner RPC on a fake plugin host", async () => {
     rpc: any,
     contract: any,
     launches = 0;
+  const prompts: any[] = [];
   const api = {
     agents: {
       ref: (id: string) => ({
+        timeline: {
+          refetch: async () => ({ entries: [{ item: { type: "assistant_message", text: "I shipped " + id } }] }),
+        },
         refresh: async () => ({ agent: profiles[id] }),
         waitForFinish: async () => ({ status: "idle", lastMessage: "Use three retries." }),
         archive: async () => {
@@ -39,6 +43,10 @@ test("the real hook, tools and owner RPC on a fake plugin host", async () => {
         agents: {
           create: async (input: any) => {
             launches++;
+            prompts.push(JSON.parse(input.prompt));
+            assert.match(input.config.systemPrompt, /first person/);
+            assert.match(input.config.systemPrompt, /No writes, network/);
+            assert.deepEqual(input.config.mcpServers, {});
             assert.equal(input.config.options.sandbox_mode, "read-only");
             assert.equal(input.config.toolPolicy.unmatched, "deny");
             assert(input.background);
@@ -86,7 +94,22 @@ test("the real hook, tools and owner RPC on a fake plugin host", async () => {
     assert.equal(ticket.state, "review");
     assert.equal(launches, 0);
     await assert.rejects(() => read.execute({ id: ticket.id }, { agent: { id: "other" } }));
-    await rpc({ op: "change", change: { id: ticket.id, revision: ticket.revision, action: "approve" } });
+    const profilesForDocs = [
+      {
+        host: "studio",
+        thread: "docs",
+        profile: {
+          botId: "bot_docs",
+          personality: "Be brief.",
+          memories: [{ key: "retry", title: "Retries", content: "Use three retries." }],
+        },
+      },
+    ];
+    await rpc({
+      op: "change",
+      profiles: profilesForDocs,
+      change: { id: ticket.id, revision: ticket.revision, action: "approve" },
+    });
     const deadline = Date.now() + 8000;
     while (!profiles.worker?.archived && Date.now() < deadline)
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -95,6 +118,26 @@ test("the real hook, tools and owner RPC on a fake plugin host", async () => {
     const reply = JSON.parse((await read.execute({ id: ticket.id }, caller)).text);
     assert.equal(reply.answer, "Use three retries.");
     assert.equal(reply.state, "answered");
+    assert.equal(prompts[0].context.personality, "Be brief.");
+    assert.equal(prompts[0].context.memories[0].content, "Use three retries.");
+    assert.equal(prompts[0].context.recentTurns[0].text, "I shipped docs");
+    assert.doesNotMatch(JSON.stringify(await rpc({ op: "list" })), /Be brief|I shipped/);
+
+    const human = await rpc({
+      op: "ask",
+      profiles: profilesForDocs,
+      request: {
+        root: "mention",
+        source: { host: "studio", thread: "human", name: "Human" },
+        targets: [ticket.target],
+        question: "What did you ship?",
+      },
+    });
+    assert.doesNotMatch(JSON.stringify(human), /Be brief|I shipped/);
+    while (launches < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(launches, 2);
+    assert.equal(prompts[1].context.recentTurns[0].text, "I shipped docs");
+    assert.equal(prompts[1].context.personality, "Be brief.");
   } finally {
     await cleanup();
     rmSync(dataDir, { recursive: true, force: true });
