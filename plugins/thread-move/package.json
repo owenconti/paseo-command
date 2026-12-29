@@ -1,0 +1,21 @@
+{
+  "name": "thread-move",
+  "private": true,
+  "version": "0.0.0",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "index.server.ts",
+    "server/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "../../web/node_modules/.bin/tsx --test tests/*.test.ts"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.23.0",
+    "@types/node": "22.20.8",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}

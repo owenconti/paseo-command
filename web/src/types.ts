@@ -10,6 +10,7 @@ export type Agent = {
   botId?: string;
   /** The bot that handed this conversation off (its `botId`); none when nobody did, or it isn't known which. */
   handoffBot?: string;
+  moveKey?: string;
   name: string;
   /** The title set in the Paseo app (its workspace's), shown in place of `name`. */
   title?: string;

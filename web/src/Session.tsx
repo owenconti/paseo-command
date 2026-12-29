@@ -1,4 +1,6 @@
 import { InlineMail, ProposedMail, useBotMail, type Row as MailRow } from "./BotMail";
+import { MoveEvent, useMoveContext, type MoveRequest } from "./MoveThread";
+import type { PastTurn } from "./threadMove";
 import { hashText } from "./github/rows";
 import { HQMenu, HQTools, type HQSession } from "./ProjectHQ";
 import { PublishedPage } from "./visual/PublishedPage";
@@ -37,6 +39,7 @@ import {
   Archive,
   ArrowDown,
   ArrowLeft,
+  MonitorUp,
   ArrowUp,
   Brain,
   Check,
@@ -223,6 +226,9 @@ function ToolText({ text, inButton }: { text: string; inButton?: boolean }) {
 export type SessionProps = {
   /** Whether this session is in the focused tile and owns ⌘K commands & #composer. */
   active?: boolean;
+  onMove?: (request: MoveRequest) => void;
+  moveDisabled?: string;
+  onProposal?: (proposal: MoveRequest | null) => void;
   /** When tiling manages reply forks, opening or drafting a fork opens a fork tile instead of an inline overlay. */
   onOpenFork?: (forkId: string) => void;
   hq?: HQSession;
@@ -277,6 +283,9 @@ export function Session(props: SessionProps) {
  * same one): header, timeline, reply forks, requests and the composer with everything above it. */
 export function SessionView({
   active = true,
+  onMove,
+  moveDisabled,
+  onProposal,
   onOpenFork,
   hq,
   asks,
@@ -319,6 +328,16 @@ export function SessionView({
     respond,
     promptHistory,
   } = session;
+  const moved = useMoveContext(agent, active, running);
+  useEffect(() => {
+    if (!active || !moved.proposal || running || waiting || !onProposal) return;
+    onProposal({ agent, proposal: moved.proposal });
+    const off = onOwnedAppCommand("dismiss-move", moved.dismiss);
+    return () => {
+      off();
+      onProposal(null);
+    };
+  }, [active, agent, moved.proposal, running, waiting, onProposal]);
   const reportReply = hq?.reportReply;
   const mail = useBotMail();
   const sourceAddress = mail?.source(agent);
@@ -698,6 +717,11 @@ export function SessionView({
                 </button>
               )
             )}
+            {onMove && !archived && !agent.hq && <button className="icon-btn" aria-label="Move to another host…"
+              data-tip={moveDisabled || (waiting ? "Resolve pending requests before moving" : "Move to another host…")}
+              disabled={!online || !!moveDisabled || running || waiting || !!busy} onClick={() => onMove({ agent })}>
+              <MonitorUp size={14}/>
+            </button>}
             <CopyButton value={daemonAgentId(agent)} label="Copy agent ID" />
             <button
               className="icon-btn"
@@ -842,6 +866,7 @@ export function SessionView({
       <Timeline
         key={agent.id}
         entries={entries}
+        past={moved.history}
         questions={questions}
         emptyMessage={hq ? "Discuss ideas here, check on project sessions, or ask the bot to dispatch work to a new agent." : undefined}
         loading={source === null && !error}
@@ -882,6 +907,12 @@ export function SessionView({
         />
       )}
       <footer className="session-footer">
+        {moved.error && <p role="alert">{moved.error}</p>}
+        {onMove && moved.proposal && !running && !waiting && <div className="move-request">
+          <MonitorUp size={15}/><span>Move to {moved.proposal.target === "auto" ? "the best available host" : moved.proposal.target}?</span>
+          <button className="ghost-btn" onClick={moved.dismiss}>Dismiss</button>
+          <button className="secondary" onClick={() => onMove({ agent, proposal: moved.proposal })}>Review move</button>
+        </div>}
         {detail?.PendingPermissions.map((p, i) => (
           <PermissionCard
             imageHost={agent.host}
@@ -1003,6 +1034,7 @@ const offsetIn = (view: Element, node: Element) =>
   node.getBoundingClientRect().top - view.getBoundingClientRect().top;
 
 export const Timeline = memo(function Timeline({
+  past,
   emptyMessage,
   questions,
   entries,
@@ -1018,6 +1050,7 @@ export const Timeline = memo(function Timeline({
   links,
 }: {
   entries: Entry[];
+  past?: PastTurn[];
   questions?: MailRow[];
   emptyMessage?: string;
   loading: boolean;
@@ -1185,7 +1218,7 @@ export const Timeline = memo(function Timeline({
             Reading timeline…
           </p>
         ) : (
-          !blocks.length && !questions?.length &&
+          !blocks.length && !questions?.length && !past?.length &&
           !unavailable &&
           !pending.length && (
             <p className="timeline-note">
@@ -1194,6 +1227,9 @@ export const Timeline = memo(function Timeline({
           )
         )}
         <Autolinks.Provider value={links}>
+          {!earlier.more && past?.map((turn, i) => turn.kind === "moved"
+            ? <MoveEvent key={i} from={turn.from} to={turn.to}/>
+            : <TimelineBlock key={i} block={{ ...turn, key: "past-" + i }} live={false}/>)}
           {blocks.map((block, i) => (
             <Fragment key={block.key}>
               <TimelineBlock

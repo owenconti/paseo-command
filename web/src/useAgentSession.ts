@@ -15,6 +15,7 @@ import {
 import { useIsPresent } from "framer-motion";
 import type { Outgoing } from "./Composer";
 import type { PermissionDecision } from "./PermissionCard";
+import { moveMarker } from "./threadMove";
 import { withoutProjectStatus } from "./hqContext";
 import { sendBody } from "./sent";
 import { api, errorMessage, retainSnapshot, writeStore } from "./api";
@@ -69,6 +70,7 @@ const sameMessage = (logged: string, sent: string) => {
 };
 
 export type SessionTarget = {
+  moveKey?: string;
   id: string;
   host?: string;
   provider?: string;
@@ -262,9 +264,13 @@ export function useAgentSession(
       const rows = source.source === "timeline"
         ? fromTimeline(source.items)
         : parseTranscript(source.lines, source.assistant);
+      if (agent.moveKey) {
+        const marker = moveMarker(agent.moveKey);
+        return rows.filter((e) => e.kind !== "user" || !e.text.startsWith(marker));
+      }
       return agent.hq ? rows.map((e) => e.kind === "user" ? { ...e, text: withoutProjectStatus(e.text) } : e) : rows;
     },
-    [source, agent.hq],
+    [source, agent.hq, agent.moveKey],
   );
   // Optimistic follow-ups disappear once the timeline reports them: by the
   // message ID they were sent with, or else by their text (an image-only
@@ -290,14 +296,14 @@ export function useAgentSession(
         controller.signal,
       ),
     ).then((message) => {
-      if (!message || controller.signal.aborted) return;
+      if (!message || controller.signal.aborted || (agent.moveKey && message.text.startsWith(moveMarker(agent.moveKey)))) return;
       const text = agent.hq ? withoutProjectStatus(message.text) : message.text;
       setOlderPrompt({ epoch, message: { ...message, text } });
     }).catch(() => {
       // A failed background read leaves the timeline's normal Load earlier action available.
     });
     return () => controller.abort();
-  }, [agent.id, agent.hq, host, epoch, before, olderPrompt?.epoch]);
+  }, [agent.id, agent.hq, agent.moveKey, host, epoch, before, olderPrompt?.epoch]);
   const lastMessage = recent ?? (olderPrompt?.epoch === epoch ? olderPrompt?.message : undefined);
   const userTexts = useMemo(() => userEntries.map((e) => e.text), [userEntries]);
   const userTextsRef = useRef(userTexts);

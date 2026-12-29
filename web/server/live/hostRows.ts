@@ -13,6 +13,7 @@ import type {
   ProjectRecord,
   WorkspaceRecord,
 } from "./client";
+import { MOVE_LABEL } from "../../src/threadMove";
 import { FORK_LABEL } from "../../src/forks/types";
 import { isBackgroundHelperTitle } from "../../src/model/fleet";
 import {
@@ -287,6 +288,7 @@ export function hostRows(input: {
       ...(label(e.agent, HQ_LABEL) === projectId && projectId
         ? { hq: true, botId: label(e.agent, BOT_LABEL) || projectId, name: row.name === "-" ? "HQ" : row.name }
         : title ? { title } : {}),
+      ...(label(e.agent,MOVE_LABEL) ? {moveKey:label(e.agent,MOVE_LABEL)} : {}),
       ...(handoffBot && handoffBot !== "true" ? { handoffBot } : {}),
       ...(child ? { child } : {}),
       ...(subagentsRunning ? { subagentsRunning } : {}),

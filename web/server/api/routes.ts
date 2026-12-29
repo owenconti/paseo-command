@@ -88,6 +88,7 @@ import {
 } from "./reads";
 import { startLive } from "./stream";
 import { mailRoute } from "./mail";
+import { moveContext, moveThread, previewMove } from "./threadMove";
 import { openHQ } from "./hq";
 import { archiveSubagents, subagentTimeline } from "./subagents";
 import { AGENT_COMMANDS, MAX_PROMPT, id } from "./validate";
@@ -223,6 +224,9 @@ export async function handleApi(
       }
       if (parts.length === 1) {
         switch (parts[0]) {
+          case "move-context":
+            result = await moveContext({agent:url.searchParams.get("agent"),host:url.searchParams.get("host"),history:url.searchParams.get("history")==="1"});
+            break;
           case "asks":
             result = replyAsks.status();
             break;
@@ -496,7 +500,10 @@ export async function handleApi(
         changed = c;
       };
       try {
-        if (parts[0] === "dispatch" && parts.length === 1)
+        if (parts.length === 1 && parts[0] === "move-preview") result = await previewMove(body);
+        else if (parts.length === 1 && parts[0] === "move-context" && body.token) result = await moveContext(body);
+        else if (parts.length === 1 && parts[0] === "move-thread") result = await moveThread(body, mark);
+        else if (parts[0] === "dispatch" && parts.length === 1)
           result = await dispatchRoute(body, mark);
         else if (parts[0] === "hq" && parts.length === 1)
           result = await openHQ(body, mark);

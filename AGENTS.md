@@ -201,6 +201,17 @@ and GitHub publication; report the published version and release link.
   preserving other credentials in an atomic owner-only file. Saved values never return to the page.
   The same `settings.json` keeps the Linear workspace (`linearWorkspace`; `GET`/`POST /api/settings`,
   `web/server/settings.ts`), which the page once kept in localStorage and moves into the file on load.
+- **Move to another host…** (conversation header and ⌘K, Command) moves an idle, independent conversation,
+  including a bot’s worker. Pinned bots stay in the project checkout. The `thread-move` plugin on both daemons
+  (Paseo 0.23+, `plugins/thread-move/OVERVIEW.md`) exposes `move_thread` only as a proposal for the calling agent.
+  `GET /api/move-context` reads proposals and destination history. Review and Dismiss are also in ⌘K.
+  `POST /api/move-preview` checks matching GitHub checkouts and provider availability, ranking by running agents
+  then optional host-stats CPU and RAM. Only `POST /api/move-thread` with confirmation copies the approved Git
+  snapshot through owner-only plugin RPC, verifies it in a fresh worktree, saves recent text history on that host,
+  and starts the replacement agent. Keep the source checkout and archive its agent only after verifying the new one.
+  `paseo-command.move` links the new agent to the saved history. Session shows the move between the prior turns
+  and new replies. Tests in `web/server/api/threadMove.test.ts`, `web/e2e/crew.e2e.ts` and `plugins/thread-move/tests`
+  use fake daemons and temporary Git repositories. Run `npm ci`, `npm run typecheck` and `npm test` in the plugin folder.
 - Bots (the user's ask: the old HQ tab blended into Command; called "Bots" in the UI, "HQ" under the hood: the daemon label
   `paseo-command.hq`, `settings.json`'s `hq`, `POST /api/hq`, `web/src/ProjectHQ.tsx`, `web/server/api/hq.ts` and the `hq-*` palette
   ids and CSS stay, so existing leads, prompts and linked projects carry over). There is no HQ tab (`Mode.hq` is gone; a saved

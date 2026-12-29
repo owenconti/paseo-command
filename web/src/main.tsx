@@ -62,6 +62,8 @@ import { BotMemory } from "./BotMemory";
 import { BotSettings } from "./BotSettings";
 import { useBotMemoryCount } from "./botMemoryStore";
 import { getHQConfig, useHQConfigs } from "./hqConfigStore";
+import { MoveThread, type MoveRequest } from "./MoveThread";
+import { moveReason } from "./threadMove";
 import { ArchiveWorkspaceDialog } from "./ArchiveWorkspaceDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
 import {
@@ -445,7 +447,9 @@ function App() {
   const [draftTargets, setDraftTargets] = useState<Record<TabId, DispatchTarget>>({});
   const hqConfigs = useHQConfigs();
   /** A confirming dialog is open: it stays modal. */
-  const confirming = !!archiveWorkspace || !!removeProject || !!hqAction;
+  const [suggestedMove, setSuggestedMove] = useState<MoveRequest | null>(null);
+  const [moveRequest, setMoveRequest] = useState<MoveRequest | null>(null);
+  const confirming = !!moveRequest || !!archiveWorkspace || !!removeProject || !!hqAction;
   useEffect(
     () =>
       onAgentArchived((id, host) => {
@@ -2481,6 +2485,17 @@ function App() {
       permission && (permission.kind === "question" || permission.questions?.length);
     const live = online && !a.stale;
     return [
+      ...(live && suggestedMove?.agent.id === a.id ? [{
+        id:"review-move", group:"Actions", page:"Command" as const, label:"Review move request…",
+        keywords:"agent proposed move host",run:()=>setMoveRequest(suggestedMove),
+      },{
+        id:"dismiss-move", group:"Actions",page:"Command" as const,label:"Dismiss move request",
+        keywords:"decline proposed move host",run:()=>runAppCommand("dismiss-move"),
+      }]:[]),
+      ...(live && !permission && !moveReason(a, workspaceOf(a), hosts, workspaces) ? [{
+        id:"move-thread", group:"Actions", page:"Command" as const, label:"Move to another host…",
+        keywords:"move thread transfer conversation machine checkout worktree", run:()=>setMoveRequest({agent:a}),
+      }] : []),
       ...(lastMessageOpen !== null
         ? [{
             id: "agent-last-message",
@@ -4068,6 +4083,8 @@ function App() {
                   ) : agent ? (
                     <PeersContext.Provider value={peers}>
                       <Session
+                        onMove={setMoveRequest} onProposal={setSuggestedMove}
+                        moveDisabled={moveReason(agent, workspaceOf(agent), hosts, workspaces)}
                         hq={hq}
                         asks={asks[agent.id]}
                         key={agent.id}
@@ -4328,6 +4345,8 @@ function App() {
               >
                 <PeersContext.Provider value={peers}>
                   <Session
+                    onMove={setMoveRequest} onProposal={setSuggestedMove}
+                    moveDisabled={moveReason(tabAgent, tabWs, hosts, workspaces)}
                     active={focused}
                     hq={tiledHQ && tabAgent.hq ? hqSessionFor(tabAgent) : undefined}
                     onOpenFork={(forkId) => openForkTab(tabAgent.id, forkId)}
@@ -4627,6 +4646,18 @@ function App() {
               if (id) openLead(id);
               else showMode("command");
               void refresh();
+            }}
+          />
+        )}
+        {moveRequest && (
+          <MoveThread
+            request={moveRequest}
+            close={() => setMoveRequest(null)}
+            done={async (result) => {
+              setMoveRequest(null);
+              if (result.warning) setNotice(result.warning);
+              await refresh().catch(() => setNotice("Thread moved. Waiting for the host to reconnect."));
+              choose({ type: "agent", id: agentClientId(result.agentId, result.host) });
             }}
           />
         )}

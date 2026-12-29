@@ -33,6 +33,7 @@ export type AppCommand =
   | "manage-linear-key"
   | "manage-typesafe-key"
   | "show-releases"
+  | "dismiss-move"
   | "agent-interrupt"
   | "agent-open-paseo"
   | "agent-archive"

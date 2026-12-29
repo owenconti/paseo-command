@@ -604,3 +604,24 @@
 .presets-list textarea.profiles-notes {
   min-height: 52px;
 }
+
+.move-dialog { width: 510px; }
+.move-dialog fieldset { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.move-dialog label, .move-path, .move-event, .move-event span, .move-request {
+  display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm);
+}
+.move-dialog label { padding: 11px 10px; overflow-wrap: anywhere; cursor: pointer; }
+.move-dialog label + label { border-top: 1px solid var(--line); }
+.move-dialog label:has(:checked) { background: var(--accent-soft); }
+.move-dialog label:has(:disabled) { color: var(--text-3); cursor: default; }
+.move-dialog small { margin-left: auto; text-align: right; color: var(--text-3); font-size: var(--fs-xs); }
+.move-path, .move-event { color: var(--text-3); flex-wrap: wrap; overflow-wrap: anywhere; }
+.move-dialog .move-note, .move-dialog pre { font-size: var(--fs-sm); color: var(--text-3); }
+.move-dialog pre { max-height: 135px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.move-event { padding: 12px 0; line-height: 1.5; }
+.move-event span { color: var(--text-2); font-weight: var(--fw-medium); gap: 5px; }
+.move-request { flex-wrap: wrap; padding: 10px; border-top: 1px solid var(--line); color: var(--text-2); }
+.move-request span { margin-right: auto; }
+.move-dialog label input { width: 15px; height: 15px; flex: 0 0 15px; padding: 0; margin: 0; accent-color: var(--accent); }
+.move-dialog label > span { min-width: 5em; }
+.move-dialog label > small { max-width: 65%; }

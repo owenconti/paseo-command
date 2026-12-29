@@ -2357,3 +2357,52 @@ test("bot mail mentions share the file picker, survive drafts and return inline 
     assert.equal(sent.length,0);
   }finally{await page.context().close()}
 });
+
+test("move thread shows agent proposals, requires file consent and switches to the restored conversation",async()=>{
+  const fleet=structuredClone(dungeon);
+  const a=fleet.agents.find(a=>!a.host && a.workspaceId && a.status==="idle" && !fleet.permissions.some(p=>p.agentId===a.id))!;
+  const ws=fleet.workspaces.find(w=>w.workspaceId===a.workspaceId && !w.host)!;
+  const repo="https://github.com/acme/app";
+  Object.assign(ws,{repo});
+  const host="srv_lab";
+  fleet.hosts.push({serverId:host,label:"bb-1",local:false,status:"online",state:"online"});
+  fleet.projects.push({projectId:"lab",name:"App",host,path:"/lab/app",kind:"git"});
+  fleet.workspaces.push({...ws,host,projectId:"lab",workspaceId:"target",cwd:"/lab/app",...{repo}});
+  const context:any={history:[],proposal:{target:"bb-1",token:"proposal"}};
+  let confirmed=0;
+  const page=await open({fleet,lists:{"move-context":context},accept:(path,body:any)=>{
+    if(path==="/api/move-preview") return {source:"lightbook",repo:"acme/app",provider:"claude",branch:"feature/cards",files:[" M web/src/cards.tsx","?? web/src/cards.test.ts"],head:"12345678",digest:"s",choices:[
+      {label:"bb-1",serverId:host,projectId:"lab",running:0,cpu:16,ram:58},
+      {label:"Worker",serverId:"worker",projectId:"worker",running:3,reason:"claude unavailable"}]};
+    if(path==="/api/move-thread"){
+      assert.equal(body.target,host);
+      assert.equal(body.includeFiles,true);
+      confirmed++;
+      delete context.proposal;
+      context.history=[{kind:"user",text:"Fix these cards"},{kind:"assistant",text:"I’ll keep the icons."},{kind:"moved",from:"lightbook",to:"bb-1"}];
+      Object.assign(a,{id:"moved",host,workspaceId:"target",cwd:"/lab/app",moveKey:"moved-key"});
+      return {agentId:"moved",host};
+    }
+    return true;
+  }});
+  await page.locator(".crew-side-card",{hasText:a.name}).first().click();
+  await page.getByRole("button",{name:"Review move"}).click();
+  await page.getByRole("radio",{name:/bb-1.*running/}).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button",{name:"Move to another host…"}).click();
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  await page.keyboard.press("Meta+k");
+  await palette(page).getByRole("combobox").fill("Move to another host");
+  await palette(page).getByRole("option",{name:/Move to another host/}).click();
+  const dialog=page.getByRole("dialog",{name:"Move to another host"});
+  const go=dialog.getByRole("button",{name:"Move to bb-1"});
+  await go.waitFor();
+  assert.ok(await go.isDisabled());
+  assert.equal(confirmed,0);
+  await dialog.getByRole("checkbox").check();
+  await go.click();
+  await page.locator(".move-event").getByText("bb-1").waitFor();
+  await page.getByText("Fix these cards",{exact:true}).waitFor();
+  assert.equal(confirmed,1);
+  await page.context().close();
+});
