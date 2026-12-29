@@ -5,6 +5,10 @@ import { budget, clean, readProfile, type Profile } from "./profile";
 
 type Api = PluginServerContext["paseo"] & Parameters<typeof readProfile>[0];
 type Server = Pick<PluginServerContext, "paseo" | "host">;
+const READ_MS = 2500;
+const PEER_MS = 1500;
+const EXCERPT_MS = 1500;
+const SESSION_MS = 6500;
 type Host = { api: Api; id: string; label: string };
 const HANDOFF = "paseo-command.handoff";
 
@@ -25,20 +29,23 @@ async function optional<T>(ms: number, read: () => Promise<T>): Promise<T | unde
   }
 }
 
-async function turns(api: Api, id: string, excerpt = false) {
+async function turns(api: Api, id: string, excerpt = false, timeout = READ_MS) {
   const timeline = api.agents.ref(id).timeline;
   const recent: { role: string; text: string }[] = [];
+  const deadline = Date.now() + timeout;
   let cursor: { epoch: string; seq: number } | undefined;
   for (let page = 0; page < (excerpt ? 1 : 3); page++) {
-    const result = await timeline
-      .refetch({
+    const timeoutMs = deadline - Date.now();
+    if (timeoutMs <= 0) break;
+    const result = await optional(timeoutMs, () =>
+      timeline.refetch({
         direction: cursor ? "before" : "tail",
         cursor,
         projection: "projected",
         limit: excerpt ? 50 : 150,
-        timeoutMs: excerpt ? 350 : 600,
-      })
-      .catch(() => undefined);
+        timeoutMs,
+      }),
+    );
     if (!result || result.error || result.staleCursor) break;
     for (const { item } of [...result.entries].reverse()) {
       if (item.type !== "assistant_message" && (excerpt || item.type !== "user_message")) continue;
@@ -63,17 +70,17 @@ function repo(url?: string | null) {
 async function directory(host: Host) {
   const { api } = host;
   const [agents, active, archived] = await Promise.all([
-    optional(750, () =>
+    optional(READ_MS, () =>
       api.agents.list({
         // Dispatched workers can have a parent. Filter ordinary subagents below.
         filter: { includeArchived: true },
         sort: [{ key: "updated_at", direction: "desc" }],
         page: { limit: 200 },
-        timeout: 750,
+        timeout: READ_MS,
       }),
     ),
-    optional(650, () => api.workspaces.list({ page: { limit: 200 } })),
-    optional(650, () => api.workspaces.listArchived({ limit: 100, timeoutMs: 650 })),
+    optional(READ_MS, () => api.workspaces.list({ page: { limit: 200 } })),
+    optional(READ_MS, () => api.workspaces.listArchived({ limit: 100, timeoutMs: READ_MS })),
   ]);
   const workspaces = new Map(
     (archived?.workspaces ?? []).map((w) => [w.workspaceId, { projectId: w.projectId, branch: w.branch }]),
@@ -83,7 +90,7 @@ async function directory(host: Host) {
 }
 
 async function peers(server: Server, address: Address, owned: Api[]) {
-  const list = await optional(300, () => server.paseo.hosts.list());
+  const list = await optional(PEER_MS, () => server.paseo.hosts.list());
   const ids = new Set([address.host, server.host.id]);
   const reads = [];
   for (const h of list?.hosts ?? []) {
@@ -94,7 +101,7 @@ async function peers(server: Server, address: Address, owned: Api[]) {
     reads.push(
       (async () => {
         const opening = server.paseo.hosts.client(id);
-        const api = await optional(450, () => opening);
+        const api = await optional(PEER_MS, () => opening);
         if (!api) {
           // A late connection still belongs to this read.
           void opening.then((late) => late.dispose()).catch(() => {});
@@ -109,6 +116,8 @@ async function peers(server: Server, address: Address, owned: Api[]) {
 }
 
 async function sessions(server: Server, api: Api, address: Address, source: Address, remoteUrl?: string | null) {
+  // Share one deadline across the excerpt queue, even if all 12 calls hang.
+  const deadline = Date.now() + SESSION_MS;
   const owned: Api[] = [];
   try {
     const [local, broker, others] = await Promise.all([
@@ -162,9 +171,11 @@ async function sessions(server: Server, api: Api, address: Address, source: Addr
     await Promise.all(
       Array.from({ length: 4 }, async () => {
         while (next < latest.length) {
+          const timeout = Math.min(EXCERPT_MS, deadline - Date.now());
+          if (timeout <= 0) break;
           const i = next++;
           const { api, id } = latest[i];
-          const messages = await optional(400, () => turns(api, id, true));
+          const messages = await turns(api, id, true, timeout).catch(() => undefined);
           rows[i].lastAssistant = messages?.[0]?.text;
         }
       }),
@@ -190,13 +201,13 @@ export async function context(
   // Paseo 0.23 exposes invokePluginRpc on the daemon client, not its scoped
   // PaseoApi. Prefer a direct read where available, else use Command's snapshot.
   const [profile, recent, work] = await Promise.all([
-    api.invokePluginRpc ? optional(1500, () => readProfile(api, botId, question)) : snapshot,
-    optional(1800, () => turns(api, address.thread)),
+    api.invokePluginRpc ? optional(READ_MS, () => readProfile(api, botId, question)) : snapshot,
+    turns(api, address.thread).catch(() => []),
     sessions(server, api, address, source, remoteUrl).catch(() => []),
   ]);
   return {
     ...(profile?.botId === botId ? { personality: profile.personality, memories: profile.memories } : {}),
-    recentTurns: budget(recent ?? [], 12000).reverse(),
+    recentTurns: budget(recent, 12000).reverse(),
     sessions: work,
   };
 }

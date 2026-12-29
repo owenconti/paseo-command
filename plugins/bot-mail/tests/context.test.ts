@@ -290,3 +290,40 @@ test("a remote recipient reads its own profile and timeline, with worker reports
   assert.equal(result.sessions[0].host, "Office");
   assert.equal(result.sessions[0].kind, "dispatched worker");
 });
+
+test("slow reads survive a second of latency and stalled excerpts share a deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const { api } = fake();
+  const results = run({
+    ...api,
+    invokePluginRpc: async () => {
+      await wait(2000);
+      return { personality: "Concise." };
+    },
+    agents: {
+      list: async () => {
+        await wait(2400);
+        return { entries: Array.from({ length: 12 }, (_, i) => row("worker" + i, i, worker)) };
+      },
+      ref: (id: string) => ({
+        timeline: {
+          refetch: async () => {
+            await wait(id === target.thread || id === "worker11" ? 1100 : 30000);
+            return { entries: [message(id)] };
+          },
+        },
+      }),
+    },
+  });
+  for (let elapsed = 0; elapsed < 6500; elapsed += 100) {
+    t.mock.timers.tick(100);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const result = await results;
+  assert.equal(result.personality, "Concise.");
+  assert.equal(result.recentTurns[0].text, target.thread);
+  assert.equal(result.sessions.length, 12);
+  assert.equal(result.sessions[0].lastAssistant, "worker11");
+  assert.equal(result.sessions[1].lastAssistant, undefined);
+});
