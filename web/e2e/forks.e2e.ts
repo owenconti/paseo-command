@@ -229,15 +229,19 @@ test("select text in a reply shows the pill; Thread then a question creates a fo
   await close();
 });
 
-test("+ Add collects two pieces from different replies into one fork", async () => {
+test("Thread on two selections from different replies creates one fork", async () => {
   const w = world();
   const { page, close } = await open(w);
   await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Add" }).click();
+  await pill(page).getByRole("button", { name: "Thread" }).click();
+  await pane(page).getByText("Each bundle lives in two places.").waitFor();
   await select(page, "GitHub CI workflows");
   await pill(page).getByRole("button", { name: "Thread", exact: true }).click();
+  await pane(page).getByText("GitHub CI workflows").waitFor();
+  assert.equal(w.forks.length, 0);
   await ask(page, "Do these interact?");
   const create = await waitFor(() => w.posts.find((p) => p.path === "/api/agents/a1/forks"));
+  assert.equal(w.forks.length, 1);
   assert.deepEqual(
     create.body.quotes.map((q: { text: string }) => q.text),
     ["Each bundle lives in two places.", "GitHub CI workflows"],
@@ -247,16 +251,19 @@ test("+ Add collects two pieces from different replies into one fork", async () 
   await close();
 });
 
-test("+ Add shows collected pieces as chips, removable, without covering the conversation", async () => {
+test("closing a draft keeps its pieces removable and Start thread reopens it", async () => {
   const w = world();
   const { page, close } = await open(w);
   await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Add" }).click();
+  await pill(page).getByRole("button", { name: "Thread" }).click();
+  await page.getByRole("button", { name: "Close New thread" }).click();
   const tray = page.getByRole("region", { name: "Collected pieces" });
   await tray.getByText("Each bundle lives in two places.").waitFor();
   assert.equal(await pane(page).count(), 0);
   await select(page, "GitHub CI workflows");
-  await pill(page).getByRole("button", { name: "Add" }).click();
+  await pill(page).getByRole("button", { name: "Thread" }).click();
+  await pane(page).getByText("Each bundle lives in two places.").waitFor();
+  await page.getByRole("button", { name: "Close New thread" }).click();
   await tray.getByText("GitHub CI workflows").waitFor();
   await tray.getByRole("button", { name: /Remove “Each bundle/ }).click();
   await tray.getByText("Each bundle lives in two places.").waitFor({ state: "detached" });
@@ -621,7 +628,11 @@ for (const colorScheme of ["light", "dark"] as const) {
       assert.ok(split ? a.x > b.x + b.width / 2 : a.x > b.x + b.width);
       if (split) assert.ok(a.y + a.height <= b.y + 1, "the icons clear the text");
       assert.equal(await bar.innerText(), "");
-      assert.equal(await bar.locator("button[data-tip]").count(), 3);
+      assert.deepEqual(
+        await bar.locator("button").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))),
+        ["Thread", "Answer"],
+      );
+      assert.equal(await bar.locator("button[data-tip]").count(), 2);
       assert.equal(await pill(page).count(), 0);
       if (process.env.FORK_SHOTS) await page.screenshot({ path: `${process.env.FORK_SHOTS}/${colorScheme}-${split ? "split" : "wide"}.png` });
       const button = bar.getByRole("button", { name, exact: true });
@@ -636,13 +647,12 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.mouse.down();
       await page.mouse.up();
     };
-    await moveToAction(FIRST, "Add", false);
-    await page.getByRole("region", { name: "Collected pieces" }).getByText(FIRST).waitFor();
-    await moveToAction(SECOND, "Thread", false);
+    await moveToAction(FIRST, "Thread", false);
     await pane(page).getByText("New thread").waitFor();
+    await page.setViewportSize({ width: 1140, height: 1050 });
+    await moveToAction(SECOND, "Thread", true);
     await pane(page).getByText(SECOND).waitFor();
     await pane(page).getByText(FIRST).waitFor();
-    await page.setViewportSize({ width: 1140, height: 1050 });
     await moveToAction(SECOND, "Answer", true);
     await page.getByRole("textbox", { name: `Answer to “${SECOND}”` }).waitFor();
     // The answer field grows the composer and the pinned timeline scrolls.
@@ -654,7 +664,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await pill(page).waitFor();
     await paragraph(page, SECOND).hover();
     assert.equal(await bar.count(), 0);
-    assert.deepEqual(await pill(page).locator("button").allTextContents(), ["Thread", "Add", "Answer"]);
+    assert.deepEqual(await pill(page).locator("button").allTextContents(), ["Thread", "Answer"]);
     if (process.env.FORK_SHOTS) await page.screenshot({ path: `${process.env.FORK_SHOTS}/${colorScheme}-selection.png` });
     assert.deepEqual(errors, []);
     await close();
@@ -678,7 +688,8 @@ test("hover clears on leaving or scrolling and excludes live replies", async () 
 test("New thread in the palette opens collected pieces through the old search terms", async () => {
   const { page, close } = await open(world());
   await paragraph(page, FIRST).hover();
-  await hoverBar(page).getByRole("button", { name: "Add" }).click();
+  await hoverBar(page).getByRole("button", { name: "Thread" }).click();
+  await page.getByRole("button", { name: "Close New thread" }).click();
   await page.keyboard.press("Meta+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await palette.getByRole("combobox").fill("ask question");
@@ -706,7 +717,7 @@ test("hover targets the individual Markdown block and quotes only the chosen lis
     const a = (await bar.boundingBox())!;
     assert.ok(Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 3, selector);
   }
-  await bar.getByRole("button", { name: "Add" }).click();
-  await page.getByRole("region", { name: "Collected pieces" }).getByText("Second item", { exact: true }).waitFor();
+  await bar.getByRole("button", { name: "Thread" }).click();
+  await pane(page).getByText("Second item", { exact: true }).waitFor();
   await close();
 });

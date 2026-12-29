@@ -247,7 +247,6 @@ export function useReplyForks(
     draftColour,
     shown: onOpenFork ? null : shown,
     busy,
-    add,
     askAbout,
     removeCollected: (i: number) => removeForkDraftQuote(agent.id, i),
     ask,

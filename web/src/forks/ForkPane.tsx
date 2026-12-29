@@ -122,7 +122,7 @@ function Question({
         <p className="timeline-note">
           {collected.length
             ? `Send a message to start a thread about ${collected.length === 1 ? "this piece" : "these pieces"}. The thread includes the conversation up to here.`
-            : "Hover over a reply or highlight text, then choose Thread or Add."}
+            : "Hover over a reply or highlight text, then choose Thread."}
         </p>
       </div>
       <footer className="fork-footer">

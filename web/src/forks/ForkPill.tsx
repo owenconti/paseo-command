@@ -1,7 +1,7 @@
 /** Actions on a settled reply: icons beside a hovered block, or a labelled
  *  pill for a text selection or a block explicitly picked with a click. */
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { MessagesSquare, Plus, Reply } from "lucide-react";
+import { MessagesSquare, Reply } from "lucide-react";
 import { quoteFromSelection } from "./anchor";
 import { BLOCK, markPick, offsetsIn, rangeIn, replyFor, replyOf } from "./marks";
 import type { Quote } from "./types";
@@ -55,7 +55,7 @@ function column(root: HTMLElement, reply: HTMLElement) {
 function beside(root: HTMLElement, block: HTMLElement) {
   const view = column(root, block);
   const rect = block.getBoundingClientRect();
-  const width = 84,
+  const width = 58,
     height = 30;
   const gutter = rect.right + 6 + width <= view.right;
   const right = gutter ? rect.right + 6 + width : Math.min(rect.right, view.right);
@@ -96,7 +96,7 @@ function place(root: HTMLElement, reply: HTMLElement, range: Range): Chosen | nu
   return {
     quote,
     top: Math.max(view.top, Math.min(at.bottom + 6, view.bottom - 36)) - view.y,
-    left: Math.max(4, Math.min(at.left, view.right - 256) - view.x),
+    left: Math.max(4, Math.min(at.left, view.right - 192) - view.x),
   };
 }
 
@@ -104,13 +104,11 @@ export function ForkPill({
   root,
   supported,
   onAsk,
-  onAdd,
   onAnswer,
 }: {
   root: RefObject<HTMLElement | null>;
   supported: boolean;
   onAsk: (q: Quote) => void;
-  onAdd: (q: Quote) => void;
   onAnswer: (q: Quote) => void;
 }) {
   const [selected, setSelected] = useState<Chosen | null>(null);
@@ -244,10 +242,9 @@ export function ForkPill({
       label: "Thread",
       Icon: MessagesSquare,
       run: onAsk,
-      tip: "Start a side thread",
+      tip: "Include this piece in a side thread",
       disabled: !supported,
     },
-    { label: "Add", Icon: Plus, run: onAdd, tip: "Add to collected pieces", disabled: !supported },
     {
       label: "Answer",
       Icon: Reply,

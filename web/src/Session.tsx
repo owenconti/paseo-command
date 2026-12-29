@@ -884,7 +884,6 @@ export function SessionView({
         root={root}
         supported={forks.supported}
         onAsk={forks.askAbout}
-        onAdd={forks.add}
         onAnswer={(q) => setAnswerQuote({ text: q.text, at: Date.now() })}
       />
       {forks.shown && (
