@@ -476,7 +476,7 @@ test("a bot keeps its avatar through edits, new threads, clears and resets, and 
   // Instructions leave the look alone, and a look leaves the instructions alone.
   await post("hq", { projectId: p, replace: made.data.agentId, edit: true, instructions: "Be brief." });
   assert.deepEqual(await saved(), avatar);
-  const blue = { ...avatar, o: { hue: 250 } };
+  const blue = { ...avatar, o: { hue: 250, head: "cloud", body: false, arms: false, feet: false } };
   const edited = await post("hq", { projectId: p, replace: made.data.agentId, edit: true, avatar: blue });
   assert.deepEqual(edited.data.hq[key], { instructions: "Be brief.", avatar: blue });
   local.touch(made.data.agentId, { status: "idle" });

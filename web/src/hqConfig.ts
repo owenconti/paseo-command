@@ -52,7 +52,7 @@ const cleanStr = (v: unknown, max: number): string | undefined => {
   return trimmed;
 };
 
-/** An avatar's recipe as saved: a seed, a roll and at most 64 changes, each a number or a short word. What a change means
+/** An avatar's recipe as saved: a seed, a roll and at most 64 changes, each a number, toggle or short word. What a change means
  *  is the package's to say (it ignores those it doesn't know), so a newer version's parts are kept. */
 export function cleanAvatar(raw: unknown): Recipe | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
@@ -64,7 +64,11 @@ export function cleanAvatar(raw: unknown): Recipe | undefined {
   if (roll) out.mix = roll;
   if (o && typeof o === "object" && !Array.isArray(o)) {
     const changes = Object.entries(o)
-      .filter(([key, value]) => /^[a-zA-Z][a-zA-Z0-9]{0,31}$/.test(key) && (Number.isFinite(value) || cleanStr(value, 64) !== undefined))
+      .filter(
+        ([key, value]) =>
+          /^[a-zA-Z][a-zA-Z0-9]{0,31}$/.test(key) &&
+          (typeof value === "boolean" || Number.isFinite(value) || cleanStr(value, 64) !== undefined),
+      )
       .slice(0, 64);
     if (changes.length) out.o = Object.fromEntries(changes);
   }
