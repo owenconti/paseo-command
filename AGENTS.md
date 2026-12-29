@@ -702,17 +702,20 @@ and GitHub publication; report the published version and release link.
   all, on the tabs' row with Open Paseo agent and the diff stat. Its controls are the pages' `.page-btn` set (`pages.css`: one compact
   height, quiet outlines, `.solid` for the one primary): Merge is filled only once it can merge (`mergeLeads` in `merge.ts`), else Review
   is, and an administrator's merge past unmet requirements says "(bypass)". The Merge section lists the actions as small quiet buttons
-  with short labels (`shortActionLabel`; ⋯ and ⌘K keep `actionLabel`'s). Merge and auto-merge confirm in a panel beneath: the allowed methods (the last used per repository while still allowed, else the
+  with short labels (`shortActionLabel`; ⋯ and ⌘K keep `actionLabel`'s). On a merge-queue branch, Merge when ready, ⋯ and ⌘K
+  enqueue a ready PR immediately. While requirements are pending they enable auto-merge in one click (`auto-queue`, no method
+  or commit text), then offer Disable auto-merge where permitted. If unavailable, the header shows the disabled button with
+  the blocker and the menus omit the action. Outside the queue, merge and auto-merge confirm in a panel beneath with the allowed methods (the last used per repository while still allowed, else the
   first; `github:mergeMethod` in localStorage), the commit title and message for merge and squash (GitHub's,
   editable), delete the branch after merging (offered where the token may and the repository doesn't already; remembered,
   `github:deleteBranchAfterMerge`), and for an administrator past unmet requirements the reasons and a bypass box; ⌘↩ confirms. Close
   confirms in a panel with an optional comment, posted first. Update branch merges or rebases when behind. Writes (`POST /api/github/m/merge|autoMerge|queue|ready|updateBranch|state|deleteBranch`,
   GraphQL mutations by the PR's node id at the head read, `expectedHeadOid`; `deleteBranch` reads the PR itself and deletes only its head
-  branch once merged or closed, where `viewerCanDeleteHeadRef`): ready/draft, auto-merge off, the queue, reopen shown at once and put back
+  branch once merged or closed, where `viewerCanDeleteHeadRef`): ready/draft, auto-merge off, queue actions including auto-merge, reopen shown at once and put back
   with a notice if GitHub refuses; a merge, close and update branch wait for GitHub's answer. Afterwards the PR, the lists and counts are
   asked again, and the server forgets its lookups of the PR (`forgetPullRequest` in `links.ts`) and the page its (`resetLinkCache`), so
   the header chip, the map's medallions and auto-merge seal follow as soon as Paseo's or GitHub's facts do. ⌘K has each (`github-merge`,
-  a merge and auto-merge once per allowed method), only when it applies. Then Checks: the count, then each check run and status, failing, then pending,
+  one queue action or direct merge and auto-merge per allowed method), only when it applies. Then Checks: the count, then each check run and status, failing, then pending,
   then passing and skipped (folded behind "Show N passing" past five), with its workflow or app, how long it took (or "running for …")
   and its details opening as links do (your default browser). The diff
   (`DiffView.tsx`): files by directory beside it (its inner edge resizes the list, `ResizeEdge`: drag, ←/→, double-click for the default;

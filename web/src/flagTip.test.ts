@@ -54,6 +54,15 @@ test("a flag's card says when auto-merge is on", () => {
   assert.equal(flagTip("ci-green", { ...pr, state: "merged", autoMerge: {} }).autoMerge, "");
 });
 
+test("auto-merge describes the queue even when GitHub returns a method", () => {
+  const waiting = { ...pr, queue: { enabled: true, queued: false } };
+  assert.equal(
+    flagTip("ci-running", { ...waiting, autoMerge: { method: "squash", by: "owen" } }).autoMerge,
+    "Auto-merge on, turned on by owen. GitHub will add it to the merge queue once its requirements pass.",
+  );
+  assert.equal(flagTip("ci-green", { ...pr, queue: { enabled: true, queued: true }, autoMerge: {} }).autoMerge, "Auto-merge on. In the merge queue.");
+});
+
 test("a workspace's card on the Overworld says its PR, flags, Probe and auto-merge in place of medallions", () => {
   assert.deepEqual(workspacePrLines(["CI failing", "Approved", "bug"], pr, { state: "approved" }), [
     "#7 · Split the tests",

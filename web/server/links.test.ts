@@ -156,6 +156,9 @@ test("auto-merge comes from Paseo's GitHub facts, else GitHub's autoMergeRequest
       ?.autoMerge,
     { method: "rebase", by: "bot" },
   );
+  const waiting = prFromGraphql({ url: URL_, number: 1, title: "t", state: "OPEN", isMergeQueueEnabled: true, autoMergeRequest: { mergeMethod: null } });
+  assert.deepEqual(waiting?.queue, { enabled: true, queued: false });
+  assert.deepEqual(waiting?.autoMerge, {});
   assert.equal(prFromGraphql({ url: URL_, number: 1, title: "t", state: "OPEN", autoMergeRequest: null })?.autoMerge, undefined);
 });
 

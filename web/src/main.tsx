@@ -267,6 +267,7 @@ function ActivityBadge() {
 const PR_ACTION_WORDS: Record<MergeAction["kind"], string> = {
   merge: "merge squash rebase commit land ship confirm",
   auto: "auto-merge automerge auto merge when ready checks pass enable",
+  "auto-queue": "auto-merge automerge enable merge queue enqueue when ready checks reviews pass",
   "auto-off": "auto-merge automerge disable turn off cancel stop",
   queue: "merge queue enqueue add when ready land",
   dequeue: "merge queue dequeue remove leave",

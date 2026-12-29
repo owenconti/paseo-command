@@ -294,7 +294,7 @@ export function installFakeGithub(opts: { enabled?: boolean; token?: string | nu
         Object.assign(pr, { state: "MERGED", mergedAt: now, closedAt: now, mergedBy: { login: fake.viewer.login }, autoMergeRequest: null, isInMergeQueue: false, mergeQueueEntry: null });
         return { pullRequest: { state: "MERGED", merged: true } };
       case "enablePullRequestAutoMerge":
-        pr.autoMergeRequest = { mergeMethod: vars.method, enabledAt: now, enabledBy: { login: fake.viewer.login } };
+        pr.autoMergeRequest = { mergeMethod: vars.method ?? null, enabledAt: now, enabledBy: { login: fake.viewer.login } };
         break;
       case "disablePullRequestAutoMerge":
         pr.autoMergeRequest = null;

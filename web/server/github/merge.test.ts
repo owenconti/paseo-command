@@ -187,6 +187,28 @@ test("auto-merge turns on with a method and off; the read says how and who", asy
   assert.equal((await read()).merge.autoMerge, null);
 });
 
+test("a blocked PR can enable auto-merge into the queue without a method or commit text", async () => {
+  fake.prs.set("owen/app#7", fakePr({ number: 7, isMergeQueueEnabled: true, mergeStateStatus: "BLOCKED" }));
+  fake.rules.set("owen/app:main", [prRule([])]);
+  assert.equal((await write("autoMerge", { ...pr7, enable: true, headSha: SHA })).status, 200);
+  assert.deepEqual(fake.writes, [{ mutation: "enablePullRequestAutoMerge", vars: { id: "PR_7", sha: SHA } }]);
+  const query = (fake.calls.at(-1)!.body as { query: string }).query;
+  assert.doesNotMatch(query, /mergeMethod|commitHeadline|commitBody/);
+  assert.match(query, /expectedHeadOid/);
+  const { merge } = await read();
+  assert.deepEqual(merge.autoMerge, { by: { login: "me" }, at: "2026-10-31T12:00:00Z" });
+  assert.equal(merge.queue, null);
+  assert.deepEqual(mergeOf({ isMergeQueueEnabled: true, autoMergeRequest: {} }).autoMerge, {});
+  assert.equal((await write("autoMerge", { ...pr7, enable: false })).status, 200);
+  assert.equal(fake.writes.at(-1)!.mutation, "disablePullRequestAutoMerge");
+  assert.equal((await read()).merge.autoMerge, null);
+});
+
+test("outside the queue, auto-merge still requires an allowed method", async () => {
+  assert.equal((await write("autoMerge", { ...pr7, enable: true, headSha: SHA })).status, 400);
+  assert.equal(fake.writes.length, 0);
+});
+
 test("the merge queue: added and removed", async () => {
   fake.prs.set("owen/app#7", fakePr({ number: 7, isMergeQueueEnabled: true }));
   await write("queue", { ...pr7, action: "add", headSha: SHA });
@@ -260,7 +282,8 @@ test("merge-box inputs are checked field by field", () => {
     ["merge", { ...pr7, method: "merge", headSha: SHA, admin: true }],
     ["merge", { ...pr7, prId: "PR 7; drop", method: "merge", headSha: SHA }],
     ["merge", { repo: "../x", number: 7, prId: "PR_7", method: "merge", headSha: SHA }],
-    ["autoMerge", { ...pr7, enable: true }],
+    ["autoMerge", { ...pr7, enable: true, title: "No method" }],
+    ["autoMerge", { ...pr7, enable: true, method: "octopus" }],
     ["autoMerge", { ...pr7, enable: false, method: "merge" }],
     ["autoMerge", { ...pr7, enable: "yes", method: "merge" }],
     ["queue", { ...pr7, action: "jump" }],

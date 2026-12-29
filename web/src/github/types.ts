@@ -304,8 +304,8 @@ export type PrMerge = {
   autoMergeAllowed: boolean;
   canEnableAutoMerge: boolean;
   canDisableAutoMerge: boolean;
-  /** On: GitHub merges it once its requirements pass; how, who turned it on and when. */
-  autoMerge: { method: MergeMethod; by?: Person; at?: string } | null;
+  /** GitHub may omit the method when the base branch uses a merge queue. */
+  autoMerge: { method?: MergeMethod; by?: Person; at?: string } | null;
   /** The base branch merges through a merge queue; the PR's place in it, while queued. */
   queueRequired: boolean;
   queue: { state: QueueEntryState; position?: number } | null;

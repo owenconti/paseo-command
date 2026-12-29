@@ -72,6 +72,7 @@ export function blockers(pr: PrDetail): Blocker[] {
 export type MergeAction =
   | { kind: "merge"; method: MergeMethod }
   | { kind: "auto"; method: MergeMethod }
+  | { kind: "auto-queue" }
   | { kind: "auto-off" }
   | { kind: "queue" }
   | { kind: "dequeue" }
@@ -82,7 +83,7 @@ export type MergeAction =
   | { kind: "reopen" }
   | { kind: "delete-branch" };
 
-export const MERGE_ACTION_KINDS: MergeAction["kind"][] = ["merge", "auto", "auto-off", "queue", "dequeue", "ready", "draft", "update", "close", "reopen", "delete-branch"];
+export const MERGE_ACTION_KINDS: MergeAction["kind"][] = ["merge", "auto", "auto-queue", "auto-off", "queue", "dequeue", "ready", "draft", "update", "close", "reopen", "delete-branch"];
 
 /** An administrator's merge past unmet requirements (GitHub's "bypass rules"); never past conflicts or a draft. */
 export function adminMerge(pr: PrDetail): boolean {
@@ -104,8 +105,8 @@ export function canAutoMerge(pr: PrDetail): boolean {
     m.autoMergeAllowed &&
     m.canEnableAutoMerge &&
     !m.autoMerge &&
-    !m.queueRequired &&
-    m.methods.length > 0 &&
+    !m.queue &&
+    (m.queueRequired || m.methods.length > 0) &&
     !mergeableNow(pr) &&
     m.status !== "dirty" &&
     m.status !== "draft" &&
@@ -115,17 +116,19 @@ export function canAutoMerge(pr: PrDetail): boolean {
 
 /**
  * Every action that applies to it now, in the order the ⋯ menu lists them.
- * `method` is the merge method chosen; a merge or auto-merge only by one
- * the PR allows (none when it allows none).
+ * Direct merges use an allowed method. The queue chooses its own.
  */
 export function mergeActions(pr: PrDetail, chosen: MergeMethod | null): MergeAction[] {
   const m = pr.merge;
   const out: MergeAction[] = [];
   const method = chosen && m.methods.includes(chosen) ? chosen : m.methods[0];
   if (canMergeNow(pr) && method) out.push({ kind: "merge", method });
-  if (m.queueRequired && pr.state === "open" && m.canMerge && !m.queue && pr.mergeable !== "conflicting") out.push({ kind: "queue" });
+  if (m.queueRequired && mergeableNow(pr) && m.canMerge && !m.queue) out.push({ kind: "queue" });
   if (m.queue && m.canMerge && live(pr)) out.push({ kind: "dequeue" });
-  if (canAutoMerge(pr) && method) out.push({ kind: "auto", method });
+  if (canAutoMerge(pr)) {
+    if (m.queueRequired) out.push({ kind: "auto-queue" });
+    else if (method) out.push({ kind: "auto", method });
+  }
   if (m.autoMerge && m.canDisableAutoMerge && live(pr)) out.push({ kind: "auto-off" });
   if (pr.state === "draft" && m.canUpdate) out.push({ kind: "ready" });
   if (live(pr) && m.status === "behind" && m.canUpdateBranch) out.push({ kind: "update", method: "merge" }, { kind: "update", method: "rebase" });
@@ -143,6 +146,8 @@ export function actionLabel(a: MergeAction, pr: Pick<PrDetail, "headRef">): stri
       return `${METHOD_BUTTON[a.method]}…`;
     case "auto":
       return `Enable auto-merge (${METHOD_WORDS[a.method]})…`;
+    case "auto-queue":
+      return "Merge when ready (enable auto-merge into the merge queue)";
     case "auto-off":
       return "Disable auto-merge";
     case "queue":
@@ -174,6 +179,7 @@ export function shortActionLabel(a: MergeAction, pr: PrDetail): string {
       return `${mergeButton(pr, a.method)}…`;
     case "auto":
       return "Auto-merge…";
+    case "auto-queue":
     case "queue":
       return "Merge when ready";
     case "dequeue":

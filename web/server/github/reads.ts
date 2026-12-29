@@ -940,7 +940,7 @@ export function mergeOf(p: Raw, rules: BranchRules = { methods: null }): PrMerge
     autoMergeAllowed: repo.autoMergeAllowed === true,
     canEnableAutoMerge: p.viewerCanEnableAutoMerge === true,
     canDisableAutoMerge: p.viewerCanDisableAutoMerge === true,
-    autoMerge: auto && autoMethod ? { method: autoMethod, ...(autoBy ? { by: autoBy } : {}), ...(when(auto.enabledAt) ? { at: when(auto.enabledAt) } : {}) } : null,
+    autoMerge: auto ? { ...(autoMethod ? { method: autoMethod } : {}), ...(autoBy ? { by: autoBy } : {}), ...(when(auto.enabledAt) ? { at: when(auto.enabledAt) } : {}) } : null,
     queueRequired: p.isMergeQueueEnabled === true,
     queue:
       entry && QUEUE_STATES.includes(entryState)

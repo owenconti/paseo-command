@@ -93,7 +93,7 @@ const SCOPE_HINT: Record<PrScope, string> = {
   involved: "Open pull requests you're assigned, mentioned in or have commented on",
 };
 
-/** The merge box's actions for ⌘K: a merge and auto-merge once for each allowed method, the one last used first. */
+/** The merge box's actions for ⌘K: one entry for the queue, direct merges and auto-merges per allowed method. */
 function prActions(pr: PrDetail): { key: string; label: string; action: MergeAction }[] {
   const first = mergeMethodFor(pr.repo, pr.merge.methods);
   const methods = pr.merge.methods.filter((m) => m === first).concat(pr.merge.methods.filter((m) => m !== first));

@@ -42,8 +42,10 @@ export function flagTip(flag: MapFlag, pr: PullRequest | null | undefined, probe
 export function autoMergeLine(pr: PullRequest | null | undefined) {
   const on = pr?.autoMerge;
   if (!on || (pr.state !== "open" && pr.state !== "draft")) return "";
-  const how = on.method ? ` (${on.method})` : "";
   const by = on.by ? `, turned on by ${on.by}` : "";
+  if (pr.queue?.enabled)
+    return `Auto-merge on${by}. ${pr.queue.queued ? "In the merge queue." : "GitHub will add it to the merge queue once its requirements pass."}`;
+  const how = on.method ? ` (${on.method})` : "";
   return `Auto-merge on${how}${by}: merges once its checks and reviews pass.`;
 }
 

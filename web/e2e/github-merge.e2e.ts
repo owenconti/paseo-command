@@ -379,6 +379,68 @@ test("Blocked: it says why; auto-merge turns on with a method and, refused off, 
   }
 });
 
+test("Merge when ready waits for checks via auto-merge, including from the palette", async () => {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const prs = SAMPLES();
+  const pending = { queueRequired: true, status: "blocked" } as const;
+  prs.set(50, pr(50, "Queue after CI", { checkRuns: [{ name: "merge-gate / pass", state: "pending" }] }, pending));
+  prs.set(51, pr(51, "Queue unavailable", { reviewDecision: "review" }, { ...pending, autoMergeAllowed: false }));
+  const refuse = new Set<string>();
+  const writes = await setUp(page, prs, refuse);
+  try {
+    await page.goto(app.url);
+    await openPr(page, 50);
+    const header = page.locator(".gh-merge-anchor");
+    const button = header.getByRole("button", { name: "Merge when ready" });
+    const disable = header.getByRole("button", { name: "Disable auto-merge" });
+    const label = "Merge when ready (enable auto-merge into the merge queue)";
+    assert.equal(await button.getAttribute("class"), "page-btn");
+    await page.locator(".gh-tabs .page-btn.solid", { hasText: "Review" }).waitFor();
+    assert.deepEqual((await paletteLabels(page, "Merge when ready")).filter((l) => l.startsWith("Merge when ready")), [label]);
+    await header.getByRole("button", { name: "More actions for this pull request" }).click();
+    await page.getByRole("menuitem", { name: label }).waitFor();
+    await page.keyboard.press("Escape");
+
+    // Hold the response until the optimistic state is visible.
+    const response = Promise.withResolvers<void>();
+    await page.route("**/api/github/m/autoMerge", async (route) => {
+      await response.promise;
+      await route.fallback();
+    }, { times: 1 });
+    try {
+      await button.click();
+      await disable.waitFor({ timeout: 5000 });
+    } finally {
+      response.resolve();
+    }
+    await page.locator(".toast", { hasText: "Auto-merge is on for #50. GitHub will add it to the merge queue" }).waitFor();
+    assert.equal(await page.locator(".gh-merge-panel").count(), 0);
+    const enable = { name: "autoMerge", body: { repo: "acme/atlas", number: 50, prId: "PR_50", enable: true, headSha: SHA } };
+    assert.deepEqual(writes, [enable]);
+    await page.locator(".gh-merge-section .auto", { hasText: /Auto-merge is on, turned on by .*GitHub will add it to the merge queue/ }).waitFor();
+    await disable.click();
+    await page.locator(".toast", { hasText: "Auto-merge is off for #50." }).waitFor();
+    assert.equal(writes.at(-1)!.body.enable, false);
+
+    // A rejected palette write rolls the optimistic change back.
+    refuse.add("autoMerge:true");
+    await (await palette(page, "Merge when ready")).getByRole("option", { name: label }).click();
+    await page.locator(".toast", { hasText: "Couldn’t enable auto-merge" }).waitFor();
+    assert.deepEqual(writes.at(-1), enable);
+    await button.waitFor();
+
+    await openPr(page, 51);
+    assert.equal(await button.isDisabled(), true);
+    assert.equal(await button.getAttribute("data-tip"), "Review required.");
+    assert.ok(!(await paletteLabels(page, "Merge when ready")).some((l) => l.startsWith("Merge when ready")));
+    assert.equal(await page.locator(".gh-merge-section").getByRole("button", { name: "Merge when ready" }).count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
 test("Ready for review, update branch, the merge queue, close with a comment and reopen", async () => {
   const context = await newContext(browser);
   const page = await context.newPage();

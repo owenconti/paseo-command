@@ -190,11 +190,11 @@ export function checkWrite<N extends GithubWriteName>(name: N, raw: unknown): Gi
         for (const k of ["method", "headSha", "title", "message"]) if (o[k] !== undefined) throw invalid(`Unexpected field ${k}`);
         return { ...prOf(o), enable: false } as GithubWriteInputs[N];
       }
-      const m = method(o.method);
+      const m = o.method === undefined ? undefined : method(o.method);
       return {
         ...prOf(o),
         enable: true,
-        method: m,
+        ...(m ? { method: m } : {}),
         ...(o.headSha !== undefined ? { headSha: sha(o.headSha) } : {}),
         ...commitText(o, m),
       } as GithubWriteInputs[N];
@@ -364,22 +364,35 @@ export async function githubWrite(name: GithubWriteName, raw: unknown): Promise<
     }
     case "autoMerge": {
       const w = checkWrite("autoMerge", raw);
-      if (w.enable) await allowedMethod(w.repo, w.number, w.method!);
-      if (w.enable)
+      if (!w.enable) {
+        await graphql(`mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { pullRequest { id } } }`, { id: w.prId }, true);
+      } else if (!w.method) {
+        // Only the queue chooses its own method and commit text.
+        const pr = await readPr(w.repo, w.number);
+        if (pr.id !== w.prId || !pr.merge.queueRequired) throw invalid("A merge method is required outside the merge queue");
+        await graphql(
+          `mutation($id: ID!, $sha: GitObjectID) {
+            enablePullRequestAutoMerge(input: { pullRequestId: $id, expectedHeadOid: $sha }) { pullRequest { id } }
+          }`,
+          { id: w.prId, ...(w.headSha ? { sha: w.headSha } : {}) },
+          true,
+        );
+      } else {
+        await allowedMethod(w.repo, w.number, w.method);
         await graphql(
           `mutation($id: ID!, $method: PullRequestMergeMethod!, $sha: GitObjectID, $title: String, $body: String) {
             enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $sha, commitHeadline: $title, commitBody: $body }) { pullRequest { id } }
           }`,
           {
             id: w.prId,
-            method: METHOD[w.method!],
+            method: METHOD[w.method],
             ...(w.headSha ? { sha: w.headSha } : {}),
             ...(w.title !== undefined ? { title: w.title } : {}),
             ...(w.message !== undefined ? { body: w.message } : {}),
           },
           true,
         );
-      else await graphql(`mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { pullRequest { id } } }`, { id: w.prId }, true);
+      }
       forgetMerged(w.repo, w.number);
       return { ok: true };
     }

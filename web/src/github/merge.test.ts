@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionKey, actionLabel, blockers, mergeActions, mergeMethodFor, rememberMergeMethod } from "./merge";
+import { actionKey, actionLabel, blockers, mergeActions, mergeLeads, mergeMethodFor, rememberMergeMethod, shortActionLabel } from "./merge";
 import type { PrDetail, PrMerge } from "./types";
 
 const merge = (m: Partial<PrMerge> = {}): PrMerge => ({
@@ -70,6 +70,37 @@ test("auto-merge on: disable it; a merge queue: merge when ready, then remove", 
   assert.deepEqual(kinds(pr({}, { status: "blocked", autoMerge: { method: "merge" } })), ["auto-off", "draft", "close"]);
   assert.deepEqual(kinds(pr({}, { queueRequired: true })), ["queue", "draft", "close"]);
   assert.deepEqual(kinds(pr({}, { queueRequired: true, queue: { state: "queued", position: 1 } })), ["dequeue", "close"]);
+});
+
+test("Merge when ready queues only a ready PR, otherwise it enables auto-merge without a method", () => {
+  const ready = pr({}, { queueRequired: true, methods: [] });
+  assert.equal(kinds(ready)[0], "queue");
+  assert.equal(mergeLeads(ready, null), true);
+  const waiting = { queueRequired: true, status: "blocked" } as const;
+  const pending = pr({ checkRuns: [{ name: "merge-gate / pass", state: "pending" }] }, { ...waiting, methods: [] });
+  assert.deepEqual(kinds(pending), ["auto-queue", "draft", "close"]);
+  assert.equal(mergeLeads(pending, null), false);
+  const action = mergeActions(pending, null)[0]!;
+  assert.equal(shortActionLabel(action, pending), "Merge when ready");
+  assert.equal(actionLabel(action, pending), "Merge when ready (enable auto-merge into the merge queue)");
+  assert.deepEqual(kinds(pr({ reviewDecision: "review" }, { ...waiting, canMergeAsAdmin: true })), ["auto-queue", "draft", "close"]);
+  assert.deepEqual(kinds(pr({}, { ...waiting, autoMerge: {} })), ["auto-off", "draft", "close"]);
+  assert.deepEqual(kinds(pr({}, { ...waiting, queue: { state: "queued" } })), ["dequeue", "close"]);
+});
+
+test("a queue with auto-merge unavailable has no enqueue action while blocked", () => {
+  const waiting = { queueRequired: true, status: "blocked" } as const;
+  for (const p of [
+    pr({}, { ...waiting, autoMergeAllowed: false }),
+    pr({}, { ...waiting, canEnableAutoMerge: false }),
+    pr({ mergeable: "conflicting" }, waiting),
+    pr({}, { ...waiting, status: "dirty" }),
+    pr({}, { ...waiting, status: "draft" }),
+  ]) {
+    assert.deepEqual(kinds(p), ["draft", "close"]);
+    assert.equal(mergeLeads(p, null), false);
+    assert.ok(blockers(p).some((b) => b.level === "block"));
+  }
 });
 
 test("merged or closed: reopen a closed one, delete the branch where the token may; nothing without permission", () => {

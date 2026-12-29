@@ -251,14 +251,15 @@ export function queueFromRuntime(
     const facts = raw as Record<string, unknown> | null | undefined;
     if (!facts || typeof facts !== "object") continue;
     if (facts.forge !== undefined && facts.forge !== "github") continue;
-    const { isMergeQueueEnabled: enabled, isInMergeQueue: queued } = facts;
-    if (typeof enabled !== "boolean" && typeof queued !== "boolean") continue;
-    return {
-      enabled: enabled === true || queued === true,
-      queued: queued === true,
-    };
+    const queue = queueFlags(facts);
+    if (queue) return queue;
   }
   return undefined;
+}
+
+function queueFlags({ isMergeQueueEnabled: enabled, isInMergeQueue: queued }: Record<string, unknown>): MergeQueue | undefined {
+  if (typeof enabled !== "boolean" && typeof queued !== "boolean") return undefined;
+  return { enabled: enabled === true || queued === true, queued: queued === true };
 }
 
 /** GitHub's `autoMergeRequest` (Paseo's facts or GitHub's), or undefined when it's off. */
@@ -392,7 +393,7 @@ export function repoCoordinates(repo: string | undefined | null) {
   return { owner: m[1]!, name: m[2]!.replace(/\.git$/, "") };
 }
 
-const PR_FIELDS = `number title state isDraft url body reviewDecision mergeable
+const PR_FIELDS = `number title state isDraft url body reviewDecision mergeable isMergeQueueEnabled isInMergeQueue
   autoMergeRequest { mergeMethod enabledBy { login } }
   commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
     __typename
@@ -418,6 +419,7 @@ export function prFromGraphql(raw: unknown): PullRequest | null {
   const ci = rollup ? ciFromRollup(rollup.contexts?.nodes) : undefined;
   const review = reviewOf(pr.reviewDecision);
   const conflicts = conflictsOf(pr.mergeable);
+  const queue = queueFlags(pr);
   const autoMerge = autoMergeOf(pr.autoMergeRequest);
   return {
     number,
@@ -426,6 +428,7 @@ export function prFromGraphql(raw: unknown): PullRequest | null {
     url,
     ...(str(pr.body) ? { body: clip(str(pr.body), 4000) } : {}),
     ...(ci ? { ci } : {}),
+    ...(queue ? { queue } : {}),
     ...(review ? { review } : {}),
     ...(conflicts !== undefined ? { conflicts } : {}),
     ...(autoMerge ? { autoMerge } : {}),

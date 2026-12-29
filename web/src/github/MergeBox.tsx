@@ -34,6 +34,7 @@ import type { MergeMethod, PrDetail, PrMerge } from "./types";
 /** The panel open beneath the header's merge buttons: confirming a merge or auto-merge, or closing. */
 export type MergePanelState = { mode: "merge" | "auto"; method: MergeMethod } | { mode: "close" } | null;
 
+const AUTO_QUEUE_NOTE = "GitHub will add it to the merge queue once its requirements pass.";
 const QUEUE_WORDS = { queued: "queued", awaiting_checks: "awaiting checks", mergeable: "ready to merge", unmergeable: "unable to merge", locked: "locked" } as const;
 
 /** GitHub's default commit title and message for a merge or squash. */
@@ -115,6 +116,14 @@ export function useMergeBox({ pr, prPath, onNotice }: { pr: PrDetail | undefined
         case "close":
           setPanel({ mode: "close" });
           return;
+        case "auto-queue":
+          return optimistic(
+            "merge",
+            (p) => withMerge(p, { autoMerge: {} }),
+            () => githubWrite("autoMerge", { ...id, enable: true, headSha: pr.headSha }),
+            "enable auto-merge",
+            `Auto-merge is on for #${pr.number}. ${AUTO_QUEUE_NOTE}`,
+          );
         case "auto-off":
           return optimistic("merge", (p) => withMerge(p, { autoMerge: null }), () => githubWrite("autoMerge", { ...id, enable: false }), "disable auto-merge", `Auto-merge is off for #${pr.number}.`);
         case "queue":
@@ -265,6 +274,8 @@ export function MergeHeader({ pr, box }: { pr: PrDetail; box: MergeBox }) {
   const actions = mergeActions(pr, box.method);
   const has = (kind: MergeAction["kind"]) => actions.some((a) => a.kind === kind);
   const block = blockers(pr).find((b) => b.level === "block");
+  const queueAction = actions.find((a) => a.kind === "queue" || a.kind === "auto-queue");
+  const queueBlocked = pr.state === "open" && pr.merge.queueRequired && !pr.merge.queue && !pr.merge.autoMerge && !mergeableNow(pr);
   const busy = !!box.busy;
   // Filled only while merging is the next step; else Review leads and these stay quiet.
   const lead = mergeLeads(pr, box.method) ? "page-btn solid" : "page-btn";
@@ -319,14 +330,17 @@ export function MergeHeader({ pr, box }: { pr: PrDetail; box: MergeBox }) {
   let main: React.ReactNode = null;
   if (has("merge") && method)
     main = split(mergeButton(pr, method), "merge", adminMerge(pr) && !mergeableNow(pr) ? "Merge as an administrator, past unmet requirements" : "Merge it", method);
-  else if (has("queue"))
+  else if (queueAction || queueBlocked) {
+    const tip = !queueAction
+      ? block?.text ?? "Checking whether it can merge…"
+      : queueAction.kind === "auto-queue" ? `Enable auto-merge. ${AUTO_QUEUE_NOTE}` : "Add it to the base branch’s merge queue";
     main = (
-      <button className={lead} onClick={() => box.run({ kind: "queue" })} disabled={busy} data-tip="Add it to the base branch’s merge queue">
+      <button className={lead} onClick={() => queueAction && box.run(queueAction)} disabled={busy || !queueAction} aria-description={tip} data-tip={tip}>
         <ListOrdered size={13} aria-hidden="true" />
         Merge when ready
       </button>
     );
-  else if (has("auto") && method) main = split("Auto-merge", "auto", `GitHub merges it (${METHOD_WORDS[method]}) once its requirements pass`, method);
+  } else if (has("auto") && method) main = split("Auto-merge", "auto", `GitHub merges it (${METHOD_WORDS[method]}) once its requirements pass`, method);
   else if (has("dequeue"))
     main = (
       <button className="page-btn" onClick={() => box.run({ kind: "dequeue" })} disabled={busy}>
@@ -605,13 +619,14 @@ export function MergeSection({ pr, box }: { pr: PrDetail; box: MergeBox }) {
           <li className="auto">
             <Zap size={13} aria-hidden="true" />
             <span>
-              Auto-merge is on ({METHOD_WORDS[m.autoMerge.method]})
+              Auto-merge is on{!m.queueRequired && m.autoMerge.method && ` (${METHOD_WORDS[m.autoMerge.method]})`}
               {m.autoMerge.by && (
                 <>
                   , turned on by <Avatar person={m.autoMerge.by} size={14} /> <b>{m.autoMerge.by.login}</b>
                 </>
               )}
               {m.autoMerge.at && <> <Time at={m.autoMerge.at} /></>}.
+              {m.queueRequired && !m.queue && pr.state === "open" && ` ${AUTO_QUEUE_NOTE}`}
             </span>
           </li>
         )}
@@ -623,7 +638,7 @@ export function MergeSection({ pr, box }: { pr: PrDetail; box: MergeBox }) {
             </span>
           </li>
         )}
-        {m.queueRequired && !m.queue && pr.state === "open" && (
+        {m.queueRequired && !m.queue && !m.autoMerge && pr.state === "open" && (
           <li className="info">
             <ListOrdered size={13} aria-hidden="true" />
             <span>{pr.baseRef} merges through a merge queue.</span>
