@@ -47,12 +47,12 @@ import {
   ExternalLink,
   FileText,
   GitBranch,
-  GitFork,
   ImagePlus,
   Laptop,
   LoaderCircle,
   MessageSquarePlus,
   MessageSquareText,
+  MessagesSquare,
   Plug,
   Plus,
   RotateCcw,
@@ -939,8 +939,8 @@ export function SessionView({
                       className="ghost-btn fork-ask"
                       onClick={() => forks.show("draft")}
                     >
-                      <GitFork size={14} aria-hidden="true" />
-                      Ask about these
+                      <MessagesSquare size={14} aria-hidden="true" />
+                      Start thread
                     </button>
                   }
                 />

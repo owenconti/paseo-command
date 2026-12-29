@@ -3,7 +3,7 @@
  * (agents, reply forks, a Bot's Memory and Settings, Files, Terminal, and Browser).
  */
 import type { CSSProperties } from "react";
-import { Brain, FolderTree, GitFork, Globe, Settings, SquarePen, Terminal } from "lucide-react";
+import { Brain, FolderTree, Globe, MessagesSquare, Settings, SquarePen, Terminal } from "lucide-react";
 import type { State } from "../model/fleet";
 import { ProviderIcon } from "../ui";
 import type { TabId, ToolKind } from "./layout";
@@ -46,7 +46,7 @@ export function TabGlyph({ item }: { item: WorkspaceTabItem }) {
     return (
       <span className="wt-glyph-fork" style={style} data-tone={item.forkTone} aria-hidden="true">
         <i className="wt-dot wt-dot-fork" />
-        <GitFork size={11} />
+        <MessagesSquare size={11} />
       </span>
     );
   }

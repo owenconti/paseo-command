@@ -141,7 +141,12 @@ function world(
   return { fleet, posts, forks };
 }
 
-async function open(w: ReturnType<typeof world>, panelWidth?: number, windowWidth?: number) {
+async function open(
+  w: ReturnType<typeof world>,
+  panelWidth?: number,
+  windowWidth?: number,
+  colorScheme?: "light" | "dark",
+) {
   const context = await newContext(browser);
   if (panelWidth)
     await context.addInitScript((width) => {
@@ -153,6 +158,7 @@ async function open(w: ReturnType<typeof world>, panelWidth?: number, windowWidt
       localStorage.setItem("paseo-command:crew:drawerWidth", JSON.stringify(width));
     }, panelWidth);
   const page = await context.newPage();
+  if (colorScheme) await page.emulateMedia({ colorScheme });
   // An agent opens in focus, the conversation the window's width: a narrow conversation is a narrow window.
   if (windowWidth) await page.setViewportSize({ width: windowWidth, height: 900 });
   const errors: string[] = [];
@@ -160,6 +166,11 @@ async function open(w: ReturnType<typeof world>, panelWidth?: number, windowWidt
   await mockApi(page, w.fleet as never);
   await page.goto(`${app.url}?agent=a1`);
   await page.locator(".msg.assistant", { hasText: SECOND }).waitFor();
+  // Let font loading and the initial pin-to-bottom scroll finish before hovering.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  });
   return { page, errors, close: () => context.close() };
 }
 
@@ -185,21 +196,21 @@ async function select(page: Page, text: string) {
     throw new Error(`no reply text ${t}`);
   }, text);
 }
-const pill = (page: Page) => page.getByRole("toolbar", { name: "Ask about the selection" });
+const pill = (page: Page) => page.getByRole("toolbar", { name: "Selection actions" });
 const pane = (page: Page) => page.getByRole("region", { name: "Fork" });
 
 /** Ask in the fork's chat input, as in any conversation. */
 async function ask(page: Page, question: string) {
-  const input = pane(page).getByRole("textbox", { name: "Question for the fork" });
+  const input = pane(page).getByRole("textbox", { name: "First message in thread" });
   await input.fill(question);
   await input.press("Enter");
 }
 
-test("select text in a reply shows the pill; Ask then a question creates a fork", async () => {
+test("select text in a reply shows the pill; Thread then a question creates a fork", async () => {
   const w = world();
   const { page, errors, close } = await open(w);
   await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await pill(page).getByRole("button", { name: "Thread", exact: true }).click();
   await pane(page).getByText("Each bundle lives in two places.").waitFor();
   await ask(page, "Why two places?");
   const create = await waitFor(() => w.posts.find((p) => p.path === "/api/agents/a1/forks"));
@@ -212,7 +223,8 @@ test("select text in a reply shows the pill; Ask then a question creates a fork"
     FIRST.slice(create.body.quotes[0].start, create.body.quotes[0].end),
     "Each bundle lives in two places.",
   );
-  await pane(page).getByText("Fork answer about bundles.").waitFor();
+  await pane(page).getByText("Fork answer about bundles.").hover();
+  assert.equal(await hoverBar(page).count(), 0, "no block actions inside a side thread");
   assert.deepEqual(errors, []);
   await close();
 });
@@ -221,9 +233,9 @@ test("+ Add collects two pieces from different replies into one fork", async () 
   const w = world();
   const { page, close } = await open(w);
   await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Add to question" }).click();
+  await pill(page).getByRole("button", { name: "Add" }).click();
   await select(page, "GitHub CI workflows");
-  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await pill(page).getByRole("button", { name: "Thread", exact: true }).click();
   await ask(page, "Do these interact?");
   const create = await waitFor(() => w.posts.find((p) => p.path === "/api/agents/a1/forks"));
   assert.deepEqual(
@@ -239,16 +251,16 @@ test("+ Add shows collected pieces as chips, removable, without covering the con
   const w = world();
   const { page, close } = await open(w);
   await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Add to question" }).click();
+  await pill(page).getByRole("button", { name: "Add" }).click();
   const tray = page.getByRole("region", { name: "Collected pieces" });
   await tray.getByText("Each bundle lives in two places.").waitFor();
   assert.equal(await pane(page).count(), 0);
   await select(page, "GitHub CI workflows");
-  await pill(page).getByRole("button", { name: "Add to question" }).click();
+  await pill(page).getByRole("button", { name: "Add" }).click();
   await tray.getByText("GitHub CI workflows").waitFor();
   await tray.getByRole("button", { name: /Remove “Each bundle/ }).click();
   await tray.getByText("Each bundle lives in two places.").waitFor({ state: "detached" });
-  await tray.getByRole("button", { name: "Ask about these" }).click();
+  await tray.getByRole("button", { name: "Start thread" }).click();
   await ask(page, "What about CI?");
   const create = await waitFor(() => w.posts.find((p) => p.path === "/api/agents/a1/forks"));
   assert.deepEqual(
@@ -304,11 +316,11 @@ test("the fork opens in a side tile; closing its tab leaves the conversation in 
   const before = await settled();
   assert.ok(Math.abs(before - middle) < middle, `the reply in view (${before})`);
   await select(page, "Earlier answer 12.");
-  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await pill(page).getByRole("button", { name: "Thread", exact: true }).click();
   const p = pane(page);
   await p.waitFor();
   // Closing the draft fork tile tab keeps the collected piece above the main composer.
-  await page.getByRole("button", { name: "Close New question" }).click();
+  await page.getByRole("button", { name: "Close New thread" }).click();
   await p.waitFor({ state: "detached" });
   await page.locator(".fork-pieces").waitFor();
   const after = await settled();
@@ -320,11 +332,11 @@ test("a fork opens tiled beside the conversation; its split divider resizes and 
   const w = world();
   const { page, close } = await open(w, undefined, 1400);
   await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await pill(page).getByRole("button", { name: "Thread", exact: true }).click();
   const p = pane(page);
   await p.waitFor();
   assert.equal(await p.getAttribute("data-layout"), "tile");
-  await p.getByText("New question").waitFor();
+  await p.getByText("New thread").waitFor();
   const before = (await p.boundingBox())!;
   const timeline = (await page.locator(".session > .timeline").boundingBox())!;
   assert.ok(before.x >= timeline.x + timeline.width - 2, "the conversation keeps to the fork's left");
@@ -348,7 +360,7 @@ test("dragging a fork tab onto the conversation pane stacks it in the same tile"
   const w = world();
   const { page, close } = await open(w, undefined, 1280);
   await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await pill(page).getByRole("button", { name: "Thread", exact: true }).click();
   const p = pane(page);
   await p.waitFor();
   assert.equal(await page.locator(".wt-pane").count(), 2);
@@ -372,7 +384,7 @@ test("dragging a fork tab onto the conversation pane stacks it in the same tile"
 async function forked(w: ReturnType<typeof world>) {
   const opened = await open(w);
   await select(opened.page, "Each bundle lives in two places.");
-  await pill(opened.page).getByRole("button", { name: "Ask", exact: true }).click();
+  await pill(opened.page).getByRole("button", { name: "Thread", exact: true }).click();
   await ask(opened.page, "Why two places?");
   await pane(opened.page).getByText("Fork answer about bundles.").waitFor();
   return opened;
@@ -382,9 +394,9 @@ test("the fork's question and replies use the standard chat input", async () => 
   const w = world();
   const { page, close } = await open(w);
   await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await pill(page).getByRole("button", { name: "Thread", exact: true }).click();
   const question = pane(page).locator(".composer2 textarea");
-  assert.equal(await question.getAttribute("aria-label"), "Question for the fork");
+  assert.equal(await question.getAttribute("aria-label"), "First message in thread");
   // Its own input: the main conversation's keeps the shortcuts' id.
   assert.notEqual(await question.getAttribute("id"), "composer");
   await ask(page, "Why two places?");
@@ -493,17 +505,17 @@ test("marker reads waiting while the helper has a pending permission", async () 
   await close();
 });
 
-test("unsupported host disables Ask", async () => {
+test("unsupported host disables Thread", async () => {
   const w = world({ supported: false });
   const { page, close } = await open(w);
   await select(page, "Each bundle lives in two places.");
-  const ask = pill(page).getByRole("button", { name: "Ask", exact: true });
+  const ask = pill(page).getByRole("button", { name: "Thread", exact: true });
   await ask.waitFor();
   assert.equal(await ask.isDisabled(), true);
   assert.equal(await ask.getAttribute("title"), "Forks aren't supported on this host.");
   // Answering needs no fork.
   assert.equal(
-    await pill(page).getByRole("button", { name: "Answer in my message" }).isDisabled(),
+    await pill(page).getByRole("button", { name: "Answer" }).isDisabled(),
     false,
   );
   await close();
@@ -514,7 +526,7 @@ test("Answer quotes questions into the message, each with its own answer, withou
   const { page, errors, close } = await open(w);
   const answerIt = async (text: string) => {
     await select(page, text);
-    await pill(page).getByRole("button", { name: "Answer in my message" }).click();
+    await pill(page).getByRole("button", { name: "Answer" }).click();
     // Its answer field takes the focus.
     await page.waitForFunction(
       (t) => document.activeElement?.getAttribute("aria-label") === `Answer to “${t}”`,
@@ -555,11 +567,11 @@ test("click a paragraph in a reply: the pill takes it whole, to answer or to for
   const w = world();
   const { page, errors, close } = await open(w);
   await paragraph(page, FIRST).click();
-  await pill(page).getByRole("button", { name: "Answer in my message" }).click();
+  await pill(page).getByRole("button", { name: "Answer" }).click();
   await page.getByRole("textbox", { name: `Answer to “${FIRST.slice(0, 60)}”` }).waitFor();
   assert.equal(await pill(page).count(), 0);
   await paragraph(page, FIRST).click();
-  await pill(page).getByRole("button", { name: "Ask", exact: true }).click();
+  await pill(page).getByRole("button", { name: "Thread", exact: true }).click();
   await ask(page, "Why?");
   const create = await waitFor(() => w.posts.find((p) => p.path === "/api/agents/a1/forks"));
   assert.equal(create.body.quotes.length, 1);
@@ -585,7 +597,116 @@ test("a picked block's pill goes with Escape or a click elsewhere; none on a liv
   assert.equal(await pill(page).count(), 0);
   // Dragging over part of a block still picks just that part.
   await select(page, "Each bundle lives in two places.");
-  await pill(page).getByRole("button", { name: "Answer in my message" }).click();
+  await pill(page).getByRole("button", { name: "Answer" }).click();
   await page.getByRole("textbox", { name: "Answer to “Each bundle lives in two places.”" }).waitFor();
+  await close();
+});
+
+const hoverBar = (page: Page) => page.getByRole("toolbar", { name: "Reply block actions" });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`reply block actions stay reachable in the gutter and a split (${colorScheme})`, async () => {
+    const { page, errors, close } = await open(world(), undefined, 1600, colorScheme);
+    await page.locator(`html[data-theme="${colorScheme === "dark" ? "galaxy" : "light"}"]`).waitFor();
+    const bar = hoverBar(page);
+    const moveToAction = async (text: string, name: string, split: boolean) => {
+      const block = paragraph(page, text);
+      await block.hover();
+      await bar.waitFor();
+      const b = (await block.boundingBox())!;
+      const a = (await bar.boundingBox())!;
+      const view = (await page.locator(".session:not(.fork-pane) > .timeline").boundingBox())!;
+      assert.ok(a.x + a.width <= view.x + view.width - 12);
+      assert.ok(a.y >= view.y && a.y + a.height <= view.y + view.height);
+      assert.ok(split ? a.x > b.x + b.width / 2 : a.x > b.x + b.width);
+      if (split) assert.ok(a.y + a.height <= b.y + 1, "the icons clear the text");
+      assert.equal(await bar.innerText(), "");
+      assert.equal(await bar.locator("button[data-tip]").count(), 3);
+      assert.equal(await pill(page).count(), 0);
+      if (process.env.FORK_SHOTS) await page.screenshot({ path: `${process.env.FORK_SHOTS}/${colorScheme}-${split ? "split" : "wide"}.png` });
+      const button = bar.getByRole("button", { name, exact: true });
+      const target = (await button.boundingBox())!;
+      if (!split) {
+        await page.mouse.move(a.x - 3, a.y + a.height / 2, { steps: 20 });
+        await sleep(180);
+        assert.ok(await bar.isVisible(), "the gap is part of the toolbar");
+      }
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 10 });
+      assert.ok(await button.evaluate((el) => el.matches(":hover")));
+      await page.mouse.down();
+      await page.mouse.up();
+    };
+    await moveToAction(FIRST, "Add", false);
+    await page.getByRole("region", { name: "Collected pieces" }).getByText(FIRST).waitFor();
+    await moveToAction(SECOND, "Thread", false);
+    await pane(page).getByText("New thread").waitFor();
+    await pane(page).getByText(SECOND).waitFor();
+    await pane(page).getByText(FIRST).waitFor();
+    await page.setViewportSize({ width: 1140, height: 1050 });
+    await moveToAction(SECOND, "Answer", true);
+    await page.getByRole("textbox", { name: `Answer to “${SECOND}”` }).waitFor();
+    // The answer field grows the composer and the pinned timeline scrolls.
+    // Move again after the layout settles, just as a reader would.
+    await paragraph(page, SECOND).hover({ trial: true });
+    await paragraph(page, SECOND).hover();
+    await bar.waitFor();
+    await select(page, "Each bundle lives in two places.");
+    await pill(page).waitFor();
+    await paragraph(page, SECOND).hover();
+    assert.equal(await bar.count(), 0);
+    assert.deepEqual(await pill(page).locator("button").allTextContents(), ["Thread", "Add", "Answer"]);
+    if (process.env.FORK_SHOTS) await page.screenshot({ path: `${process.env.FORK_SHOTS}/${colorScheme}-selection.png` });
+    assert.deepEqual(errors, []);
+    await close();
+  });
+}
+
+test("hover clears on leaving or scrolling and excludes live replies", async () => {
+  const { page, close } = await open(world({ running: true }));
+  const bar = hoverBar(page);
+  await paragraph(page, FIRST).hover();
+  await bar.waitFor();
+  await paragraph(page, SECOND).hover();
+  await bar.waitFor({ state: "detached" });
+  await paragraph(page, FIRST).hover();
+  await bar.waitFor();
+  await page.mouse.wheel(0, -120);
+  await bar.waitFor({ state: "detached" });
+  await close();
+});
+
+test("New thread in the palette opens collected pieces through the old search terms", async () => {
+  const { page, close } = await open(world());
+  await paragraph(page, FIRST).hover();
+  await hoverBar(page).getByRole("button", { name: "Add" }).click();
+  await page.keyboard.press("Meta+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("combobox").fill("ask question");
+  await palette.getByRole("option", { name: /New thread/ }).click();
+  await pane(page).getByText(FIRST).waitFor();
+  await close();
+});
+
+test("hover targets the individual Markdown block and quotes only the chosen list item", async () => {
+  const w = world();
+  w.fleet.timeline("a1").items.find((item) => item.text === FIRST)!.text = [
+    "# Heading", "## Two", "### Three", "#### Four", "##### Five", "###### Six",
+    "> A quote", "```js\nconst x = 1;\n```", "| One | Two |\n| --- | --- |\n| Red | Blue |",
+    "- First item\n- Second item",
+  ].join("\n\n");
+  const { page, close } = await open(w, undefined, 1600);
+  await page.setViewportSize({ width: 1600, height: 1400 });
+  const reply = page.locator('.msg.assistant[data-message-id="r1"]');
+  const bar = hoverBar(page);
+  for (const selector of ["h3", "h4", "h5", "h6", "blockquote", "pre", "tbody tr", "li"]) {
+    const block = reply.locator(selector).last();
+    await block.hover();
+    await bar.waitFor({ timeout: 3000 });
+    const b = (await block.boundingBox())!;
+    const a = (await bar.boundingBox())!;
+    assert.ok(Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 3, selector);
+  }
+  await bar.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("region", { name: "Collected pieces" }).getByText("Second item", { exact: true }).waitFor();
   await close();
 });

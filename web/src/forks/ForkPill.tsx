@@ -1,11 +1,7 @@
-/**
- * The small pill beside a selection in a settled reply, or a block of it
- * (paragraph, list item, heading, code, quote or table row) picked with a
- * click: Ask about it in a fork, Add it to the pieces collected for one
- * question, or Answer it as a question in the next message.
- */
-import { useEffect, useState, type RefObject } from "react";
-import { GitFork, Plus, Reply } from "lucide-react";
+/** Actions on a settled reply: icons beside a hovered block, or a labelled
+ *  pill for a text selection or a block explicitly picked with a click. */
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { MessagesSquare, Plus, Reply } from "lucide-react";
 import { quoteFromSelection } from "./anchor";
 import { BLOCK, markPick, offsetsIn, rangeIn, replyFor, replyOf } from "./marks";
 import type { Quote } from "./types";
@@ -13,11 +9,8 @@ import { UNSUPPORTED } from "./useReplyForks";
 
 type Chosen = { quote: Quote; top: number; left: number };
 
-const settled = (root: HTMLElement, reply: HTMLElement | null) =>
-  !!reply &&
-  root.contains(reply) &&
-  !reply.closest(".fork-pane") &&
-  reply.dataset.live !== "true";
+const settled = (root: HTMLElement, reply: HTMLElement | null): reply is HTMLElement =>
+  !!reply && root.contains(reply) && !reply.closest(".fork-pane") && !reply.hasAttribute("data-live");
 
 /** The selection, if it lies within one settled reply of `root`. */
 function chosen(root: HTMLElement): Chosen | null {
@@ -26,20 +19,68 @@ function chosen(root: HTMLElement): Chosen | null {
   const range = sel.getRangeAt(0);
   const reply = replyOf(range.startContainer);
   if (!settled(root, reply) || reply !== replyOf(range.endContainer)) return null;
-  return place(root, reply!, range);
+  return place(root, reply, range);
 }
 
-/** The block a plain click landed on, in a settled reply of `root`; not
- *  a link, button or field in it. */
-function picked(root: HTMLElement, target: EventTarget | null): Chosen | null {
+function blockOf(root: HTMLElement, target: EventTarget | null) {
   if (!(target instanceof Element)) return null;
-  if (target.closest("a, button, input, textarea, select, summary, label")) return null;
-  const reply = replyOf(target);
   const block = target.closest<HTMLElement>(BLOCK);
-  if (!settled(root, reply) || !block || !reply!.contains(block)) return null;
+  const reply = replyOf(block);
+  return block && settled(root, reply) ? block : null;
+}
+
+function picked(root: HTMLElement, block: HTMLElement) {
+  const reply = replyOf(block);
+  if (!settled(root, reply)) return null;
   const range = document.createRange();
   range.selectNodeContents(block);
-  return place(root, reply!, range);
+  return place(root, reply, range);
+}
+
+// Use the scrolling column, not the session (which can include a side pane).
+// clientWidth excludes a classic scrollbar. Leave room for an overlay one too.
+function column(root: HTMLElement, reply: HTMLElement) {
+  const view = reply.closest<HTMLElement>(".timeline") ?? root;
+  const box = view.getBoundingClientRect();
+  const origin = root.getBoundingClientRect();
+  return {
+    x: origin.left + root.clientLeft,
+    y: origin.top + root.clientTop - root.scrollTop,
+    top: box.top + 2,
+    bottom: box.bottom - 2,
+    right: Math.min(window.innerWidth, box.left + view.clientWidth) - 14,
+  };
+}
+
+function beside(root: HTMLElement, block: HTMLElement) {
+  const view = column(root, block);
+  const rect = block.getBoundingClientRect();
+  const width = 84,
+    height = 30;
+  const gutter = rect.right + 6 + width <= view.right;
+  const right = gutter ? rect.right + 6 + width : Math.min(rect.right, view.right);
+  const top = Math.max(rect.top, view.top);
+  const bottom = Math.min(rect.bottom, view.bottom);
+  // Tuck against the top edge in a split, clear of the words. At the
+  // very top of the timeline the bottom edge can have more room.
+  const y = gutter
+    ? (top + bottom - height) / 2
+    : top - height >= view.top
+      ? top - height
+      : bottom + height <= view.bottom
+        ? bottom
+        : view.top;
+  return {
+    block,
+    gutter,
+    y,
+    style: {
+      left: Math.round(Math.max(0, right - width - view.x)),
+      top: Math.round(Math.max(view.top, Math.min(y, view.bottom - height)) - view.y),
+      width,
+      height,
+    },
+  };
 }
 
 /** The quote `range` holds in `reply`, and where its pill stands. */
@@ -51,13 +92,11 @@ function place(root: HTMLElement, reply: HTMLElement, range: Range): Chosen | nu
   });
   if (!quote) return null;
   const at = range.getBoundingClientRect();
-  const box = root.getBoundingClientRect();
-  // Beside the selection, kept within the visible session.
-  const below = Math.min(Math.max(at.bottom - box.top + 6, 8), box.height - 40);
+  const view = column(root, reply);
   return {
     quote,
-    top: below + root.scrollTop,
-    left: Math.max(8, Math.min(at.left - box.left, box.width - 260)),
+    top: Math.max(view.top, Math.min(at.bottom + 6, view.bottom - 36)) - view.y,
+    left: Math.max(4, Math.min(at.left, view.right - 256) - view.x),
   };
 }
 
@@ -76,6 +115,59 @@ export function ForkPill({
 }) {
   const [selected, setSelected] = useState<Chosen | null>(null);
   const [pick, setPick] = useState<Chosen | null>(null);
+  type Hover = ReturnType<typeof beside>;
+  const [hover, setHover] = useState<Hover | null>(null);
+  const hovered = useRef<Hover | null>(null);
+  const at = selected ?? pick;
+  useEffect(() => {
+    const el = root.current;
+    if (!el || at) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const show = (block: HTMLElement | null) => {
+      clearTimeout(timer);
+      if (block === (hovered.current?.block ?? null)) return;
+      hovered.current = block && beside(el, block);
+      setHover(hovered.current);
+    };
+    const hide = () => show(null);
+    const move = (e: PointerEvent) => {
+      clearTimeout(timer);
+      if (e.target instanceof Element && e.target.closest(".fork-hover")) return;
+      if (e.pointerType === "touch" || e.buttons || !getSelection()?.isCollapsed) return hide();
+      const block = blockOf(el, e.target);
+      const prev = hovered.current;
+      if (prev?.block === block) return;
+      // A diagonal approach to the tucked toolbar can cross a neighbouring
+      // line. Let the pointer finish crossing before switching the quote.
+      if (
+        prev &&
+        !prev.gutter &&
+        e.movementX >= 0 &&
+        e.clientY >= prev.y &&
+        e.clientY <= prev.y + prev.style.height
+      ) {
+        timer = setTimeout(() => show(block), 150);
+      } else {
+        show(block);
+      }
+    };
+    // A real move reopens the toolbar after scrolling. Pointerover also
+    // fires when the content moves underneath a stationary pointer.
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerleave", hide);
+    el.addEventListener("scroll", hide, true);
+    document.addEventListener("selectionchange", hide);
+    const observer = new ResizeObserver(hide);
+    observer.observe(el.querySelector(":scope > .timeline") ?? el);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerleave", hide);
+      el.removeEventListener("scroll", hide, true);
+      document.removeEventListener("selectionchange", hide);
+      hide();
+    };
+  }, [root, at]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const read = () => {
@@ -90,10 +182,16 @@ export function ForkPill({
     // A plain click (no text dragged over) picks the block under it.
     const click = (e: MouseEvent) => {
       const el = root.current;
-      if (!el || (e.target instanceof Element && e.target.closest(".fork-pill"))) return;
+      if (!el || (e.target instanceof Element && e.target.closest(".fork-actions"))) return;
       const sel = getSelection();
       if (sel && !sel.isCollapsed) return;
-      setPick(e.button === 0 && !e.metaKey && !e.shiftKey ? picked(el, e.target) : null);
+      const block = blockOf(el, e.target);
+      const interactive =
+        e.target instanceof Element &&
+        e.target.closest("a, button, input, textarea, select, summary, label");
+      setPick(
+        block && !interactive && e.button === 0 && !e.metaKey && !e.shiftKey ? picked(el, block) : null,
+      );
     };
     document.addEventListener("selectionchange", read);
     document.addEventListener("mouseup", read);
@@ -131,51 +229,56 @@ export function ForkPill({
       markPick(null);
     };
   }, [pick, root]);
-  const at = selected ?? pick;
-  if (!at) return null;
+  if (!at && !hover) return null;
   const take = (fn: (q: Quote) => void) => () => {
-    fn(at.quote);
+    const quote = at?.quote ?? (hover && root.current && picked(root.current, hover.block)?.quote);
+    if (quote) fn(quote);
     getSelection()?.removeAllRanges();
+    hovered.current = null;
+    setHover(null);
     setSelected(null);
     setPick(null);
   };
+  const actions = [
+    {
+      label: "Thread",
+      Icon: MessagesSquare,
+      run: onAsk,
+      tip: "Start a side thread",
+      disabled: !supported,
+    },
+    { label: "Add", Icon: Plus, run: onAdd, tip: "Add to collected pieces", disabled: !supported },
+    {
+      label: "Answer",
+      Icon: Reply,
+      run: onAnswer,
+      tip: "Quote and answer in your message",
+      disabled: false,
+    },
+  ];
   return (
     <div
-      className="fork-pill"
+      className={`fork-actions ${at ? "fork-pill" : "fork-hover"}`}
       role="toolbar"
-      aria-label="Ask about the selection"
-      style={{ top: at.top, left: at.left }}
-      // Keep the selection while a button is pressed.
+      aria-label={at ? "Selection actions" : "Reply block actions"}
+      style={at ? { top: at.top, left: at.left } : hover?.style}
+      data-gutter={(!at && hover?.gutter) || undefined}
       onMouseDown={(e) => e.preventDefault()}
     >
-      <button
-        type="button"
-        disabled={!supported}
-        title={supported ? undefined : UNSUPPORTED}
-        onClick={take(onAsk)}
-      >
-        <GitFork size={13} aria-hidden="true" />
-        Ask
-      </button>
-      <button
-        type="button"
-        aria-label="Add to question"
-        disabled={!supported}
-        title={supported ? undefined : UNSUPPORTED}
-        onClick={take(onAdd)}
-      >
-        <Plus size={13} aria-hidden="true" />
-        Add
-      </button>
-      <button
-        type="button"
-        aria-label="Answer in my message"
-        title="Quote this as a question and answer it in your message"
-        onClick={take(onAnswer)}
-      >
-        <Reply size={13} aria-hidden="true" />
-        Answer
-      </button>
+      {actions.map(({ label, Icon, run, tip, disabled }) => (
+        <button
+          key={label}
+          type="button"
+          aria-label={label}
+          data-tip={disabled ? UNSUPPORTED : tip}
+          disabled={disabled}
+          title={disabled ? UNSUPPORTED : undefined}
+          onClick={take(run)}
+        >
+          <Icon size={at ? 13 : 15} aria-hidden="true" />
+          {at && label}
+        </button>
+      ))}
     </div>
   );
 }

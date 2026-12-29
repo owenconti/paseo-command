@@ -1057,6 +1057,10 @@ the session panel beside the other tabs be exactly the component Crew's drawer i
   with the keyboard in the pane) and dialogs; its head's button hides it; ⌘K "Show / Hide the crew list beside the
   conversation" (`crew-sidebar`); kept as `crew:sideHidden`. While the terminal or the agent's browser has the
   keyboard the app keeps ⌘ keys, so ⌘S doesn't reach it there. Tests: `e2e/crew.e2e.ts`, `src/crew/sideList.test.ts`.
+- In settled assistant replies, hover over a block for Thread, Add and Answer at its right edge, or click the block
+  or select text for the labelled pill (`forks/ForkPill.tsx`). Thread opens a side conversation, Add collects pieces
+  above the composer for Start thread (⌘K “New thread”), and Answer quotes the text in the main composer.
+  Keep the existing fork IDs, labels and storage for these threads. Tests in `web/e2e/forks.e2e.ts`.
 - Reply forks and subagents in the crew list (the user's pick, Dec 2026, of four prototypes of moving between forks: the
   fork pane's tabs were hard to reason about; the others, threads under replies, a fork inbox and a switcher menu, are
   archived with screenshots and what to borrow from each on the local branch `archive/fork-navigation-prototype`, its

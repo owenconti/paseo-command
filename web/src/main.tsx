@@ -128,7 +128,7 @@ import { useGlanceData } from "./crew/Glance";
 import { toggleWrapSetting, useWrapSetting } from "./code/wrapSetting";
 import { SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, setCrewSideThen, thenChoices, useCrewSide } from "./crew/sideStore";
 import { setEveryTree, useTreeCounts } from "./crew/SideTree";
-import { forkAgentKey, forkState, getForkDraft, patchFork, useAllForks, useShownForkAnywhere } from "./forks/store";
+import { forkAgentKey, forkState, getForkDraft, patchFork, showFork, useAllForks, useForkDraft, useShownForkAnywhere } from "./forks/store";
 import { reopenFork } from "./forks/api";
 import { forkName, nextColour } from "./forks/types";
 import { TiledForkPane } from "./forks/ForkPane";
@@ -950,6 +950,7 @@ function App() {
 
   // The working panel's agent: a roster worker while one shows, else the selected agent (a Bot's own too).
   const agent = rosterWorkerAgent ?? selectedAgent;
+  const replyDraft = useForkDraft(agent?.id ?? "");
   const agentWorkspace = agent ? workspaceOf(agent) : undefined;
   const agentHasRealWorkspace = !!(
     agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
@@ -1190,8 +1191,8 @@ function App() {
         items.push({
           id: draftTab,
           kind: "fork",
-          label: "New question",
-          tooltip: `New fork on ${name}`,
+          label: "New thread",
+          tooltip: `New thread on ${name}`,
           forkColour: nextColour(forks.filter((f) => !f.closedAt).map((f) => f.colour)),
           forkTone: "open",
         });
@@ -2606,6 +2607,16 @@ function App() {
               run: () => runAppCommand("agent-interrupt"),
             },
           ]
+        : []),
+      ...(replyDraft.quotes.length && (focusedFork ?? shownFork)?.id !== "draft"
+        ? [{
+            id: "fork-new",
+            group: "Actions",
+            page: "Command" as const,
+            label: "New thread",
+            keywords: "ask question fork thread start collected pieces reply",
+            run: () => tiledActive ? openForkTab(a.id, "draft") : showFork(a.id, "draft"),
+          }]
         : []),
       // Where forks open (floating panel only; Command and HQ arrange forks as workspace tiles).
       ...(!tiledActive

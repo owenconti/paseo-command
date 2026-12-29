@@ -23,45 +23,12 @@
 ::highlight(reply-pick) {
   background-color: color-mix(in srgb, var(--accent) 22%, transparent);
 }
-/* A settled reply's blocks can be picked with a click: the one under the
-   pointer (the innermost) gets a bar in the gutter to its left (left of a
-   list item's number), its text left as it is. */
-.session .msg.assistant:not([data-live]):not(.fork-pane *)
-  :is(p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, tr):hover:not(
-    :has(:is(p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, tr):hover)
-  ) {
-  --pick-left: 9px;
+.session .msg.assistant[data-reply-key]:not([data-live]):not(.fork-pane *)
+  :is(p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, tr) {
   cursor: pointer;
-  position: relative;
-  isolation: isolate;
-}
-.session .msg.assistant:not([data-live]):not(.fork-pane *)
-  :is(p, li, h1, h2, h3, h4, h5, h6, pre, blockquote):hover:not(
-    :has(:is(p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, tr):hover)
-  )::before {
-  content: "";
-  position: absolute;
-  top: 1px;
-  bottom: 1px;
-  left: calc(-1 * var(--pick-left));
-  width: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--accent) 75%, transparent);
-  pointer-events: none;
-}
-.session .msg.assistant:not([data-live]):not(.fork-pane *)
-  li:hover:not(
-    :has(:is(p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, tr):hover)
-  ) {
-  --pick-left: calc(var(--space-5) + 5px);
-}
-/* A table row can't hold a positioned bar: its first cell takes one on its inside edge. */
-.session .msg.assistant:not([data-live]):not(.fork-pane *)
-  tr:hover:not(:has(:is(p, li, pre, blockquote):hover)) > :first-child {
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 75%, transparent);
 }
 
-.fork-pill {
+.fork-actions {
   position: absolute;
   z-index: 6;
   display: flex;
@@ -72,7 +39,7 @@
   background: var(--panel-raised);
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
 }
-.fork-pill button {
+.fork-actions button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -84,13 +51,30 @@
   font-size: var(--fs-xs);
   cursor: pointer;
 }
-.fork-pill button:hover:not(:disabled) {
+.fork-actions button:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
-.fork-pill button:disabled {
+.fork-actions button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.fork-hover {
+  padding: 2px;
+  gap: 0;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.16);
+}
+.fork-hover button {
+  flex: 1;
+  justify-content: center;
+  padding: 0;
+}
+/* Extend the toolbar hit area across the six-pixel gap to the block. */
+.fork-hover[data-gutter]::before {
+  content: "";
+  position: absolute;
+  inset: -1px 100% -1px -8px;
 }
 
 .fork-markers {

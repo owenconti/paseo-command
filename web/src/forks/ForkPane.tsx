@@ -121,8 +121,8 @@ function Question({
       <div className="fork-start">
         <p className="timeline-note">
           {collected.length
-            ? `Ask about ${collected.length === 1 ? "this piece" : "these pieces"}. The fork knows the conversation up to here.`
-            : "Highlight text in a reply, then Ask or Add."}
+            ? `Send a message to start a thread about ${collected.length === 1 ? "this piece" : "these pieces"}. The thread includes the conversation up to here.`
+            : "Hover over a reply or highlight text, then choose Thread or Add."}
         </p>
       </div>
       <footer className="fork-footer">
@@ -132,18 +132,18 @@ function Question({
             collected.length ? (
               <ForkPieces
                 quotes={collected}
-                label="Pieces to ask about"
+                label="Pieces for this thread"
                 onRemove={onRemove}
               />
             ) : undefined
           }
           draft={{ controls: null }}
           draftOwner={`fork:${agentId}`}
-          label="Question for the fork"
-          placeholder="Ask about these pieces…"
+          label="First message in thread"
+          placeholder="Start the thread…"
           running={false}
           disabled={!collected.length}
-          disabledReason="Highlight text in a reply first."
+          disabledReason="Choose a piece of a reply first."
           started={false}
           modes={[]}
           onSetMode={() => {}}
@@ -368,7 +368,7 @@ export function ForkPane({
         )}
         <span className="fork-crumb">
           <i className="fork-dot" aria-hidden="true" />
-          {fork || shown !== "draft" ? "Fork" : "New question"}
+          {fork || shown !== "draft" ? "Fork" : "New thread"}
           {state && (
             <span className="fork-state" data-tone={state.tone}>
               {state.tone === "sent" && <Check size={11} aria-hidden="true" />}

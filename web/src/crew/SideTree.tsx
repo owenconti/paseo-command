@@ -193,7 +193,7 @@ export function SideTree({
                 <button className="crew-tree-row crew-tree-fork" aria-current="true" tabIndex={-1}>
                   <i className="crew-tree-dot draft" aria-hidden="true" />
                   <span className="crew-tree-text">
-                    <span className="crew-tree-name">New question</span>
+                    <span className="crew-tree-name">New thread</span>
                   </span>
                 </button>
               </li>
