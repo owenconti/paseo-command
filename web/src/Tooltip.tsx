@@ -1,3 +1,4 @@
+import { layoutPixels, layoutRect } from "./appZoom";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { visibleBounds } from "./popover";
@@ -149,7 +150,7 @@ function tipped(node: EventTarget | null): HTMLElement | null {
 /** Whether any of `el` can be seen: not scrolled out of a container, nor
  *  out of the window. */
 function visible(el: HTMLElement) {
-  const r = el.getBoundingClientRect();
+  const r = layoutRect(el);
   const b = visibleBounds(el);
   return (
     r.width > 0 &&
@@ -498,7 +499,7 @@ export function TooltipLayer() {
       MARGIN,
       window.innerHeight - MARGIN - t.height,
     );
-    setPlace({ shown, x, y, below });
+    setPlace({ shown, x: layoutPixels(x), y: layoutPixels(y), below });
   }, [shown]);
 
   if (!shown) return null;

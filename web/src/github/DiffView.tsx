@@ -1,3 +1,4 @@
+import { layoutRect } from "../appZoom";
 import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from "react";
 import {
   ChevronDown,
@@ -407,8 +408,8 @@ function ChurnBar({ file }: { file: DiffFile }) {
 
 /** The first file whose section reaches below the scroller's top. */
 function topFile(scroller: HTMLElement): string | undefined {
-  const top = scroller.getBoundingClientRect().top + 8;
-  for (const s of scroller.querySelectorAll<HTMLElement>(".gd-file")) if (s.getBoundingClientRect().bottom > top) return s.dataset.path;
+  const top = layoutRect(scroller).top + 8;
+  for (const s of scroller.querySelectorAll<HTMLElement>(".gd-file")) if (layoutRect(s).bottom > top) return s.dataset.path;
   return undefined;
 }
 
@@ -417,10 +418,10 @@ const noteTop = (box: DOMRect, height: number) => box.top + Math.max(40, (box.he
 
 /** The thread or draft in view nearest where one shown is brought to (the virtualizer draws only what's near the view). */
 function noteInViewOf(scroller: HTMLElement): string | undefined {
-  const box = scroller.getBoundingClientRect();
+  const box = layoutRect(scroller);
   let best: { id: string; off: number } | undefined;
   for (const n of scroller.querySelectorAll<HTMLElement>("[data-thread],[data-draft]")) {
-    const r = n.getBoundingClientRect();
+    const r = layoutRect(n);
     if (!r.height || r.bottom <= box.top + 8 || r.top >= box.bottom - 8) continue;
     const off = Math.abs(r.top - noteTop(box, r.height));
     const id = n.dataset.thread ?? n.dataset.draft;
@@ -633,7 +634,7 @@ export function DiffView({
     const scroller = scrollerOf();
     const el = scroller?.querySelector<HTMLElement>(`.gd-file[data-path="${CSS.escape(path)}"]`);
     if (el && scroller) {
-      scroller.scrollTo({ top: scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top });
+      scroller.scrollTo({ top: scroller.scrollTop + layoutRect(el).top - layoutRect(scroller).top });
       setCurrent(path);
     }
   }, []);
@@ -742,8 +743,8 @@ export function DiffView({
       for (let tries = 0; tries < 30 && live(); tries++) {
         const el = scroller.querySelector<HTMLElement>(selector);
         if (el) {
-          const box = scroller.getBoundingClientRect();
-          const r = el.getBoundingClientRect();
+          const box = layoutRect(scroller);
+          const r = layoutRect(el);
           scroller.scrollTop += r.top - noteTop(box, r.height);
           flash(el);
           pinnedNote.current = { id: n.id, top: scroller.scrollTop };
@@ -1014,7 +1015,7 @@ export function DiffView({
           <ResizeEdge
             label="Resize the file list"
             controls="gd-list"
-            value={listW ?? view.current?.querySelector<HTMLElement>(".gd-list-pane")?.getBoundingClientRect().width ?? 240}
+            value={listW ?? view.current?.querySelector<HTMLElement>(".gd-list-pane")?.offsetWidth ?? 240}
             min={LIST.min}
             max={listMax}
             grows="right"

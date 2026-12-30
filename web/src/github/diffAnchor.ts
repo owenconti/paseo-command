@@ -1,3 +1,4 @@
+import { layoutRect } from "../appZoom";
 import { useEffect } from "react";
 
 /**
@@ -7,20 +8,20 @@ import { useEffect } from "react";
 type Anchor = { path: string; line?: string; lineTop?: number; fileTop: number; scrollTop: number };
 
 /** An element's distance from the top of the scroller's content (not its view). */
-const contentTop = (scroller: HTMLElement, el: Element) => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+const contentTop = (scroller: HTMLElement, el: Element) => layoutRect(el).top - layoutRect(scroller).top + scroller.scrollTop;
 
 const sectionOf = (scroller: HTMLElement, path: string) => scroller.querySelector<HTMLElement>(`.gd-file[data-path="${CSS.escape(path)}"]`);
 const linesOf = (section: HTMLElement) => section.querySelector("diffs-container")?.shadowRoot?.querySelectorAll<HTMLElement>("[data-line][data-line-index]") ?? [];
 
 function pickAnchor(scroller: HTMLElement): Anchor | null {
-  const top = scroller.getBoundingClientRect().top;
+  const top = layoutRect(scroller).top;
   for (const section of scroller.querySelectorAll<HTMLElement>(".gd-file")) {
-    if (section.getBoundingClientRect().bottom <= top) continue;
+    if (layoutRect(section).bottom <= top) continue;
     const path = section.dataset.path;
     if (!path) return null;
     const fileTop = contentTop(scroller, section);
     for (const line of linesOf(section)) {
-      if (line.getBoundingClientRect().top < top) continue;
+      if (layoutRect(line).top < top) continue;
       return { path, line: line.dataset.lineIndex, lineTop: contentTop(scroller, line), fileTop, scrollTop: scroller.scrollTop };
     }
     return { path, fileTop, scrollTop: scroller.scrollTop };

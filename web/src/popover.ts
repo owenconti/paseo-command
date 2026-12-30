@@ -1,3 +1,4 @@
+import { layoutPixels, layoutRect } from "./appZoom";
 /*
  * Placement for popovers anchored inside scrolling or clipped panels (the
  * composer's menus and autocomplete in the rail): open towards the side with
@@ -29,12 +30,12 @@ export function visibleBounds(el: HTMLElement): Box {
   const vv = window.visualViewport;
   const b: Box = vv
     ? {
-        top: vv.offsetTop,
-        left: vv.offsetLeft,
-        bottom: vv.offsetTop + vv.height,
-        right: vv.offsetLeft + vv.width,
+        top: layoutPixels(vv.offsetTop),
+        left: layoutPixels(vv.offsetLeft),
+        bottom: layoutPixels(vv.offsetTop + vv.height),
+        right: layoutPixels(vv.offsetLeft + vv.width),
       }
-    : { top: 0, left: 0, bottom: innerHeight, right: innerWidth };
+    : { top: 0, left: 0, bottom: layoutPixels(innerHeight), right: layoutPixels(innerWidth) };
   for (
     let p = el.parentElement;
     p && p !== document.body;
@@ -42,7 +43,7 @@ export function visibleBounds(el: HTMLElement): Box {
   ) {
     const s = getComputedStyle(p);
     if (s.overflowX === "visible" && s.overflowY === "visible") continue;
-    const r = p.getBoundingClientRect();
+    const r = layoutRect(p);
     b.top = Math.max(b.top, r.top);
     b.bottom = Math.min(b.bottom, r.bottom);
     b.left = Math.max(b.left, r.left);
@@ -120,7 +121,7 @@ export function caretLine(field: HTMLTextAreaElement): Box {
   const node = document.createTextNode(text + "\u200b");
   mirror.append(node);
   document.body.append(mirror);
-  const origin = mirror.getBoundingClientRect();
+  const origin = layoutRect(mirror);
   const range = document.createRange();
   const boxes: DOMRect[] = [];
   const add = (start: number, end: number) => {
@@ -137,7 +138,7 @@ export function caretLine(field: HTMLTextAreaElement): Box {
   let top = Infinity,
     bottom = -Infinity;
   for (const r of boxes) {
-    const mid = (r.top + r.bottom) / 2 - origin.top;
+    const mid = layoutPixels((r.top + r.bottom) / 2) - origin.top;
     top = Math.min(top, mid - lineHeight / 2);
     bottom = Math.max(bottom, mid + lineHeight / 2);
   }
@@ -145,7 +146,7 @@ export function caretLine(field: HTMLTextAreaElement): Box {
     top = parseFloat(s.paddingTop);
     bottom = top + lineHeight;
   }
-  const r = field.getBoundingClientRect();
+  const r = layoutRect(field);
   const y = r.top + field.clientTop - field.scrollTop;
   return { top: y + top, bottom: y + bottom, left: r.left, right: r.right };
 }
@@ -160,7 +161,7 @@ function place(el: HTMLElement) {
   const cap = parseFloat(getComputedStyle(el).maxHeight);
   const want = Math.min(natural, Number.isFinite(cap) ? cap : Infinity);
   const bounds = visibleBounds(el);
-  const a = anchor.getBoundingClientRect();
+  const a = layoutRect(anchor);
   let p = placement(a, bounds, want);
   let where: string = p.place;
   // An anchor that fills all the room (the expanded editor) leaves none on

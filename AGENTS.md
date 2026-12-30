@@ -45,14 +45,14 @@ The command palette (⌘K, `web/src/CommandPalette.tsx`) lists what the app can 
 `paletteCommands` in `web/src/main.tsx` (the open agent's own in `agentCommands`), ranked by `web/src/palette.ts`.
 Every entry has a `page`, the part of Paseo Command it belongs to (`PAGES`): Command (the crew list, the Bots and their settings, agents, workspaces,
 projects, hosts, dispatch, the tools beside a conversation and the agent's browser), Activity, GitHub, Settings (its toggles and editors too),
-else App (the window, updates, text size, ⌘` stepping, what's new). A "Show …" entry for a tab names that tab's page.
+else App (the window, updates, zoom, text size, ⌘` stepping, what's new). A "Show …" entry for a tab names that tab's page.
 The palette shows it on the row's right before any keys; found things add their `kind` ("Command · Agent"). Among equal
 matches the page on screen (`shown`) ranks first. Write it `page: "GitHub" as const` (spreads widen strings).
 Whenever you add, rename, remove or change a user-facing action (a button, a key, a menu item, a native
 View menu command), update its palette entry in the same change: label, `page`, `keys`, `keywords`, and the
 condition it shows under (only when it would work). Actions owned by a component reach it through
 `runAppCommand`/`onAppCommand` (`web/src/appCommands.ts`); native menu items go through
-`postNative({ type: "menu", action })`, handled in `WorldWindow.swift`'s `"menu"` case. Keep the keyboard
+`postAppMenu(action)` on the `paseoWorld` channel, handled in `WorldWindow.swift`'s `"menu"` case. Keep the keyboard
 shortcuts dialog (`web/src/ShortcutsButton.tsx`) in step with any keys you add.
 
 ## Completing a feature
@@ -548,10 +548,15 @@ and GitHub publication; report the published version and release link.
   `.page-head` (`pages.css`) and never overlaps: its title (`.page-crumb` parts, then `.page-head-name`, then `.page-head-count`)
   clips and cuts short earlier parts first, showing whole on hover (`usePageTitleTip`, `web/src/pageHead.ts`); by the head's
   width (container queries) tools drop their `.page-tool-label` words for icons, then `.page-head-aside`s and the count go,
-  and the tools wrap under the title only when it would have less than 7em. One text size serves them all
-  (`web/src/pageText.ts`, kept in localStorage): ⌘+ / ⌘− / ⌘0 anywhere in the page while one shows, ⌘K "Bigger text", "Smaller text", "Actual text size",
-  and the shortcuts dialog's Pages group; the terminal keeps those keys only while it has the keyboard.
-  ⌘R refreshes what the shown page shows, as its head's refresh button does, never reloading the web page (`web/src/pageRefresh.ts`:
+  and the tools wrap under the title only when it would have less than 7em. The palette alone adjusts their shared
+  text preference (`web/src/pageText.ts`, kept in localStorage) with Bigger page text, Smaller page text and Reset page text size.
+- App zoom in Command, GitHub, Activity and Settings uses ⌘+ or ⌘= (Zoom In), ⌘− (Zoom Out) and ⌘0 (Actual Size).
+  View in macOS routes these to terminal text when SwiftTerm has focus, otherwise to the main `WKWebView.pageZoom`
+  (UserDefaults). The palette's App commands always zoom the UI. Browser shortcuts and palette commands share
+  root CSS zoom (`web/src/appZoom.ts`, localStorage). The range is 70–175%, default 100%. Keep DOM placements and
+  mask holes in CSS pixels. `EditorStage.frame` scales both native panes to points before conversion, and
+  `WorldWindow` divides workspace dimensions and bar anchors by the same zoom.
+- ⌘R refreshes what the shown page shows, as its head's refresh button does, never reloading the web page (`web/src/pageRefresh.ts`:
   the view on screen registers its refresh with `usePageRefresh`; one runs at a time, ⌘R in flight ignored; the button spins): a GitHub PR
   (its read with `fresh=1`, and the diff while Files changed shows) or list (that list only), Activity (the feed). Settings has none, nor the map (its fleet is live: ⌘R
   does nothing there). In the macOS app it's View → Refresh Page (`AppKeys.addRefreshPage`), offered the menu ahead of the views while

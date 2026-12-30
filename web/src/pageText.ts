@@ -1,23 +1,13 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { readStore, writeStore } from "./api";
-import { onAppCommand } from "./appCommands";
 
 /** The pages' text size (GitHub, Activity and Settings, which the page draws in the
  * map's place): pixels over the app's own sizes, 2 by default, one size for all of them.
- * ⌘+ and ⌘− step it, ⌘0 puts it back; `--page-text` carries it to their stylesheets
+ * Only the palette adjusts it; `--page-text` carries it to their stylesheets
  * (`styles/pages.css`), and `--page-scale` grows their columns, rows and controls with it. */
 export const TEXT_STEP = { default: 2, min: -2, max: 12 };
 
 export type TextChange = "bigger" | "smaller" | "actual";
-
-/** ⌘+ (or ⌘=, as + needs ⇧ on most layouts), ⌘− and ⌘0; null for any other key. */
-export function textSizeKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }): TextChange | null {
-  if (!e.metaKey || e.ctrlKey || e.altKey) return null;
-  if (e.key === "+" || e.key === "=") return "bigger";
-  if (e.key === "-" || e.key === "_") return "smaller";
-  if (e.key === "0") return "actual";
-  return null;
-}
 
 /** How much larger than at the default size the text is (1 there): `--page-scale`. */
 export const textScale = (step: number) => (14 + step) / (14 + TEXT_STEP.default);
@@ -64,27 +54,4 @@ export function usePageTextStep() {
     },
     () => step,
   );
-}
-
-/** While a page shows, ⌘+ ⌘− ⌘0 (anywhere in the page) and the palette's commands size its text. */
-export function usePageTextKeys(active: boolean) {
-  useEffect(() => {
-    if (!active) return;
-    const key = (e: KeyboardEvent) => {
-      const change = textSizeKey(e);
-      if (!change) return;
-      e.preventDefault();
-      resizePageText(change);
-    };
-    window.addEventListener("keydown", key);
-    const offs = [
-      onAppCommand("page-text-bigger", () => resizePageText("bigger")),
-      onAppCommand("page-text-smaller", () => resizePageText("smaller")),
-      onAppCommand("page-text-actual", () => resizePageText("actual")),
-    ];
-    return () => {
-      window.removeEventListener("keydown", key);
-      offs.forEach((off) => off());
-    };
-  }, [active]);
 }

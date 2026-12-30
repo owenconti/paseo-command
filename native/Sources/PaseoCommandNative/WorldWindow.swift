@@ -112,6 +112,9 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
             source: "document.documentElement.style.setProperty('--app-bar', '0px'); window.__PASEO_CAPTURE_HOTKEY__ = '\(CaptureController.hotkeyLabel)'",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: command.bounds, configuration: configuration)
+        if options.info == nil {
+            web.pageZoom = PageZoom.saved(in: .standard)
+        }
         web.autoresizingMask = [.width, .height]
         // The page draws its own background; the window's shows through while it loads.
         web.setValue(false, forKey: "drawsBackground")
@@ -253,6 +256,9 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         case "menu":
             // The page's command palette, choosing a View menu item.
             switch body["action"] as? String {
+            case "zoom-in": zoomPage(1)
+            case "zoom-out": zoomPage(-1)
+            case "zoom-reset": zoomPage(0)
             case "terminal-bigger": zoomTerminals(1)
             case "terminal-smaller": zoomTerminals(-1)
             case "terminal-actual": zoomTerminals(0)
@@ -304,11 +310,13 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
 
     /// The page's top bar spans the window; the rest of the page keeps to `content`, the window's width below the bar.
     private func layoutWorkspace() {
-        let height = content.bounds.height
+        // AppKit measures points. The workspace and popover anchors use CSS pixels.
+        let size = content.bounds.size
+        let zoom = web.pageZoom
         web.evaluateJavaScript("""
             (() => {
                 const root = document.documentElement;
-                const width = '\(Int(content.bounds.width))px', height = '\(Int(height))px';
+                const width = '\(size.width / zoom)px', height = '\(size.height / zoom)px';
                 if (root.style.getPropertyValue('--workspace-width') === width && root.style.getPropertyValue('--workspace-height') === height) return;
                 root.dataset.nativeWorkspace = '';
                 root.style.setProperty('--workspace-width', width);
@@ -644,8 +652,9 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
     private func barAction(_ action: String, _ view: NSView) {
         let button = view.convert(view.bounds, to: nil)
         let page = web.convert(web.bounds, to: nil)
-        send(["action": action, "x": button.minX - page.minX, "y": page.maxY - button.maxY,
-              "width": button.width, "height": button.height], as: "paseo:bar")
+        let zoom = web.pageZoom
+        send(["action": action, "x": (button.minX - page.minX) / zoom, "y": (page.maxY - button.maxY) / zoom,
+              "width": button.width / zoom, "height": button.height / zoom], as: "paseo:bar")
     }
 
     /// ⌘R is the page's refresh (View → Refresh Page): GitHub or Activity shows and your editor hasn't the keyboard.
@@ -696,6 +705,14 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         if !routeLink(url) { openOutside(url) }
     }
 
+    /// The palette explicitly targets the app, even when a terminal regains focus as it closes.
+    func zoomPage(_ step: Int) {
+        web.pageZoom = PageZoom.next(web.pageZoom, step: step)
+        if options.info == nil { UserDefaults.standard.set(web.pageZoom, forKey: PageZoom.key) }
+        layoutWorkspace()
+        layoutContent()
+    }
+
     /// Your editor's text size (⌘+, ⌘−, ⌘0 while it has the keyboard).
     func zoomTerminals(_ step: CGFloat) {
         var next = terminalFont
@@ -707,7 +724,7 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
     /// The terminals' font (Settings → Terminal), kept and applied to your editor at once.
     func setTerminalFont(_ font: TerminalFontSettings) {
         terminalFont = font
-        font.save()
+        if options.info == nil { font.save() }
         editors.setFont(font)
         sendTerminalFont()
     }

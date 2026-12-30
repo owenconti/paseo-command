@@ -1,3 +1,4 @@
+import { layoutPixels, layoutRect } from "./appZoom";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { UsageProblem, UsageReport } from "./types";
@@ -184,17 +185,17 @@ export function UsageCard({ reports, hosted = false }: { reports: UsageReport[];
   useLayoutEffect(() => {
     const a = hosted
       ? barRect && { top: barRect.y, bottom: barRect.y + barRect.height, right: barRect.x + barRect.width }
-      : anchor.current?.getBoundingClientRect();
+      : anchor.current && layoutRect(anchor.current);
     if (!open || !a || !panel.current) return;
-    const p = panel.current.getBoundingClientRect();
+    const p = layoutRect(panel.current);
     const top =
-      a.bottom + 8 + p.height <= innerHeight - 12
+      a.bottom + 8 + p.height <= layoutPixels(innerHeight) - 12
         ? a.bottom + 8
         : Math.max(12, a.top - p.height - 8);
     setPosition({
       left: Math.max(
         12,
-        Math.min(a.right - p.width, innerWidth - p.width - 12),
+        Math.min(a.right - p.width, layoutPixels(innerWidth) - p.width - 12),
       ),
       top,
     });

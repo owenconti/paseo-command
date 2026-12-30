@@ -13,6 +13,7 @@
  * splitting or collapsing a sibling pane NEVER unmounts surviving panes —
  * keeping scroll positions, CodeMirror/LSP state, and native overlays intact.
  */
+import { layoutPixels, layoutRect } from "../appZoom";
 import {
   Fragment,
   useCallback,
@@ -160,9 +161,9 @@ export function TilingWorkspace({
     const menu = menuRef.current;
     if (!menuState || !menu) return;
     const place = () => {
-      const box = menu.getBoundingClientRect();
-      menu.style.left = `${Math.max(8, Math.min(menuState.left, window.innerWidth - box.width - 8))}px`;
-      menu.style.top = `${Math.max(8, Math.min(menuState.top, window.innerHeight - box.height - 8))}px`;
+      const box = layoutRect(menu);
+      menu.style.left = `${Math.max(8, Math.min(layoutPixels(menuState.left), layoutPixels(window.innerWidth) - box.width - 8))}px`;
+      menu.style.top = `${Math.max(8, Math.min(layoutPixels(menuState.top), layoutPixels(window.innerHeight) - box.height - 8))}px`;
       notifyTileLayout();
     };
     place();
@@ -494,7 +495,7 @@ export function TilingWorkspace({
             </div>
           </div>
           {tabbarTarget && (
-            <div className="wt-tab-insert" style={{ left: `${Math.max(2, tabbarTarget.indicatorX)}px` }} aria-hidden="true" />
+            <div className="wt-tab-insert" style={{ left: `${Math.max(2, layoutPixels(tabbarTarget.indicatorX))}px` }} aria-hidden="true" />
           )}
           {canMaximize && (
             <div className="wt-pane-actions">
@@ -526,8 +527,8 @@ export function TilingWorkspace({
   };
 
   const ghostItem = drag ? itemMap.get(drag.tabId) ?? { id: drag.tabId, kind: "agent" as const, label: drag.tabId } : null;
-  const ghostX = drag ? Math.max(8, Math.min(drag.x + 14, (typeof window !== "undefined" ? window.innerWidth : 1200) - 220)) : 0;
-  const ghostY = drag ? Math.max(8, Math.min(drag.y + 14, (typeof window !== "undefined" ? window.innerHeight : 800) - 36)) : 0;
+  const ghostX = drag ? Math.max(8, Math.min(layoutPixels(drag.x + 14), (typeof window !== "undefined" ? layoutPixels(window.innerWidth) : 1200) - 220)) : 0;
+  const ghostY = drag ? Math.max(8, Math.min(layoutPixels(drag.y + 14), (typeof window !== "undefined" ? layoutPixels(window.innerHeight) : 800) - 36)) : 0;
 
   return (
     <div className="wt-workspace" data-dragging={drag ? "true" : undefined}>

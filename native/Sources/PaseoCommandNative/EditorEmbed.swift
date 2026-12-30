@@ -1,4 +1,21 @@
 import AppKit
+import WebKit
+
+enum PageZoom {
+    static let key = "pageZoom"
+
+    static func saved(in defaults: UserDefaults) -> CGFloat {
+        let value = defaults.double(forKey: key)
+        return (0.7...1.75).contains(value) ? value : 1
+    }
+
+    static func next(_ current: CGFloat, step: Int) -> CGFloat {
+        if step == 0 { return 1 }
+        let percent = Int((current * 100).rounded())
+        let next = step < 0 && percent == 175 ? 170 : percent + step * 10
+        return CGFloat(min(175, max(70, next))) / 100
+    }
+}
 
 /// Where the page shows a workspace terminal beside an agent's conversation (the Terminal tab; once also your editor's):
 /// the page reports the pane's frame in its own coordinates (CSS pixels, top-left origin) with the editor's
@@ -68,6 +85,10 @@ class EditorStage: NSView {
 
     /// The page's rectangle in `superview`'s coordinates, through the web view (flipped or not).
     static func frame(of rect: CGRect, in web: NSView, to parent: NSView) -> CGRect {
+        // getBoundingClientRect() stays in CSS pixels under WKWebView.pageZoom.
+        // Scale before flipping, including when converting a mask into its stage.
+        let zoom = (web as? WKWebView)?.pageZoom ?? 1
+        let rect = rect.applying(CGAffineTransform(scaleX: zoom, y: zoom))
         let inWeb = web.isFlipped ? rect : CGRect(x: rect.minX, y: web.bounds.height - rect.maxY, width: rect.width, height: rect.height)
         return parent.convert(web.convert(inWeb, to: nil), from: nil)
     }
@@ -79,11 +100,11 @@ class EditorStage: NSView {
         if let showing { self.showing = showing }
         let shows = placement.visible(showing: self.showing)
         if shows, let parent = superview {
-            let frame = Self.frame(of: placement.rect, in: web, to: parent).integral
+            let frame = parent.backingAlignedRect(Self.frame(of: placement.rect, in: web, to: parent), options: .alignAllEdgesNearest)
             if frame != self.frame { self.frame = frame }
         }
         if isHidden == shows { isHidden = !shows }
-        cut(shows ? placement.holes : [])
+        cut(shows ? placement.holes.map { Self.frame(of: $0, in: web, to: self) } : [])
         return shows
     }
 
@@ -91,12 +112,8 @@ class EditorStage: NSView {
     private(set) var holes: [CGRect] = []
     private var masked = CGRect.null
 
-    /// Cut the page's things over the pane (`holes`, the page's coordinates) out of the terminal.
-    private func cut(_ inPage: [CGRect]) {
-        let r = placement.rect
-        let inside = inPage.map { h in
-            CGRect(x: h.minX - r.minX, y: bounds.height - (h.maxY - r.minY), width: h.width, height: h.height).intersection(bounds)
-        }.filter { !$0.isNull && $0.width > 0 && $0.height > 0 }
+    private func cut(_ local: [CGRect]) {
+        let inside = local.map { $0.intersection(bounds) }.filter { !$0.isNull && $0.width > 0 && $0.height > 0 }
         guard inside != holes || masked != bounds else { return }
         holes = inside
         masked = bounds

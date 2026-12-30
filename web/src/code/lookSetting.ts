@@ -5,7 +5,7 @@ import { readStore, removeStore, writeStore } from "../api";
  * The Files tab editor's text size and line height (Settings → Files). Kept in localStorage, apart from the editor's code
  * so Settings and the palette don't load it, and set on the page as `--files-font-size` and `--files-line-height`, which
  * the editor's look reads (`code/editor.ts`); its open views measure again as they change (`store.ts`). Unset, the size
- * follows the pages' text size (⌘+ / ⌘−) and the line height is 1.55.
+ * follows the pages' text size and the line height is 1.55.
  */
 export const FILES_LOOK = {
   size: { min: 9, max: 28, step: 1 },

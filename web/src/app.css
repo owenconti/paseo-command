@@ -1,9 +1,15 @@
+/* Browser zoom includes portals under body. Viewport units and visualViewport
+   still describe the unzoomed window, so fit the shell to that height once. */
+:root {
+  zoom: var(--app-zoom, 1);
+}
+
 /* Application shell: persistent fleet sidebar and tabbed conversations. */
 .command-app {
   display: flex;
   flex-direction: column;
   position: relative;
-  height: var(--app-height, 100dvh);
+  height: calc(var(--app-height, 100dvh) / var(--app-zoom, 1));
   overflow: hidden;
   background: var(--panel);
 }

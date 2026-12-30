@@ -628,7 +628,7 @@ function FilesTabSettings() {
     <>
       <RangeRow
         title="Text size in the Files tab"
-        description={look.fontSize === null ? "Follows the pages' text size (⌘+ and ⌘−) until you set it." : "The editor's text, whatever the pages' size."}
+        description={look.fontSize === null ? "Follows the pages' text size until you set it." : "The editor's text, whatever the pages' size."}
         value={size}
         range={[FILES_LOOK.size.min, FILES_LOOK.size.max]}
         step={FILES_LOOK.size.step}

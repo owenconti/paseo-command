@@ -353,7 +353,7 @@ export function CrewCommand(props: Props) {
               <ResizeEdge
                 label="Resize the conversation beside its tools"
                 controls="crew-drawer"
-                value={chatWidth ?? drawer.current?.getBoundingClientRect().width ?? 560}
+                value={chatWidth ?? drawer.current?.offsetWidth ?? 560}
                 min={CHAT_MIN}
                 max={chatMax()}
                 grows="right"

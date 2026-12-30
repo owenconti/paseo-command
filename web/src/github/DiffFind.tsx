@@ -1,3 +1,4 @@
+import { layoutRect } from "../appZoom";
 import { useEffect, type RefObject } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { plainText } from "../ui";
@@ -146,8 +147,8 @@ const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => 
 export async function revealMatch(scroller: HTMLElement, m: FindMatch, order: Map<string, number>, live: () => boolean) {
   for (let tries = 0; tries < 24 && live(); tries++) {
     const section = sectionOf(scroller, m.path);
-    const box = scroller.getBoundingClientRect();
-    const offset = (el: Element) => scroller.scrollTop + el.getBoundingClientRect().top - box.top;
+    const box = layoutRect(scroller);
+    const offset = (el: Element) => scroller.scrollTop + layoutRect(el).top - box.top;
     if (!section) {
       await nextFrame();
       continue;
@@ -161,7 +162,7 @@ export async function revealMatch(scroller: HTMLElement, m: FindMatch, order: Ma
     });
     const target = own.find((el) => keyOf(el) === m.key) ?? own[0];
     if (target) {
-      const r = target.getBoundingClientRect();
+      const r = layoutRect(target);
       if (r.top < box.top + 40 || r.bottom > box.bottom - 40) scroller.scrollTop = offset(target) - scroller.clientHeight / 2 + r.height / 2;
       return;
     }
@@ -172,7 +173,7 @@ export async function revealMatch(scroller: HTMLElement, m: FindMatch, order: Ma
       if (at !== undefined && (!nearest || Math.abs(at - m.line) < Math.abs(nearest.at - m.line))) nearest = { el, at };
     }
     if (nearest) {
-      const height = nearest.el.getBoundingClientRect().height || 20;
+      const height = layoutRect(nearest.el).height || 20;
       y = offset(nearest.el) + (m.line - nearest.at) * height;
     } else y = offset(section) + 40 + m.line * 20;
     scroller.scrollTop = y - scroller.clientHeight / 2;

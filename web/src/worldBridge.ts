@@ -216,7 +216,7 @@ export const macApp = () => !!appChannel();
 export const postAppLog = (text: string) => appChannel()?.postMessage({ type: "log", text });
 /** Choose one of the macOS app's menu items (View → Terminal, …). */
 export const postAppMenu = (action: string) =>
-  appChannel()?.postMessage({ type: "menu", action });
+  postNative({ type: "menu", action });
 /** Ask the macOS app for its version and updates; it answers with a `paseo:update` event. */
 export const askAppUpdate = () => appChannel()?.postMessage({ type: "update" });
 /** Ask the macOS app for its terminals' font and the installed monospaced families; it answers with a `paseo:terminal-font` event. */
@@ -288,6 +288,7 @@ export const postAppLink = (url: string, direct = false) =>
 export const postAppReveal = (path: string) =>
   appChannel()?.postMessage({ type: "revealFile", path });
 export function postNative(message: { type: string; [key: string]: unknown }) {
+  if (message.type === "menu") return appChannel()?.postMessage(message);
   window.webkit?.messageHandlers?.worldBridge?.postMessage({
     ...message,
     version: WORLD_BRIDGE_VERSION,

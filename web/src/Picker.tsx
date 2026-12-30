@@ -1,3 +1,4 @@
+import { layoutRect } from "./appZoom";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Search } from "lucide-react";
 import { visibleBounds } from "./popover";
@@ -10,7 +11,7 @@ export function placeBelow(el: HTMLElement): void {
   const anchor = el.parentElement;
   if (!anchor) return;
   const bounds = visibleBounds(el);
-  const a = anchor.getBoundingClientRect();
+  const a = layoutRect(anchor);
   const natural = Math.min(el.scrollHeight, parseFloat(getComputedStyle(el).maxHeight) || Infinity);
   const below = bounds.bottom - a.bottom - GAP - MARGIN;
   const above = a.top - bounds.top - GAP - MARGIN;
@@ -21,7 +22,7 @@ export function placeBelow(el: HTMLElement): void {
   el.style.maxHeight = `${Math.max(120, Math.floor(down ? below : above))}px`;
   el.style.overflowY = "auto";
   // Near the right edge of what shows it, it moves left to fit.
-  const box = el.getBoundingClientRect();
+  const box = layoutRect(el);
   const over = Math.min(box.right - (bounds.right - MARGIN), box.left - (bounds.left + MARGIN));
   if (over > 0) el.style.left = `${-over}px`;
 }

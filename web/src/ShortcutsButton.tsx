@@ -20,6 +20,14 @@ type Group = { title: string; note?: string; rows: Shortcut[] };
  * alternatives. */
 const GROUPS: Group[] = [
   {
+    title: "Zoom",
+    rows: [
+      { keys: [["⌘", "+"], ["⌘", "="]], label: "Zoom in" },
+      { keys: [["⌘", "−"]], label: "Zoom out" },
+      { keys: [["⌘", "0"]], label: "Actual size" },
+    ],
+  },
+  {
     title: "Navigate",
     note: "Outside text fields",
     rows: [
@@ -86,13 +94,10 @@ const NATIVE: Group = {
     },
   ],
 };
-/** What every page (GitHub, Activity, Settings) takes, while it shows (`pageText.ts`). */
 const PAGES: Group = {
   title: "Pages",
   note: "In GitHub, Activity and Settings",
   rows: [
-    { keys: [["⌘", "+"], ["⌘", "−"]], label: "Bigger or smaller text (one size for every page)" },
-    { keys: [["⌘", "0"]], label: "Actual text size" },
     { keys: [["⌘", "R"]], label: "Refresh what's shown (a pull request or list, Activity; Settings has none)" },
   ],
 };
@@ -193,8 +198,8 @@ const TERMINAL: Group = {
       label: "In the terminal: the palette, workspace tab rotation (⌘E / ⇧⌘E), the mode bar's tabs, ⇧⌘F and ⇧⌘G too. Every other key, Esc and ⌃ keys included, is the terminal's",
     },
     {
-      keys: [["⌘", "+"], ["⌘", "−"], ["⌘", "0"]],
-      label: "In the terminal: bigger, smaller or actual text size (its font, line height and spacing: Settings → Terminal)",
+      keys: [["⌘", "+"], ["⌘", "="], ["⌘", "−"], ["⌘", "0"]],
+      label: "With terminal focus, zoom changes only terminal text size",
     },
   ],
 };

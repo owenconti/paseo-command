@@ -3,7 +3,7 @@
    (in the macOS app, its mode bar's tabs). They share one type scale, one width
    scale and, in dark, one palette, so the same thing reads the same on each.
 
-   Text: the app's sizes plus --page-text (⌘+ ⌘− ⌘0, `pageText.ts`, 2 px by
+   Text: the app's sizes plus --page-text (`pageText.ts`, 2 px by
    default), for the views and the menus and dialogs they portal out. Sizes that
    hold text (columns, rows, controls, menus) multiply by --lz, 1 at the default. */
 :is(.activity-view, .github-view, .files-view, .settings-page) {

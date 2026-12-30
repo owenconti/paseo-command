@@ -1,3 +1,4 @@
+import { layoutPixels, layoutRect } from "./appZoom";
 import {
   useCallback,
   useEffect,
@@ -85,15 +86,14 @@ export function ReleasesButton({ hosted = false }: { hosted?: boolean }) {
     const fit = () => {
       const r = hosted
         ? barRect && { right: barRect.x + barRect.width, bottom: barRect.y + barRect.height }
-        : trigger.current?.getBoundingClientRect();
+        : trigger.current && layoutRect(trigger.current);
       if (!r) return;
-      const vw = window.visualViewport?.width || innerWidth;
-      const vh = window.visualViewport?.height || innerHeight;
+      const vw = layoutPixels(window.visualViewport?.width || innerWidth);
+      const vh = layoutPixels(window.visualViewport?.height || innerHeight);
       const width = Math.min(WIDTH, vw - 2 * MARGIN);
       // Over the panel when it's wide enough, else over the window.
-      const panel = trigger.current
-        ?.closest(".floating-command")
-        ?.getBoundingClientRect();
+      const host = trigger.current?.closest(".floating-command");
+      const panel = host && layoutRect(host);
       const fits = panel && panel.width >= width + 2 * MARGIN;
       const min = fits ? panel.left + MARGIN : MARGIN;
       const max = (fits ? panel.right : vw) - MARGIN - width;

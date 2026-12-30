@@ -1,3 +1,4 @@
+import { layoutPixels } from "./appZoom";
 import { InlineMail, ProposedMail, useBotMail, type Row as MailRow } from "./BotMail";
 import { MoveEvent, useMoveContext, type MoveRequest } from "./MoveThread";
 import type { PastTurn } from "./threadMove";
@@ -1030,7 +1031,7 @@ const forkUnder = (f: ForkRow, block: Block) =>
     : f.quotes[f.quotes.length - 1]?.replyKey === block.key);
 /** A row's distance from the top of the scrolling view. */
 const offsetIn = (view: Element, node: Element) =>
-  node.getBoundingClientRect().top - view.getBoundingClientRect().top;
+  layoutPixels(node.getBoundingClientRect().top - view.getBoundingClientRect().top);
 
 export const Timeline = memo(function Timeline({
   past,

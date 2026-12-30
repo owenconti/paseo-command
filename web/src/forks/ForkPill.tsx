@@ -1,5 +1,6 @@
 /** Actions on a settled reply: icons beside a hovered block, or a labelled
  *  pill for a text selection or a block explicitly picked with a click. */
+import { layoutPixels, layoutRect } from "../appZoom";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { MessagesSquare, Reply } from "lucide-react";
 import { quoteFromSelection } from "./anchor";
@@ -41,20 +42,20 @@ function picked(root: HTMLElement, block: HTMLElement) {
 // clientWidth excludes a classic scrollbar. Leave room for an overlay one too.
 function column(root: HTMLElement, reply: HTMLElement) {
   const view = reply.closest<HTMLElement>(".timeline") ?? root;
-  const box = view.getBoundingClientRect();
-  const origin = root.getBoundingClientRect();
+  const box = layoutRect(view);
+  const origin = layoutRect(root);
   return {
     x: origin.left + root.clientLeft,
     y: origin.top + root.clientTop - root.scrollTop,
     top: box.top + 2,
     bottom: box.bottom - 2,
-    right: Math.min(window.innerWidth, box.left + view.clientWidth) - 14,
+    right: Math.min(layoutPixels(window.innerWidth), box.left + view.clientWidth) - 14,
   };
 }
 
 function beside(root: HTMLElement, block: HTMLElement) {
   const view = column(root, block);
-  const rect = block.getBoundingClientRect();
+  const rect = layoutRect(block);
   const width = 58,
     height = 30;
   const gutter = rect.right + 6 + width <= view.right;
@@ -91,7 +92,7 @@ function place(root: HTMLElement, reply: HTMLElement, range: Range): Chosen | nu
     messageId: reply.dataset.messageId,
   });
   if (!quote) return null;
-  const at = range.getBoundingClientRect();
+  const at = layoutRect(range);
   const view = column(root, reply);
   return {
     quote,
@@ -141,8 +142,8 @@ export function ForkPill({
         prev &&
         !prev.gutter &&
         e.movementX >= 0 &&
-        e.clientY >= prev.y &&
-        e.clientY <= prev.y + prev.style.height
+        layoutPixels(e.clientY) >= prev.y &&
+        layoutPixels(e.clientY) <= prev.y + prev.style.height
       ) {
         timer = setTimeout(() => show(block), 150);
       } else {

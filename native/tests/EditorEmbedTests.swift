@@ -39,7 +39,58 @@ content.addSubview(stage)
 // The viewer at (300, 80) in the page, 600 × 400: the same place in the window, y running up.
 assert(stage.follow(sent, showing: "command", web: web))
 assert(!stage.isHidden)
-assert(stage.frame == CGRect(x: 300, y: 762 - 80.5 - 400, width: 600, height: 400).integral, "\(stage.frame)")
+assert(stage.frame == content.backingAlignedRect(CGRect(x: 300, y: 762 - 80.5 - 400, width: 600, height: 400), options: .alignAllEdgesNearest), "\(stage.frame)")
+// Check the actual WebKit viewport, both stage orientations and mask coordinates.
+do {
+    let suite = "PageZoomTests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    assert(PageZoom.saved(in: defaults) == 1)
+    defaults.set(1.3, forKey: PageZoom.key)
+    assert(PageZoom.saved(in: defaults) == 1.3)
+    assert(PageZoom.next(1.3, step: 0) == 1)
+    assert(PageZoom.next(0.7, step: -1) == 0.7)
+    assert(PageZoom.next(1.7, step: 1) == 1.75 && PageZoom.next(1.75, step: -1) == 1.7)
+
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    let page = WKWebView(frame: command.bounds, configuration: config)
+    command.addSubview(page)
+    let browser = FlippedView(frame: .zero)
+    content.addSubview(browser)
+    defer { page.removeFromSuperview(); browser.removeFromSuperview() }
+    page.loadHTMLString("<!doctype html><div style='position:absolute;left:100px;top:50px;width:400px;height:200px'></div>", baseURL: nil)
+    let deadline = Date().addingTimeInterval(15)
+    func waitUntil(_ done: () -> Bool) {
+        while !done() && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        assert(done(), "WebKit timed out")
+    }
+    waitUntil { !page.isLoading }
+    for zoom: CGFloat in [0.8, 1, 1.25, 1.3] {
+        page.pageZoom = zoom
+        var result: [CGFloat]?
+        page.evaluateJavaScript("(() => { const r = document.querySelector('div').getBoundingClientRect(); return [innerWidth,r.x,r.y,r.width,r.height] })()") { value, error in
+            assert(error == nil, "\(String(describing: error))")
+            result = (value as? [NSNumber])?.map { CGFloat($0.doubleValue) }
+        }
+        waitUntil { result != nil }
+        let r = result!
+        assert(abs(r[0] * zoom - page.bounds.width) <= 1, "viewport \(r) at \(zoom)")
+        var placement = sent
+        placement.rect = CGRect(x: r[1], y: r[2], width: r[3], height: r[4])
+        placement.holes = [CGRect(x: 120, y: 70, width: 40, height: 40)]
+        stage.follow(placement, web: page)
+        browser.frame = EditorStage.frame(of: placement.rect, in: page, to: content)
+        let expected = CGRect(x: 100 * zoom, y: 762 - 250 * zoom, width: 400 * zoom, height: 200 * zoom)
+        assert(stage.frame == content.backingAlignedRect(expected, options: .alignAllEdgesNearest), "\(stage.frame) at \(zoom)")
+        assert(abs(browser.frame.minY - expected.minY) < 0.1)
+        let hole = EditorStage.frame(of: placement.holes[0], in: page, to: browser)
+        assert(abs(hole.minY - 20 * zoom) < 0.1 && hole.width == 40 * zoom)
+        let mask = stage.holes[0]
+        assert(abs(mask.minX - 20 * zoom) <= 0.5 && abs(mask.minY - 140 * zoom) <= 0.5)
+        assert(mask.size == CGSize(width: 40 * zoom, height: 40 * zoom))
+    }
+}
 // The sidebar hides: the viewer widens leftwards.
 var wide = sent; wide.rect = CGRect(x: 0, y: 80, width: 900, height: 400)
 stage.follow(wide, web: web)

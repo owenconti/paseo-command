@@ -601,7 +601,7 @@ export function ActivityView({
           <ResizeEdge
             label="Resize the preview"
             controls="activity-preview"
-            value={previewW ?? view?.querySelector<HTMLElement>(".activity-preview")?.getBoundingClientRect().width ?? 400}
+            value={previewW ?? view?.querySelector<HTMLElement>(".activity-preview")?.offsetWidth ?? 400}
             min={PANELS.previewMin}
             max={previewMax}
             grows="left"

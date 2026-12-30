@@ -319,7 +319,7 @@ export function ForkPane({
   useLayoutEffect(() => {
     const el = pane.current;
     if (!el || layout !== "side") return;
-    const measure = () => setDrawn(el.getBoundingClientRect().width);
+    const measure = () => setDrawn(el.offsetWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);

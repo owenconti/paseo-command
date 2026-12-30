@@ -76,7 +76,8 @@ import {
 } from "./archives";
 import { SettingsPage } from "./SettingsPage";
 import { closeSettings, openSettings, useSettingsShown } from "./settingsStore";
-import { usePageTextKeys } from "./pageText";
+import { resizePageText } from "./pageText";
+import { installBrowserZoom, zoomApp } from "./appZoom";
 import { setSoundSettings, useSoundSettings } from "./sounds";
 import { setMusicSettings, useMusic } from "./music";
 import { setIntegration, useIntegrations } from "./integrationSettings";
@@ -1885,12 +1886,12 @@ function App() {
       offCommand();
     };
   }, []);
-  // GitHub, Activity and Settings share one text size (⌘+ ⌘− ⌘0, `pageText.ts`).
+  // The pages' separate type preference is available only through the palette.
   const pageShown =
     settingsShown ||
     (appMode === "github" && integrations.github) ||
     (appMode === "activity" && showActivity);
-  usePageTextKeys(pageShown);
+  useLayoutEffect(installBrowserZoom, []);
   // ⌘R: the shown page's own refresh (`pageRefresh.ts`), never a reload of the web page.
   useEffect(() => installPageRefresh(), []);
   const appUpdate = useAppUpdate();
@@ -3797,21 +3798,31 @@ function App() {
           },
         ]
       : []),
+    ...([
+      ["zoom-in", "Zoom in", "+", "larger bigger increase ="],
+      ["zoom-out", "Zoom out", "−", "smaller decrease -"],
+      ["zoom-reset", "Actual size", "0", "zoom reset default 100%"],
+    ] as const).map(([id, label, key, words]) => ({
+      id,
+      group: "App",
+      page: "App" as const,
+      label,
+      keys: [["⌘", key]],
+      keywords: `${words} interface scale command github activity settings`,
+      run: () => zoomApp(id),
+    })),
     ...(pageShown
-      ? (
-          [
-            ["page-text-bigger", "Bigger text", ["⌘", "+"], "zoom in font size larger"],
-            ["page-text-smaller", "Smaller text", ["⌘", "−"], "zoom out font size"],
-            ["page-text-actual", "Actual text size", ["⌘", "0"], "zoom reset font size default"],
-          ] as const
-        ).map(([id, label, keys, words]) => ({
-          id,
+      ? ([
+          ["bigger", "Bigger page text"],
+          ["smaller", "Smaller page text"],
+          ["actual", "Reset page text size"],
+        ] as const).map(([change, label]) => ({
+          id: `page-text-${change}`,
           group: "App",
           page: "App" as const,
           label,
-          keys: [[...keys]],
-          keywords: `${words} github activity settings page`,
-          run: () => runAppCommand(id),
+          keywords: "font size github activity settings",
+          run: () => resizePageText(change),
         }))
       : []),
     // In the macOS app Settings is the bar's gear (⌘,); in a browser a page that closes again.

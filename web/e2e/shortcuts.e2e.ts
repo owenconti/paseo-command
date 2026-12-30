@@ -94,3 +94,82 @@ test("in the macOS app, the mode bar's keys list its tabs in order, Settings bei
   await dialog.getByText("Settings (the bar's gear), or back from it; Esc goes back too", { exact: true }).waitFor();
   await context.close();
 });
+
+test("browser zoom fits the window, persists and leaves page text alone across modes", async () => {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  await mockApi(page, { agents: () => [], lists: { settings: { integrations: { github: true, linear: true } } } });
+  await page.goto(app.url);
+  const shell = page.locator(".command-app");
+  const check = async (zoom: number) => {
+    await page.waitForFunction((z) => Number(getComputedStyle(document.documentElement).zoom) === z, zoom);
+    const box = await shell.boundingBox();
+    assert.ok(box && Math.abs(box.height - page.viewportSize()!.height) <= 1);
+    assert.ok(Math.abs(box.width - page.viewportSize()!.width) <= 1);
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--page-text")), "2px");
+  };
+  const settings = page.locator(".app-bar-tools").getByRole("button", { name: "Settings", exact: true });
+  await settings.waitFor();
+  await page.keyboard.press("Meta+-");
+  await page.keyboard.press("Meta+-");
+  await check(0.8);
+  const edge = page.getByRole("separator", { name: "Resize the crew list" });
+  const start = (await edge.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + 70);
+  await page.mouse.down();
+  await page.mouse.move(start.x + start.width / 2 + 64, start.y + 70);
+  await page.mouse.up();
+  const end = (await edge.boundingBox())!;
+  assert.ok(Math.abs(end.x - start.x - 64) < 2, "the divider follows the pointer");
+  const releases = page.getByRole("button", { name: /What's new/ });
+  await releases.click();
+  const panel = (await page.locator(".releases-popover").boundingBox())!;
+  const trigger = (await releases.boundingBox())!;
+  assert.ok(Math.abs(panel.x + panel.width - trigger.x - trigger.width) < 2, "popover aligns with its button");
+  await page.reload();
+  await settings.waitFor();
+  await check(0.8);
+  for (const mode of ["github", "activity"]) {
+    await appEvent(page, "paseo:mode", { mode });
+    await page.locator(`.${mode}-view`).first().waitFor();
+    await page.keyboard.press("Meta+=");
+    await check(mode === "github" ? 0.9 : 1);
+  }
+  await settings.click();
+  await page.locator(".settings-page").waitFor();
+  await page.keyboard.press("Meta+Shift+=");
+  await check(1.1);
+  await page.keyboard.press("Meta+0");
+  await check(1);
+  await page.keyboard.press("Meta+k");
+  await page.getByRole("combobox", { name: "Search commands" }).fill("Zoom in");
+  await page.keyboard.press("Enter");
+  await check(1.1);
+  await context.close();
+});
+
+test("the macOS palette sends zoom to View and never applies browser zoom", async () => {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  await page.addInitScript(`
+    localStorage.setItem("paseo-command:app:zoom", "130");
+    window.webkit = { messageHandlers: { paseoWorld: { postMessage(m) {
+      if (m.type === "menu") document.documentElement.dataset.menu = m.action;
+    } } } };
+  `);
+  await mockApi(page, { agents: () => [] });
+  await page.goto(app.url);
+  await page.locator(".crew-map").waitFor();
+  await appEvent(page, "paseo:mode", { mode: "settings" });
+  await page.locator(".settings-page").waitFor();
+  await page.keyboard.press("Meta+=");
+  for (const [name, action] of [["Zoom in", "zoom-in"], ["Zoom out", "zoom-out"], ["Actual size", "zoom-reset"]]) {
+    await page.keyboard.press("Meta+k");
+    await page.getByRole("combobox", { name: "Search commands" }).fill(name);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((a) => document.documentElement.dataset.menu === a, action);
+  }
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).zoom), "1");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--page-text")), "2px");
+  await context.close();
+});

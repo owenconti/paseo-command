@@ -10,6 +10,7 @@
  *  tab): a grid of compact tiles, one per active thread (its robot and name; the rest on hover), filling the list's width
  *  up to two across (one bot shown takes the whole row, two half each), its + adding a bot (the HQ dialog). A bot can be hidden (right-click, Bot options, ⌘K; `hiddenBots.ts`): it comes back while active or open,
  *  and the head's "N hidden" shows the rest, dimmed. The search filters both, hidden bots too. */
+import { layoutPixels } from "../appZoom";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Eye, EyeOff, Palette, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
@@ -589,8 +590,8 @@ export function CrewSide(props: Props) {
           role="menu"
           aria-label="Bot"
           style={{
-            left: Math.max(8, Math.min(botMenu.x, window.innerWidth - 180)),
-            top: Math.max(8, Math.min(botMenu.y, window.innerHeight - 84)),
+            left: Math.max(8, Math.min(layoutPixels(botMenu.x), layoutPixels(window.innerWidth) - 180)),
+            top: Math.max(8, Math.min(layoutPixels(botMenu.y), layoutPixels(window.innerHeight) - 84)),
           }}
         >
           {menuAvatar && (

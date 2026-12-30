@@ -1,3 +1,4 @@
+import { layoutPixels } from "./appZoom";
 import { useRef } from "react";
 
 /**
@@ -48,7 +49,7 @@ export function ResizeEdge({
         drag.current = { x: e.clientX, width: value };
       }}
       onPointerMove={(e) => {
-        if (drag.current) onResize(drag.current.width + sign * (e.clientX - drag.current.x));
+        if (drag.current) onResize(drag.current.width + sign * layoutPixels(e.clientX - drag.current.x));
       }}
       onPointerUp={end}
       onPointerCancel={end}

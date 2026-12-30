@@ -74,6 +74,20 @@ func realKey(_ code: CGKeyCode, _ flags: CGEventFlags) -> NSEvent {
     cg.flags = flags
     return NSEvent(cgEvent: cg)!
 }
+final class ZoomTarget: NSObject {
+    var steps: [Int] = []
+    @objc func zoom(_ sender: NSMenuItem) { steps.append(sender.tag) }
+}
+let zoomTarget = ZoomTarget()
+AppKeys.addZoom(to: view, target: zoomTarget, action: #selector(ZoomTarget.zoom(_:)))
+for event in [realKey(24, .maskCommand), realKey(24, [.maskCommand, .maskShift]),
+              realKey(27, .maskCommand), realKey(29, .maskCommand)] {
+    assert(AppKeys.offeredToMenu(event), "zoom key \(event)")
+    assert(view.performKeyEquivalent(with: event), "unhandled zoom key \(event)")
+}
+assert(zoomTarget.steps == [1, 1, -1, 0], "\(zoomTarget.steps)")
+assert(!AppKeys.offeredToMenu(realKey(24, [.maskCommand, .maskAlternate])))
+
 let cmdE = realKey(14, .maskCommand)
 let shiftCmdE = realKey(14, [.maskCommand, .maskShift])
 assert(AppKeys.offeredToMenu(cmdE), "⌘E is offered to the menu")

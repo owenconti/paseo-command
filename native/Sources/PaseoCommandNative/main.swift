@@ -291,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let info: [String: Any] = [
             "window": main.window.windowNumber, "pids": main.processes(),
             "mode": main.mode.rawValue, "bar": main.modeBar.state(), "openedOutside": main.openedOutside.map(\.absoluteString),
-            "commandShown": !main.command.isHiddenOrHasHiddenAncestor,
+            "commandShown": !main.command.isHiddenOrHasHiddenAncestor, "pageZoom": main.web.pageZoom,
             "visible": main.window.occlusionState.contains(.visible),
             "editor": main.editors.state(),
             "browser": main.boardBrowser.state(),
@@ -357,15 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // (ahead of macOS's own window cycling, as the app has one window).
         view.addItem(withTitle: "Next: Command", action: #selector(toggleMode), keyEquivalent: "`").target = self
         view.addItem(.separator())
-        // Your editor's text size, while it has the keyboard. ⌘= reaches "Bigger" too, as ⌘+ needs ⇧ on most layouts.
-        for (title, key, step, hidden) in [("Bigger Terminal Text", "+", 1, false), ("Bigger Terminal Text", "=", 1, true),
-                                           ("Smaller Terminal Text", "-", -1, false), ("Actual Terminal Text Size", "0", 0, false)] {
-            let item = view.addItem(withTitle: title, action: #selector(zoomTerminal(_:)), keyEquivalent: key)
-            item.target = self
-            item.tag = step
-            item.isHidden = hidden
-            item.allowsKeyEquivalentWhenHidden = true
-        }
+        AppKeys.addZoom(to: view, target: self, action: #selector(zoom(_:)))
         viewItem.submenu = view
         let windowItem = NSMenuItem()
         bar.addItem(windowItem)
@@ -390,7 +382,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    @objc private func zoomTerminal(_ sender: NSMenuItem) { main?.zoomTerminals(CGFloat(sender.tag)) }
+    @objc private func zoom(_ sender: NSMenuItem) {
+        guard let main else { return }
+        if main.editors.hasKeyFocus { main.zoomTerminals(CGFloat(sender.tag)) }
+        else { main.zoomPage(sender.tag) }
+    }
     @objc private func toggleMode() {
         guard let main else { return }
         main.show(main.nextMode)
@@ -436,10 +432,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return main.mode == .command
             }
             return true
-        // Only while your editor has the keyboard, so the keys stay the page's otherwise (the pages, GitHub,
-        // Activity and Settings, size their own text with them).
-        case #selector(zoomTerminal(_:)):
-            return main.editors.hasKeyFocus
         default: break
         }
         return true

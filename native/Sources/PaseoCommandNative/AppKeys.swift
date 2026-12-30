@@ -12,9 +12,23 @@ enum AppKeys {
     static func offeredToMenu(_ event: NSEvent, pageRefreshes: Bool = false) -> Bool {
         guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
+        if flags == .command && ["+", "=", "-", "0"].contains(key) { return true }
+        if flags == [.command, .shift] && (key == "+" || event.characters == "+") { return true }
         if flags == .command { return ("1"..."3").contains(key) || key == nextWorkspaceTab.key || pageRefreshes && key == "r" }
         if flags == [.command, .option] { return key == toggleTools.key }
         return flags == [.command, .shift] && ["g", "f", "t", "b", "d", prevWorkspaceTab.key.lowercased()].contains(key)
+    }
+
+    /// Offer zoom to View before WebKit or SwiftTerm can consume it. ⌘= is the unshifted alias.
+    static func addZoom(to menu: NSMenu, target: AnyObject, action: Selector) {
+        for (title, key, step) in [("Zoom In", "+", 1), ("Zoom In", "=", 1),
+                                   ("Zoom Out", "-", -1), ("Actual Size", "0", 0)] {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.target = target
+            item.tag = step
+            item.isHidden = key == "="
+            item.allowsKeyEquivalentWhenHidden = true
+        }
     }
 
     /// View's tool items: their titles, ⇧⌘ keys and the page command each asks (`web/src/main.tsx`).

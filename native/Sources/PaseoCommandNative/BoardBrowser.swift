@@ -367,11 +367,11 @@ final class BoardBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
     private func arrange() {
         let tab = shownTab
         if let tab, let pageView, let parent = stage.superview {
-            let frame = EditorStage.frame(of: placement.rect, in: pageView, to: parent).integral
+            let frame = parent.backingAlignedRect(EditorStage.frame(of: placement.rect, in: pageView, to: parent), options: .alignAllEdgesNearest)
             if stage.frame != frame { stage.frame = frame }
             live(tab)
             if stage.isHidden { stage.isHidden = false }
-            stage.cut(placement.holes.map { $0.offsetBy(dx: -placement.rect.minX, dy: -placement.rect.minY) })
+            stage.cut(placement.holes.map { EditorStage.frame(of: $0, in: pageView, to: stage) })
         } else if !stage.isHidden {
             let hadKeys = stage.hasKeyFocus
             stage.isHidden = true
