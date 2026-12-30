@@ -61,6 +61,17 @@ test("idle, sleeping, running, failed, and pinned sessions keep their workspace"
   }
 });
 
+test("an unread child keeps its workspace when its parent is archived", async () => {
+  const w = setup("unread");
+  local.addAgent({
+    id: "unread-worker", workspaceId: w.workspaceId, cwd: w.cwd,
+    labels: { "paseo.parent-agent-id": w.id },
+    requiresAttention: true, attentionReason: "finished",
+  });
+  assert.equal((await w.archive()).data.workspaceCleanup, "in-use");
+  assert.ok(local.workspaces.has(w.workspaceId));
+});
+
 test("only the confirmed host and workspace are cleaned up, including a local checkout whose project stays registered", async () => {
   const here = setup("same");
   const there = setup("same", remote);

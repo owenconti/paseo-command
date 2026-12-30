@@ -364,7 +364,8 @@ and GitHub publication; report the published version and release link.
   overlays while dragging; `TILE_LAYOUT_EVENT` re-measures them on split resizes. Only the focused tile owns `#composer`
   and `⌘K` agent actions; `⇧⌘D` falls back to any visible tiled conversation. Tests: `tiling/layout.test.ts`, `e2e/tiling.e2e.ts`.
 - Subagent label (`paseo-command.subagent`, `ORCHESTRATED_LABEL` in `web/server/agentPrompt.ts`): `rootAgent`
-  (`web/server/live/hostRows.ts`) never lists a child agent carrying `paseo-command.subagent=true`, even when it works
+  (`web/server/live/hostRows.ts`) lists an agent independently, with its own unread state, when its parent is absent
+  from the host's unarchived, filtered directory. With a local parent, a marked child stays nested even when it works
   in a worktree of its own: it nests in its nearest listed ancestor's subagents (the crew list's tree, `parent` naming
   an intermediate subagent), and a workspace holding only such agents isn't a card. Unlabelled children in another
   workspace (a handoff's) still list as before. The forced orchestrate system prompt previously added to dispatched

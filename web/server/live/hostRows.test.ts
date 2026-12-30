@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { archivedAgent } from "./hostRows";
+import { archivedAgent, hostRows, ORCHESTRATED_LABEL } from "./hostRows";
+import type { AgentRecord } from "./client";
+import { FORK_LABEL } from "../../src/forks/types";
 import { isArchived } from "../../src/types";
 
 test("a closed agent is still shown; only archived ones are hidden", () => {
@@ -17,9 +19,88 @@ test("a closed agent is still shown; only archived ones are hidden", () => {
   assert.equal(isArchived({ status: "closed", archived: true }), true);
 });
 
-test("a fork's helper is never shown, counted as work, or asked about", async () => {
-  const { hostRows } = await import("./hostRows");
-  const { FORK_LABEL } = await import("../../src/forks/types");
+function rowsOf(...agents: AgentRecord[]) {
+  return hostRows({
+    serverId: "local",
+    active: agents.map((agent) => ({ agent })),
+    inactive: [],
+    workspaces: [{ id: "ws", projectId: "p" }],
+    projects: [],
+  });
+}
+
+const worker: AgentRecord = {
+  id: "worker",
+  workspaceId: "ws",
+  labels: { "paseo.parent-agent-id": "parent" },
+  status: "idle",
+  requiresAttention: true,
+  attentionReason: "finished",
+};
+
+test("a worker without a live local parent stays visible and can be unread", () => {
+  for (const parents of [
+    [],
+    [{ id: "parent", archivedAt: "2026-01-01" }],
+    [{ id: "parent", internal: true }],
+    [{ id: "parent", labels: { [FORK_LABEL]: "fork_1" } }],
+  ]) {
+    for (const marked of [false, true]) {
+      const labels = { ...worker.labels, ...(marked ? { [ORCHESTRATED_LABEL]: "true" } : {}) };
+      const rows = rowsOf({ ...worker, labels }, ...parents);
+      assert.deepEqual(rows.agents.map((a) => a.id), ["worker"]);
+      assert.equal(rows.agents[0].workspaceId, "ws");
+      assert.equal(rows.agents[0].child, undefined);
+      assert.equal(rows.agents[0].unread, true);
+      assert.deepEqual(rows.workspaces.map((w) => w.workspaceId), ["ws"]);
+    }
+  }
+});
+
+test("a running orphan remains visible until its reply becomes unread", () => {
+  const [row] = rowsOf({ ...worker, status: "running" }).agents;
+  assert.equal(row.id, "worker");
+  assert.equal(row.child, undefined);
+  assert.equal(row.unread, false);
+  assert.equal(rowsOf(worker).agents[0].unread, true);
+});
+
+test("cyclic parent labels cannot hide a whole chain or change the input records", () => {
+  const parent = { id: "parent", workspaceId: "ws", labels: { "paseo.parent-agent-id": "worker" } };
+  const child = { id: "child", workspaceId: "ws", labels: { "paseo.parent-agent-id": "worker" } };
+  for (const rows of [rowsOf(child, worker, parent), rowsOf(parent, worker, child)]) {
+    assert.deepEqual(rows.agents.map((a) => a.id), ["parent"]);
+    assert.deepEqual(rows.agents[0].subagents?.map((s) => s.id).sort(), ["child", "worker"]);
+    assert.equal(rows.agents[0].child, undefined);
+  }
+  assert.equal(parent.labels["paseo.parent-agent-id"], "worker");
+  assert.equal(rowsOf({ ...worker, id: "parent" }).agents[0].unread, true);
+});
+
+test("a remote parent never links to a local agent with the same id", () => {
+  const rows = rowsOf(
+    { id: "parent", workspaceId: "ws" },
+    { ...worker, labels: { ...worker.labels, "paseo.parent-server-id": "remote" } },
+  );
+  const row = rows.agents.find((a) => a.id === "worker");
+  assert.ok(row?.unread);
+  assert.equal(row.child, undefined);
+});
+
+test("a running child nests under its local parent even when that parent is an orphan", () => {
+  for (const parent of [worker, { ...worker, labels: {} }]) {
+    const child = { id: "child", workspaceId: "ws", labels: { "paseo.parent-agent-id": "worker" } };
+    const rows = rowsOf({ ...child, status: "running" }, parent);
+    assert.deepEqual(rows.agents.map((a) => a.id), ["worker"]);
+    const [row] = rows.agents;
+    assert.deepEqual(row.subagents?.map((s) => [s.id, s.parent]), [["child", undefined]]);
+    assert.equal(row.subagentsRunning, true);
+    assert.equal(row.unread, false);
+    assert.equal(rowsOf({ ...child, status: "idle" }, parent).agents[0].unread, true);
+  }
+});
+
+test("a fork's helper is never shown, counted as work, or asked about", () => {
   const main = { id: "main", status: "idle", workspaceId: "ws", labels: {} };
   const helper = {
     id: "helper",
@@ -42,8 +123,7 @@ test("a fork's helper is never shown, counted as work, or asked about", async ()
   assert.deepEqual(rows.permissions, []);
 });
 
-test("an orchestrated run's agents are their parent's subagents, worktrees and all", async () => {
-  const { hostRows, ORCHESTRATED_LABEL } = await import("./hostRows");
+test("an orchestrated run's agents are their parent's subagents, worktrees and all", () => {
   const mark = { [ORCHESTRATED_LABEL]: "true" };
   const main = { id: "main", status: "idle", workspaceId: "ws-main", labels: {} };
   const orchestrator = {
@@ -100,7 +180,6 @@ test("current work summary and other background metadata helpers are hidden ever
   const {
     agentItems,
     backgroundHelperAgent,
-    hostRows,
     unarchivedAgents,
   } = await import("./hostRows");
   const { SUMMARY_LABEL } = await import("../agentPrompt");

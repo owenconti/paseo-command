@@ -45,11 +45,11 @@ async function hasSessions(client: DaemonClient, workspaceId: string, cwd: strin
       if (archivedAgent(agent)) continue;
       if (agent.workspaceId ? agent.workspaceId !== workspaceId : agent.cwd !== cwd) continue;
       if (agent.labels?.[HQ_LABEL] || agent.pendingPermissions?.length) return true;
-      // A finished child of the archived session isn't an independent
-      // conversation. A handoff, or a child still working, must stay.
+      // A finished child can be cleaned up with the parent being archived,
+      // unless it still needs attention as a newly independent conversation.
       if (agent.status === "idle" || agent.status === "closed" || agent.status === "error") {
         if (agent.internal || agent.labels?.[SUMMARY_LABEL]) continue;
-        if (agent.labels?.["paseo.parent-agent-id"] === archivedId && childAgent(agent, serverId)) continue;
+        if (!agent.requiresAttention && agent.labels?.["paseo.parent-agent-id"] === archivedId && childAgent(agent, serverId)) continue;
       }
       return true;
     }

@@ -40,23 +40,53 @@ const label = (agent: AgentRecord | null | undefined, name: string) => {
   const v = agent?.labels?.[name];
   return typeof v === "string" ? v.trim() : "";
 };
-/**
- * Whether the Paseo app lists this agent (its `isWorkspaceRootAgent`): a
- * subagent, labelled with a parent on the same host, is listed only when it
- * works in another workspace than its parent, and never when an orchestrated
- * run marked it (`ORCHESTRATED_LABEL`).
- */
+/** A parent label can outlive its agent, or name one on another host. */
+function liveParent(
+  agent: AgentRecord,
+  byId: Map<string, AgentEntry>,
+  serverId?: string,
+) {
+  if (!childAgent(agent, serverId)) return undefined;
+  const parent = byId.get(label(agent, "paseo.parent-agent-id"))?.agent;
+  return parent?.id === agent.id ? undefined : parent;
+}
+
+/** A cycle has no ancestor to list. Break it at a stable id in this snapshot
+ * only, so its other members and their descendants still nest normally. */
+function breakParentCycles(byId: Map<string, AgentEntry>, serverId?: string) {
+  const checked = new Set<string>();
+  for (const { agent } of byId.values()) {
+    if (checked.has(agent.id) || !childAgent(agent, serverId)) continue;
+    const path = new Set<string>();
+    let at: AgentRecord | undefined = agent;
+    while (at && !checked.has(at.id)) {
+      path.add(at.id);
+      checked.add(at.id);
+      at = liveParent(at, byId, serverId);
+    }
+    if (!at || !path.has(at.id)) continue;
+    const ids = [...path];
+    const id = ids.slice(ids.indexOf(at.id)).sort()[0];
+    const entry = byId.get(id)!;
+    const labels = { ...entry.agent.labels };
+    delete labels["paseo.parent-agent-id"];
+    byId.set(id, { ...entry, agent: { ...entry.agent, labels } });
+  }
+}
+
+/** Only a live local parent can own a subagent. With one, only unmarked
+ * children working in a different workspace also get their own row. */
 export function rootAgent(
   agent: AgentRecord,
   byId: Map<string, AgentEntry>,
   serverId?: string,
 ) {
-  if (!childAgent(agent, serverId)) return true;
+  const parent = liveParent(agent, byId, serverId);
+  if (!parent) return true;
   if (label(agent, ORCHESTRATED_LABEL)) return false;
-  const parent = byId.get(label(agent, "paseo.parent-agent-id"))?.agent;
   return Boolean(
     agent.workspaceId &&
-    parent?.workspaceId &&
+    parent.workspaceId &&
     agent.workspaceId !== parent.workspaceId,
   );
 }
@@ -65,10 +95,7 @@ const handedOff = (agent: AgentRecord | undefined) => {
   const by = label(agent, HANDOFF_LABEL);
   return by && by !== "false" ? by : "";
 };
-/**
- * Whether the agent has a parent on this host (the Paseo app's `parentAgentId`).
- * The app never notifies about one, nor counts it as needing you.
- */
+/** Whether the labels claim a local parent, even if it has since gone. */
 export function childAgent(agent: AgentRecord | undefined, serverId?: string) {
   // HQ delegates independent conversations. Even if the daemon recorded
   // the caller as a parent, they have their own attention and lifecycle.
@@ -165,6 +192,7 @@ export function hostRows(input: {
   for (const [id, e] of byId)
     if (label(e.agent, FORK_LABEL) || backgroundHelperAgent(e.agent))
       byId.delete(id);
+  breakParentCycles(byId, input.serverId);
   const entries = [...byId.values()].filter((e) =>
     rootAgent(e.agent, byId, input.serverId),
   );
@@ -172,13 +200,10 @@ export function hostRows(input: {
   const busy = new Set<string>();
   for (const e of byId.values()) {
     if (!/running|starting/.test(String(e.agent.status))) continue;
-    let at: AgentRecord | undefined = e.agent;
-    while (childAgent(at, input.serverId)) {
-      const parent = label(at, "paseo.parent-agent-id");
-      if (busy.has(parent)) break;
-      busy.add(parent);
-      at = byId.get(parent)?.agent;
-      if (!at) break;
+    let parent = liveParent(e.agent, byId, input.serverId);
+    while (parent && !busy.has(parent.id)) {
+      busy.add(parent.id);
+      parent = liveParent(parent, byId, input.serverId);
     }
   }
   // Each listed agent's subagents, as the Paseo app's subagent dropdown
@@ -208,16 +233,11 @@ export function hostRows(input: {
   for (const id of listed) add(id, provider(id));
   for (const e of byId.values()) {
     if (listed.has(e.agent.id)) continue;
-    let owner = "";
-    let at: AgentRecord | undefined = e.agent;
-    const seen = new Set<string>();
-    while (at && childAgent(at, input.serverId) && !seen.has(at.id)) {
-      seen.add(at.id);
-      owner = label(at, "paseo.parent-agent-id");
-      if (listed.has(owner)) break;
-      at = byId.get(owner)?.agent;
-    }
-    if (!listed.has(owner)) continue;
+    let ancestor = liveParent(e.agent, byId, input.serverId);
+    while (ancestor && !listed.has(ancestor.id))
+      ancestor = liveParent(ancestor, byId, input.serverId);
+    if (!ancestor) continue;
+    const owner = ancestor.id;
     const direct = label(e.agent, "paseo.parent-agent-id");
     const detail = [
       e.agent.provider,
@@ -276,7 +296,7 @@ export function hostRows(input: {
         ? input.workspaces.find((w) => w?.id === row.workspaceId)
         : undefined;
     const title = typeof ws?.title === "string" ? ws.title.trim() : "";
-    const child = childAgent(e.agent, input.serverId);
+    const child = Boolean(liveParent(e.agent, byId, input.serverId));
     const subagents = live.get(row.id);
     const subagentsRunning =
       busy.has(row.id) || Boolean(subagents?.some(runningSubagent));

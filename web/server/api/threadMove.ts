@@ -11,7 +11,6 @@ import {
   hostRows,
   archivedAgent,
   backgroundHelperAgent,
-  childAgent,
   serverIdOf,
   unarchivedAgents,
 } from "../live";
@@ -92,7 +91,6 @@ async function sourceOf(body: Body) {
     !agent ||
     archivedAgent(agent) ||
     backgroundHelperAgent(agent) ||
-    childAgent(agent, serverId) ||
     agent.labels?.[HQ_LABEL] ||
     agent.labels?.[FORK_LABEL]
   )
@@ -113,8 +111,9 @@ async function sourceOf(body: Body) {
     workspaces: [],
     serverId,
   }).agents.find((a) => a.id === agent.id);
+  if (!row || row.child)
+    throw Error("Select an independent conversation to move.");
   if (
-    !row ||
     row.subagentsRunning ||
     children.error ||
     children.subagents.some((s) =>

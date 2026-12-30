@@ -103,6 +103,19 @@ test("preview matches GitHub origin across projects and ranks by availability, r
   assert.equal(offline.callsOf("invokePluginRpc").length, 0);
   assert.equal(remote.workspaces.size, 1);
 });
+test("move preview accepts a worker only after its local parent is gone", async () => {
+  local.addAgent({ id: "parent", workspaceId: "other" });
+  local.addAgent({
+    id: "worker",
+    workspaceId: "ws",
+    labels: { "paseo.parent-agent-id": "parent" },
+  });
+  const preview = () => post("move-preview", { agent: "worker" });
+  assert.equal((await preview()).status, 400);
+  local.touch("parent", { archivedAt: "2026-01-01" });
+  assert.equal((await preview()).status, 200);
+});
+
 test("an unapproved, stale, ineligible or interrupted transfer never retires its source", async () => {
   for (const changes of [
     { confirm: false },
