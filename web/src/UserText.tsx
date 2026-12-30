@@ -2,12 +2,13 @@ import { useMemo, useState } from "react";
 import { FileText, GitBranch } from "lucide-react";
 import { autolinkRuns, canAutolink, fileTitle, type AutolinkRun } from "./autolink";
 import { useAutolinkContext } from "./autolinkStore";
-import { MarkdownImage } from "./Images";
+import { Lightbox, MarkdownImage } from "./Images";
 import { extractImages } from "./imageSource";
 import { loadSent, type SentAttachments } from "./sent";
 import { urlRuns } from "./urlRuns";
 
 function SentExtras({ sent }: { sent: SentAttachments }) {
+  const [preview, setPreview] = useState<string | null>(null);
   return (
     <>
       {sent.images.length > 0 && (
@@ -15,13 +16,22 @@ function SentExtras({ sent }: { sent: SentAttachments }) {
           {sent.images.map((src, i) => (
             <button
               key={i}
-              data-tip="Open the attached image in a new tab"
-              onClick={() => window.open(src, "_blank")}
+              type="button"
+              data-tip="View image"
+              aria-label="View attached image"
+              aria-haspopup="dialog"
+              onClick={() => setPreview(src)}
             >
-              <img src={src} alt="Attached" />
+              <img src={src} alt="Attached image" />
             </button>
           ))}
         </div>
+      )}
+      {preview && (
+        <Lightbox
+          shown={{ url: preview, alt: "Attached image", name: "" }}
+          onClose={() => setPreview(null)}
+        />
       )}
       {(sent.files.length > 0 || sent.github.length > 0) && (
         <div className="msg-attachments">

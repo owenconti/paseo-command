@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Browser } from "playwright";
-import { detailOf, launch, mockApi, newContext, startApp, waitFor, type Fleet } from "./harness";
+import { BIG_PNG, detailOf, launch, mockApi, newContext, startApp, waitFor, type Fleet } from "./harness";
 import { small } from "./fleets";
 
 let app: Awaited<ReturnType<typeof startApp>>;
@@ -107,6 +107,52 @@ test("sending refreshes the preview, a failed send restores it, and attachments 
   await waitFor(() => summary.innerText(), (s) => s === "Next task", "updated preview");
   await page.locator(".timeline .msg.user:not(.pending)", { hasText: "Next task" }).waitFor();
   assert.equal(await summary.innerText(), "Next task");
+  await page.context().close();
+});
+
+test("pending and sent images open in the lightbox, including from the last message", async () => {
+  const delivery = Promise.withResolvers<void>();
+  const items: { kind: "user"; text: string; messageId: string }[] = [];
+  const page = await open({
+    timeline: () => ({ items }),
+    accept: async (path, body) => {
+      if (!path.endsWith("/send")) return false;
+      await delivery.promise;
+      items.push({ kind: "user", text: body.prompt, messageId: body.messageId });
+      return true;
+    },
+  });
+  await page.locator('.composer2 input[accept^="image/"]').setInputFiles({
+    name: "screen.png", mimeType: "image/png", buffer: BIG_PNG,
+  });
+  await page.locator(".attachment-tray img").waitFor();
+  await page.locator("#composer").fill("Check this screenshot");
+  await page.locator("#composer").press("Enter");
+
+  const dialog = page.getByRole("dialog", { name: "Attached image" });
+  const view = async (selector: string) => {
+    const button = page.locator(selector).getByRole("button", { name: "View attached image" });
+    const src = await button.locator("img").getAttribute("src");
+    assert.match(src!, /^data:image\//);
+    await button.click();
+    await dialog.waitFor();
+    const image = dialog.getByRole("img", { name: "Attached image" });
+    assert.equal(await image.getAttribute("src"), src);
+    await image.evaluate((img: HTMLImageElement) => img.decode());
+    assert.equal(await dialog.getByRole("link").count(), 0);
+  };
+  await view(".timeline .msg.user.pending");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  delivery.resolve();
+  await view(".timeline .msg.user:not(.pending)");
+  await dialog.getByRole("button", { name: "Close image" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Expand your last message" }).click();
+  await view(".last-message-body");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  assert.ok(await page.locator(".last-message-body").isVisible());
   await page.context().close();
 });
 
