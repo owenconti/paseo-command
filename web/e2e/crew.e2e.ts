@@ -344,7 +344,9 @@ test("the conversation's chat input shows how full its context window is, and wo
   await hostChip.waitFor();
   assert.equal((await hostChip.textContent())?.trim(), "local");
   // Open a remote host's agent too and verify its resolved host label shows.
-  const remote = crewList(page).locator(".crew-workspace:has(.crew-ws-host) .crew-side-card").first();
+  const remote = crewList(page).locator(".crew-workspace")
+    .filter({ has: page.locator(".crew-ws-host", { hasText: /^(staging|prod)$/i }) })
+    .locator(".crew-side-card").first();
   await remote.click();
   await hostChip.waitFor();
   const remoteHost = (await hostChip.textContent())?.trim();
@@ -588,8 +590,9 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
   await other.click();
   await waitFor(() => side.locator('.crew-side-card[aria-current="true"]').getAttribute("data-key"), (k) => k === otherKey, "the card's agent open");
   const wheres = await side.locator(".crew-ws-host").allInnerTexts();
-  assert.equal(wheres.length, dungeon.workspaces.filter((w) => w.host).length);
-  assert.ok(wheres.every((w) => /^(staging|prod)/i.test(w)));
+  assert.equal(wheres.length, dungeon.workspaces.length);
+  assert.equal(wheres.filter((w) => w === "local").length, dungeon.workspaces.filter((w) => !w.host).length);
+  assert.ok(wheres.every((w) => /^(local|staging|prod)$/i.test(w)));
   assert.equal(await side.locator(".crew-side-card .crew-medals, .crew-side-card .crew-ws-host").count(), 0);
   // No host level by default: projects, each across hosts. The Display menu groups by status, then host, then none.
   const heads = () => side.locator(".crew-side-group-head .crew-side-group-name").allInnerTexts();

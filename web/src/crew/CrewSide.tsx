@@ -389,7 +389,7 @@ export function CrewSide(props: Props) {
     const key = workspace?.key ?? item.key;
     const draft = row && props.workspaceActions(row).draft;
     const Icon = row?.isolation === "worktree" ? GitBranch : Folder;
-    const host = !item.host.local && group !== "host" && then !== "host" ? item.host.name : "";
+    const host = group !== "host" && then !== "host" ? item.host.name : "";
     const tip = [name, row?.branch !== name && row?.branch, item.project?.name, item.host.name, row?.cwd].filter(Boolean).join("\n");
     return (
       <section key={item.key} className="crew-workspace" aria-label={name}>

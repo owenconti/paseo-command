@@ -1030,7 +1030,7 @@ the session panel beside the other tabs be exactly the component Crew's drawer i
   Each workspace has a header, even with just one agent. Empty worktrees stay visible. Empty local checkouts
   appear when selected or matched by search. Keep agents without registered workspaces visible, including
   those without a project. Only real workspace IDs can be used for dispatch, rename and archive.
-  The header shows a folder or branch icon, title, remote host unless grouped by host, and one set of medallions.
+  The header shows a folder or branch icon, title, host (including local) unless grouped by host, and one set of medallions.
   The chevron folds the agent rows into a state dot and count. The + button opens an inline New agent tab in
   that exact checkout. Right-click offers New agent here, Rename workspace and Archive workspace. A bot protects
   its workspace from archive. The conversation's branch button opens workspace details, including labels.
