@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { groupItems, type SideItem } from "./sideList";
+import { workspaceSummary, groupItems, type SideItem } from "./sideList";
 import { thenChoices, validThen } from "./sideStore";
 
 const local = { key: "local", name: "Local", local: true };
@@ -96,4 +96,19 @@ test("Then by is never Group by, and none under none", () => {
   assert.equal(validThen("host", "project"), "project");
   assert.deepEqual(thenChoices("host").map((o) => o.value), ["none", "project", "status"]);
   assert.deepEqual(thenChoices("none"), []);
+});
+
+test("workspace status uses the most urgent agent, with the last prompt or activity across all agents", () => {
+  const early = "2026-11-19T00:00:00Z";
+  const late = "2026-11-21T00:00:00Z";
+  const members = [
+    item("1", { state: "offline" }), item("2"), item("3", { state: "running", active: late }),
+    item("4", { state: "done", prompted: early }), item("5", { state: "question" }),
+  ];
+  assert.deepEqual(workspaceSummary(members), { state: "question", prompted: late });
+  assert.deepEqual(members.map((_, i) => workspaceSummary(members.slice(0, i + 1)).state), ["offline", "idle", "running", "done", "question"]);
+  assert.deepEqual(workspaceSummary([], early), { state: "idle", prompted: early });
+  const workspaces = [item("one", { created: early, ...workspaceSummary([], early) }), item("two", { created: late, ...workspaceSummary(members) })];
+  assert.deepEqual(shape(groupItems(workspaces, "none", "recent")), [["", ["two", "one"]]]);
+  assert.deepEqual(shape(groupItems(workspaces, "none", "created")), [["", ["one", "two"]]]);
 });

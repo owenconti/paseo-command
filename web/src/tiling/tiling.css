@@ -325,6 +325,11 @@ body[data-tiling-drag="true"] * {
   background: var(--row-hover);
   color: var(--text-strong);
 }
+.wt-pane-action.wt-empty-draft {
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
 .wt-pane-add {
   flex: none;
   margin-left: 2px;

@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  workspacePrimaryTab,
+  activeTabInFocusedPane,
   activateTab,
   agentTabId,
   allOpenTabs,
@@ -366,4 +368,27 @@ test("reconcileLayout silently prunes a legacy Roster tab (the roster is an atta
   assert.ok(!(next.closed ?? []).includes("roster"));
   assert.ok(allOpenTabs(next.root).has(bot));
   assert.ok(allOpenTabs(next.root).has(memory));
+});
+
+test("a workspace survives its final agent, keeping tools and the focused draft", () => {
+  const agent = workspacePrimaryTab([{ id: "only" }]);
+  const files = workspacePrimaryTab([]);
+  assert.equal(files, toolTabId("files"));
+  const tools = [files, toolTabId("browser"), toolTabId("terminal")];
+  const initial = defaultLayout(agent, [agent, ...tools]);
+  const empty = reconcileLayout(initial, tools, files);
+  assert.equal(activeTabInFocusedPane(empty), files);
+  const draft = draftTabId("new");
+  const editing = reconcileLayout(openTab(initial, draft), [...tools, draft], files);
+  assert.equal(activeTabInFocusedPane(editing), draft);
+  assert.deepEqual([...allOpenTabs(editing.root)], [...tools, draft]);
+});
+
+test("saving the first focused agent before forks load preserves the workspace tab order", () => {
+  const a = agentTabId("a"), b = agentTabId("b"), files = toolTabId("files");
+  const initial = defaultLayout(b, [a, b, files]);
+  const tabs = [a, forkTabId("a", "one"), forkTabId("a", "two"), b, files];
+  const next = reconcileLayout(initial, tabs, a);
+  assert.deepEqual(allPanes(next.root)[0].tabs, tabs);
+  assert.equal(activeTabInFocusedPane(next), b);
 });

@@ -42,3 +42,9 @@ test("a workspace row carries its repository from the checkout's remote", () => 
   );
   assert.equal("repo" in workspaceRow({ id: "w3" } as any), false);
 });
+
+test("empty workspaces retain the daemon activity time for sidebar ordering", () => {
+  const activityAt = "2026-11-20T12:00:00Z";
+  assert.equal(workspaceRow({ id: "w1", activityAt }).updatedAt, activityAt);
+  assert.equal(workspaceRow({ id: "w2", activityAt: null }).updatedAt, undefined);
+});

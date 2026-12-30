@@ -118,7 +118,7 @@ test("an agent whose reply waits on you shows so in the crew", async () => {
   // Its conversation is open beside the crew list: its card there says so.
   const card = page.locator('.crew-side-card[data-state="asking"]');
   await card.waitFor();
-  assert.match((await card.textContent()) ?? "", /Reply waits on you/);
+  assert.match((await card.textContent()) ?? "", /Needs reply/);
   await close();
 });
 

@@ -1,6 +1,6 @@
-/** The crew list's groups (CrewSide.tsx), pure: its agents grouped by project (across hosts, by name), status, host or
+/** The crew list's groups (CrewSide.tsx), pure: its workspaces grouped by project (across hosts, by name), status, host or
  *  not at all, and sorted by recent activity or as created. */
-import type { State } from "../model/fleet";
+import { STATE_PRIORITY, type State } from "../model/fleet";
 import type { SideGroup, SideSort } from "./sideStore";
 
 export type SideItem = {
@@ -30,11 +30,23 @@ const time = (iso?: string) => {
   const t = Date.parse(iso ?? "");
   return Number.isFinite(t) ? t : 0;
 };
+const recent = (item: SideItem) => item.prompted ?? item.active ?? item.created;
+
+export function workspaceSummary(agents: SideItem[], updated?: string) {
+  // Compute from the entire workspace, even when search only shows one of its children.
+  const state = STATE_PRIORITY.find((state) => agents.some((a) => a.state === state)) ?? "idle";
+  const prompted = agents.reduce<string | undefined>((last, a) =>
+    time(recent(a)) > time(last) ? recent(a) : last, undefined);
+  return { state, prompted: prompted ?? updated };
+}
+
 export function sortItems<T extends SideItem>(items: T[], sort: SideSort): T[] {
-  return [...items].sort((a, b) =>
-    // By your last message (Paseo's "Last prompt"), not the last activity, so working agents don't reshuffle the list.
-    sort === "recent" ? time(b.prompted ?? b.created) - time(a.prompted ?? a.created) || a.order - b.order : a.order - b.order,
-  );
+  return [...items].sort((a, b) => {
+    const byTime = sort === "recent"
+      ? time(recent(b)) - time(recent(a))
+      : time(a.created) - time(b.created);
+    return byTime || a.order - b.order;
+  });
 }
 
 /** One level's groups, unsorted inside, in that grouping's order. */
@@ -63,9 +75,9 @@ function bucket<T extends SideItem>(items: T[], group: Exclude<SideGroup, "none"
 }
 
 /**
- * The groups, agents sorted within the innermost. With `then` (not "none", nor `group`), each group holds `groups` of
+ * The groups, workspaces sorted within the innermost. With `then` (not "none", nor `group`), each group holds `groups` of
  * its own, keyed `<outer key>|<inner key>` so each folds alone (a project under one host, not under another); its
- * `items` are then all of its agents, in its inner groups' order.
+ * `items` are then all of its workspaces, in its inner groups' order.
  */
 export function groupItems<T extends SideItem>(items: T[], group: SideGroup, sort: SideSort, then: SideGroup = "none"): SideGroupOf<T>[] {
   if (group === "none") return [{ key: "all", label: "", items: sortItems(items, sort) }];

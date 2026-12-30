@@ -337,7 +337,8 @@ and GitHub publication; report the published version and release link.
   Click the row or use ⌘K to expand or collapse it. The focused pane owns that command. The preview follows sent messages,
   including pending sends, and leaves drafts and queued messages alone. When the latest turn fills the whole timeline window,
   `useAgentSession` reads earlier pages for the prompt without inserting them into the transcript. Tests in `e2e/last-message.e2e.ts`.
-- Archive agent (including /archive and ⌘K) requests cleanup only for the agent's own workspace on that host.
+- Archive agent (including /archive and ⌘K) leaves the workspace open by default. The confirmation offers
+  “Also archive the workspace if empty” only for the agent's own registered workspace on that host.
   After archiving the agent and its reply fork helpers, `web/server/api/workspaceArchive.ts` checks the current workspace
   ID and path and reads the daemon's unarchived sessions. Even idle sessions and pinned bots keep a workspace open.
   Paseo archives an empty workspace and its terminals, handling worktree removal itself. Worktrees with uncommitted
@@ -345,8 +346,12 @@ and GitHub publication; report the published version and release link.
   fails. /new and /clear keep the workspace for the next session. Tests in `server/api/workspaceArchive.test.ts` and
   `e2e/archive-agent.e2e.ts`.
 - Workspace tiling (`web/src/tiling/layout.ts`, `store.ts`, `WorkspaceBar.tsx`, `TilingWorkspace.tsx`, `tiling.css`):
-  On Command, every open agent (a bot too) renders inside its workspace's customizable binary-split tiling canvas (`tiling:workspaces`
-  in localStorage, per workspace, LRU 200). All available workspace tabs — every workspace agent, their reply forks
+  On Command, every registered workspace opens its tiling canvas, including one without agents. An empty workspace
+  starts on Files with a New agent button in the tab bar. Terminal and Browser are available in the macOS app.
+  Browser remembers which agent owns its tabs. Without one, the native browser uses the workspace ID prefixed
+  with `workspace:` on the same host. Workspace headers resume the saved tab, including tools and drafts.
+  An agent row explicitly focuses its conversation. Bots keep their own layouts. The app keeps layouts in
+  `tiling:workspaces` in localStorage (LRU 200). All available workspace tabs — every workspace agent, their reply forks
   (`TiledForkPane`), plus `Files`, `Terminal` and `Browser` — live directly in each tile's single unified
   tab bar. Subagents open inside their parent's tab from the crew list or conversation and never get tabs of their own.
   Clicking switches tabs in a pane (`⌥`-click splits right; tool shortcuts and fork markers
@@ -1013,50 +1018,32 @@ the session panel beside the other tabs be exactly the component Crew's drawer i
   its workspace's tiling, else in Crew's drawer (`.crew-drawer`, the width the crew list leaves). Esc in a field (its message
   box, the filter, New agent's form) only leaves the field; Esc then leaves a subagent, New agent or Add project (main's key
   handler: after menus, pickers, previews and confirmations).
-- Focus (the user's pick of three layouts, "map home, focus mode": the first stage of a new layout; since then the
-  Files, Terminal and Conquer tabs went, and the map (the user's calls)): an open agent has what the crew list leaves of the
-  window: the conversation on the left and its tools on the right (the Files tab, `FilesPane`, below;
-  the workspace's terminal, `WorkspaceTerminal`; and the browser, `BoardBrowser`; main's, CrewCommand's siblings) under one tab bar
-  (`.crew-tool-tabs`: Files, Terminal, Browser; the Editor tab was removed, above; × hides them and the conversation
-  takes the width; F (Files) and B still toggle; ⇧⌘F, ⇧⌘T and ⇧⌘B show each from anywhere with the keyboard, ⇧⌘D gives the
-  message box the keyboard again; ⌥⌘B, View → Show or Hide Tools (`AppKeys.toggleTools`, offered the menu ahead of the views;
-  the page's `tools-toggle`, ⌘K "Show / Hide the tools beside the conversation"), hides the panel (the conversation taking the
-  width, the keyboard back to the page) or shows it again with the agent's tool last shown, else `world:lastTool`, Files the first time). One shows at a time (main's `showTool`), and
-  which (or none) is each agent's own (the user's ask: `web/src/crew/agentTools.ts`, `world:agentTools` in localStorage, keyed by the
-  agent's id, the 200 most recently used; an agent never shown one shows none; the old app-wide `world:codeOpen|terminalOpen|browserOpen`
-  are ignored). Tests: `e2e/crew.e2e.ts` ("each agent keeps its own tool").
+- Command uses the workspace tiling described above. F and B toggle Files and Browser. ⇧⌘F, ⇧⌘T and ⇧⌘B
+  focus Files, Terminal and Browser. ⇧⌘D focuses the message box. ⌥⌘B hides or restores the tools beside a conversation.
   The Terminal tab is one shell per workspace (`POST /api/terminals/create` in the workspace's folder, kept as
   `terminal:workspaces` and found again while the daemon lists it; Start again once it ends), laid over its pane as the
   editor is (`EditorOverlay`). It is named "Paseo Command terminal" (`WORKSPACE_TERMINAL` in `web/server/agentPrompt.ts`),
   and the standing prompt's `<paseo_command_terminal>` tells new agents to find it with Paseo's `list_terminals` and run
-  commands in it with `send_terminal_keys` / `capture_terminal` when the user asks (a shell started before keeps its old name). The mini games lost ⇧⌘B to the browser (⌘K and the top bar's gamepad open them). The conversation's width beside its tools is dragged on its right edge (`crew:focusChatWidth`, `--crew-chat`
-  on the frame, which the tools read; at least 380 px, the tools 360). The panes' own close, fill and title
-  rows and the conversation's "← Fleet" are hidden (the tab bar has them). Under 900 px the tools lie over
-  the conversation. Tests: `e2e/crew.e2e.ts`, `e2e/files-editor.e2e.ts`.
-- The crew list (the user's ask: the crew as a persistent left sidebar on the Command tab, the Bots pinned
-  above its sessions (see Bots, above); then,
-  after Paseo's app and T3 Code, no host level, bigger cards in the look of the strip above the message box, and more colour):
-  `web/src/crew/CrewSide.tsx`, on Command in the macOS app and a browser alike. Its agents (CrewCommand's `sideItems`: each with its project, workspace, host, `created`, `prompted`
-  (`lastUserMessageAt`) and `active` (the later of `updatedAt` and that)) are grouped and sorted by `web/src/crew/sideList.ts`
-  (pure, `sideList.test.ts`): by project (the default: one group per project name across hosts, by name, "Without a project"
-  last), by status (Needs you, Replied, Working, Idle, Offline), by host (the hosts' order, above) or not at all; by last prompt (the
-  default, Paseo's: your last message, so working agents don't reshuffle) or as created (the roster's order). A second level
-  (the user's ask: Host then Project, or any pair): Then by, None by default (the list as before) or a grouping other than
-  Group by's, never the same (`validThen`: choosing Group by equal to it, or None, resets it to None; checked on load too),
-  each group's inner groups ordered by their own rules and the agents sorted inside them (`groupItems(…, then)`: `groups`,
-  keyed `<outer>|<inner>`, so a project folds under one host only; one-level keys unchanged), their heads a step in
-  (`.crew-side-subgroup`, 6 px). Its head's Display preferences menu (Group by, Then by while grouped, Sort by: labelled
-  `role="group"`s) and ⌘K ("Group the crew list by …", "Don't group the crew list", "Group the crew list by host, then by
-  project", "… by host only", "Sort the crew list by …"; each only while it would change something) set them, kept as
-  `crew:sideGroup`, `crew:sideThen` and `crew:sideSort` (`sideStore.ts`). A group's head (at either level) folds it
-  (`crew:sideCollapsed`), counting its agents and those needing you (not under a Status heading); a search shows folded
-  groups' matches. Cards leave out the host and project either level's heading says. Each agent is a card (`.crew-side-card`): its `Portrait` (40 px: robot, glow,
-  mark, drones), name (two lines) with its unread dot and its workspace's medallions (18 px), a dot and its state in its colour
-  and its model, "Working…" with the sliding bar while it runs, then its host (always, the user's ask, unless grouped by
-  host), its workspace (only when not the agent's own name) and project (when not grouped by it), and how long ago it was
-  active; on a wash of its state's colour (stronger, with a coloured edge, for those needing you), the open one
-  edged in the accent and kept in view. A click opens it; ↑/↓, Home and End move through cards and heads (in the Bots grid ←/→ step tile by tile and ↑/↓ go to
-  the tile above or below by its place, whatever the column count, moving only the keyboard: `inGrid` stops J/K's stepping).
+  commands in it with `send_terminal_keys` / `capture_terminal` when the user asks (a shell started before keeps its old name). The mini games lost ⇧⌘B to the browser (⌘K and the top bar's gamepad open them).
+- The crew list (`web/src/crew/CrewCommand.tsx` and `CrewSide.tsx`) pins the Bots grid above workspaces.
+  Each workspace has a header, even with just one agent. Empty worktrees stay visible. Empty local checkouts
+  appear when selected or matched by search. Keep agents without registered workspaces visible, including
+  those without a project. Only real workspace IDs can be used for dispatch, rename and archive.
+  The header shows a folder or branch icon, title, remote host unless grouped by host, and one set of medallions.
+  The chevron folds the agent rows into a state dot and count. The + button opens an inline New agent tab in
+  that exact checkout. Right-click offers New agent here, Rename workspace and Archive workspace. A bot protects
+  its workspace from archive. The conversation's branch button opens workspace details, including labels.
+  Each agent row shows its portrait, unread dot, name, timestamp, state, model, progress and `SideTree`.
+  Display and ⌘K group workspaces by Project (default, by name across hosts), Status, Host or None.
+  Then by adds another grouping (`validThen` prevents duplicates). Status uses the most urgent agent in
+  Needs you, Replied, Working, Idle, Offline order. Empty workspaces count as Idle. Last prompt uses each
+  agent's latest prompt, falling back to activity or creation. The newest one orders its workspace.
+  Empty workspaces use their own update or creation time. Created sorts oldest first.
+  `crew/sideList.ts` handles grouping and sorting. `crew/sideStore.ts` saves Display and folds
+  (`crew:sideGroup`, `crew:sideThen`, `crew:sideSort`, `crew:sideCollapsed`). Workspace fold keys use
+  `workspace:` and the host-qualified workspace key. Search expands matches without changing those preferences.
+  In the list, ↑/↓, Home and End move focus across headings, workspaces, agents and trees. The Bots grid also
+  follows its rows and columns with the arrow keys.
   Its right edge resizes it (240–480 px, 300 by default, `crew:sideWidth`); its width is `--crew-side` on the frame
   (0 hidden), which `.crew-map`'s padding and the tools' and their tabs' `left` add, the default chat width 42%
   of what's left. ⌘S hides or shows it anywhere on the Command tab but the Files tab (where ⌘S saves: FilesPane takes it only
@@ -1100,7 +1087,7 @@ the session panel beside the other tabs be exactly the component Crew's drawer i
   that needs you.
 - J/K (and → / ←, ↓ / ↑, ‹ › in the conversation's header) and N walk a stable roster (`conversationOrder.ts`: host, project,
   workspace, age); while the crew list shows (Command), its order as shown instead: its grouping and sort,
-  folded groups (at either level) left out (the user's ask: ↓ went to an agent elsewhere in the list; `crew/sideOrder.ts`, published by
+  folded groups and workspaces left out (the user's ask: ↓ went to an agent elsewhere in the list; `crew/sideOrder.ts`, published by
   `CrewSide`'s `onOrder`, `inSideOrder` in main; the header's "n / m" counts it too). The shortcuts dialog's "The crew" group lists Crew's keys.
 - The robots, drones, glows, marks and medallions are `parts.tsx`'s, from the art in `rendering/src/assets/dungeon/`
   (`sheets.ts`, sizes checked against the PNGs in `roster.test.ts`); an agent's report in the chat shows its robot

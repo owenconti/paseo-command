@@ -930,16 +930,115 @@
   gap: 2px;
   margin-top: 3px;
 }
-/* An agent's sidebar row: borderless obsidian surface at rest, crisp pill when hovered or open,
-   keeping the robot portrait, live state, progress, medals and metadata intact. */
+.crew-workspace {
+  min-width: 0;
+  margin-bottom: 3px;
+}
+.crew-ws-head,
+.crew-ws-open,
+.crew-ws-count {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.crew-ws-head {
+  color: var(--text-2);
+  border-radius: var(--radius-md);
+}
+.crew-ws-head:is(:hover, :focus-within) {
+  background: var(--row-hover);
+}
+.crew-ws-head[data-current] {
+  background: color-mix(in srgb, var(--accent) 13%, var(--panel-raised));
+  color: var(--text-strong);
+}
+.crew-ws-head button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.crew-ws-head button:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.crew-ws-fold,
+.crew-ws-add {
+  display: grid;
+  place-items: center;
+  flex: 0 0 22px;
+  height: 24px;
+}
+.crew-ws-head .crew-ws-fold,
+.crew-ws-open > svg {
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+.crew-ws-fold[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.crew-ws-add {
+  opacity: 0;
+}
+.crew-ws-head:is(:hover, :focus-within) .crew-ws-add {
+  opacity: 1;
+}
+.crew-ws-head :is(.crew-ws-fold, .crew-ws-add):enabled:hover {
+  background: var(--row-hover);
+  color: var(--text-strong);
+}
+.crew-ws-open {
+  height: 30px;
+  flex: 1;
+  gap: 5px;
+}
+.crew-ws-title, .crew-ws-host {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.crew-ws-title {
+  flex: 1;
+  text-align: left;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.crew-ws-host, .crew-ws-count {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.crew-ws-host {
+  max-width: 25%;
+}
+.crew-ws-count {
+  flex: none;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.crew-ws-count i {
+  width: 7px;
+  height: 7px;
+  background: var(--crew-state);
+  border-radius: 50%;
+}
+.crew-ws-head .crew-medals {
+  gap: 1px;
+}
+.crew-ws-agents {
+  margin-left: 11px;
+  border-left: 1px solid var(--line);
+  padding-left: 6px;
+}
 .crew-side-card {
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 7px;
   width: 100%;
   min-width: 0;
-  padding: 7px 8px 7px 6px;
+  padding: 5px 7px 5px 5px;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
@@ -1054,10 +1153,14 @@
   background: var(--crew-state);
 }
 .crew-side-card-state b {
+  flex: none;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--crew-state);
   font-weight: var(--fw-semibold);
+}
+:root:is([data-theme="light"], [data-theme="lake-country"]) .crew-side-card-state b {
+  color: color-mix(in srgb, var(--crew-state) 55%, var(--text-strong));
 }
 .crew-side-card-state span {
   overflow: hidden;
@@ -1069,42 +1172,18 @@
 .crew-side-card:is([data-state="running"], [data-state="approval"], [data-state="question"], [data-state="asking"], [data-state="failed"]) .crew-side-card-state i {
   animation: crew-pulse 1.4s ease-in-out infinite;
 }
-.crew-side-card-work {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-xs);
-}
 .crew-side-card .crew-progress {
-  width: min(140px, 70%);
+  width: 100%;
+  height: 2px;
 }
-.crew-side-card-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin-top: 1px;
+.crew-side-card-name time {
+  color: var(--text-3);
   font-size: var(--fs-xs);
-  color: var(--text-4);
-}
-.crew-side-card-where {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-}
-.crew-side-card-meta time {
+  font-weight: normal;
+  margin-top: 1px;
   flex: none;
   margin-left: auto;
-}
-.crew-side-card-medals {
-  flex: none;
-  margin: -1px -2px 0 auto;
-}
-.crew-side-card-medals .crew-medals {
-  gap: 2px;
+  font-variant-numeric: tabular-nums;
 }
 .crew-side-empty {
   margin: 16px 8px;

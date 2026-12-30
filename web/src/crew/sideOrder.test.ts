@@ -16,3 +16,9 @@ test("stepping follows the crew list's order while it shows, else the roster", (
   setSideOrder(null);
   assert.equal(sideOrderNow(), null);
 });
+
+test("folded workspaces and search results never step into invisible agents", () => {
+  const roster = [{ id: "hidden" }, { id: "sibling" }, { id: "first" }];
+  assert.deepEqual(inSideOrder(roster, ["first", "sibling"]), [roster[2], roster[1]]);
+  assert.deepEqual(inSideOrder(roster, []), []);
+});

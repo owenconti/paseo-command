@@ -118,6 +118,7 @@ export function TilingWorkspace({
   newAgentLabel?: string;
   renderTab: (id: TabId, ctx: { paneId: string; focused: boolean; visible: boolean }) => ReactNode;
 }) {
+  const empty = items.every((item) => item.kind === "tool");
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const openTabs = useMemo(() => allOpenTabs(layout.root), [layout.root]);
   const closedItems = useMemo(
@@ -471,28 +472,34 @@ export function TilingWorkspace({
                 </div>
               );
             })}
-            <div className="wt-add-wrap">
-              <button
-                type="button"
-                className="wt-pane-action wt-pane-add"
-                aria-label="Open tab or workspace action"
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                data-has-closed={closedItems.length > 0 || undefined}
-                data-tip={closedItems.length > 0 ? `Reopen closed tabs (${closedItems.length}) or start a new agent` : "New agent or workspace layout"}
-                onClick={(e) => {
-                  if (menuOpen) {
-                    setMenuState(null);
-                    return;
-                  }
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  setMenuState({ paneId: pane.id, trigger: e.currentTarget, left: rect.left, top: rect.bottom + 4 });
-                }}
-              >
-                <Plus size={14} aria-hidden="true" />
-                {closedItems.length > 0 && <span className="wt-add-count">{closedItems.length}</span>}
+            {empty && onNewAgent && !canReset ? (
+              <button type="button" className="wt-pane-action wt-empty-draft" onClick={(e) => onNewAgent(pane.id, e.altKey)}>
+                <Plus size={14} aria-hidden="true" /> New agent
               </button>
-            </div>
+            ) : (
+              <div className="wt-add-wrap">
+                <button
+                  type="button"
+                  className="wt-pane-action wt-pane-add"
+                  aria-label="Open tab or workspace action"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  data-has-closed={closedItems.length > 0 || undefined}
+                  data-tip={closedItems.length > 0 ? `Reopen closed tabs (${closedItems.length}) or start a new agent` : "New agent or workspace layout"}
+                  onClick={(e) => {
+                    if (menuOpen) {
+                      setMenuState(null);
+                      return;
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setMenuState({ paneId: pane.id, trigger: e.currentTarget, left: rect.left, top: rect.bottom + 4 });
+                  }}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  {closedItems.length > 0 && <span className="wt-add-count">{closedItems.length}</span>}
+                </button>
+              </div>
+            )}
           </div>
           {tabbarTarget && (
             <div className="wt-tab-insert" style={{ left: `${Math.max(2, layoutPixels(tabbarTarget.indicatorX))}px` }} aria-hidden="true" />

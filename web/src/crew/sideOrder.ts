@@ -29,7 +29,8 @@ export function useSideOrder() {
 
 /** The agents in the list's order (those it names), else (none of them known) the roster as it is. */
 export function inSideOrder<T extends { id: string }>(roster: T[], ids: string[] | null): T[] {
-  if (!ids?.length) return roster;
+  if (!ids) return roster;
+  if (!ids.length) return []; // A filtered or completely folded list has no next agent.
   const byId = new Map(roster.map((a) => [a.id, a]));
   const shown = ids.flatMap((id) => byId.get(id) ?? []);
   return shown.length ? shown : roster;

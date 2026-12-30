@@ -138,6 +138,10 @@ function withoutClosed(closed: TabId[] | undefined, tab: TabId): TabId[] | undef
   return next.length ? next : undefined;
 }
 
+/** Registered workspaces without a conversation start on Files. A saved layout takes precedence. */
+export const workspacePrimaryTab = (agents: { id: string }[]): TabId =>
+  agents.length ? agentTabId(agents[0].id) : toolTabId("files");
+
 /** Single-pane default layout containing `primaryTab` (active) plus any additional `initialTabs`. */
 export function defaultLayout(primaryTab: TabId, initialTabs?: TabId[]): WorkspaceLayout {
   const tabs: TabId[] = [];
@@ -629,13 +633,22 @@ export function reconcileLayout(
     const panes = allPanes(root);
     const parsed = parseTabId(tab);
     const focused = findPane(root, layout.focusedPane) ?? panes[0];
-    let target: TilePane;
-    if (parsed?.kind === "fork") {
-      target = findPaneWithTab(root, agentTabId(parsed.agentId)) ?? focused;
-    } else {
-      target = focused;
+    // The first layout can be saved before the fork list arrives. Insert new threads beside
+    // their agent, after any existing siblings, without moving tabs the user already arranged.
+    const parent = parsed?.kind === "fork" ? agentTabId(parsed.agentId) : undefined;
+    const target = (parent && findPaneWithTab(root, parent)) || focused;
+    const tabs = [...target.tabs];
+    let at = tabs.length;
+    if (parent && parsed?.kind === "fork" && tabs.includes(parent)) {
+      at = tabs.indexOf(parent) + 1;
+      while (at < tabs.length) {
+        const sibling = parseTabId(tabs[at]);
+        if (sibling?.kind !== "fork" || sibling.agentId !== parsed.agentId) break;
+        at++;
+      }
     }
-    root = mapNode(root, (p) => (p.id === target.id ? { ...p, tabs: [...p.tabs, tab] } : p));
+    tabs.splice(at, 0, tab);
+    root = mapNode(root, (p) => p.id === target.id ? { ...p, tabs } : p);
   }
 
   return withClosed(root, layout.focusedPane, nextClosed);

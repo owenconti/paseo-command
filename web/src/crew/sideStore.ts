@@ -1,8 +1,10 @@
 /** The crew list beside the Command tab's conversation (CrewSide.tsx): shown or hidden (⌘S, ⌘K), how it groups and sorts
- *  its agents (its Display menu, ⌘K), and its width, kept in localStorage and shared across the page. */
+ *  its workspaces (its Display menu, ⌘K), and its width, kept in localStorage and shared across the page. */
 import { useSyncExternalStore } from "react";
 import { readStore, writeStore } from "../api";
 
+const COLLAPSED = "crew:sideCollapsed";
+export const workspaceFoldKey = (key: string) => `workspace:${key}`;
 const HIDDEN = "crew:sideHidden";
 const WIDTH = "crew:sideWidth";
 const GROUP = "crew:sideGroup";
@@ -27,7 +29,7 @@ export const SIDE_SORTS: { value: SideSort; label: string }[] = [
 
 /** `then`: a second level inside each group (Host then Project…), "none" by default; never the same as `group`, and
  *  "none" while `group` is. */
-type State = { hidden: boolean; group: SideGroup; then: SideGroup; sort: SideSort };
+type State = { foldTarget: string | null; collapsed: string[]; hidden: boolean; group: SideGroup; then: SideGroup; sort: SideSort };
 const pick = <T extends string>(v: unknown, of: { value: T }[], fallback: T): T => (of.some((o) => o.value === v) ? (v as T) : fallback);
 /** The second level a first level allows: none under none, nor the same grouping twice. */
 export const validThen = (group: SideGroup, then: SideGroup): SideGroup => (group === "none" || then === group ? "none" : then);
@@ -35,7 +37,10 @@ export const validThen = (group: SideGroup, then: SideGroup): SideGroup => (grou
 export const thenChoices = (group: SideGroup) =>
   group === "none" ? [] : [SIDE_GROUPS.find((o) => o.value === "none")!, ...SIDE_GROUPS.filter((o) => o.value !== "none" && o.value !== group)];
 const savedGroup = pick(readStore<unknown>(GROUP, "project"), SIDE_GROUPS, "project");
+const collapsed = readStore<unknown>(COLLAPSED, []);
 let state: State = {
+  foldTarget: null,
+  collapsed: Array.isArray(collapsed) ? collapsed.filter((key) => typeof key === "string") : [],
   hidden: readStore<boolean>(HIDDEN, false) === true,
   group: savedGroup,
   then: validThen(savedGroup, pick(readStore<unknown>(THEN, "none"), SIDE_GROUPS, "none")),
@@ -44,11 +49,20 @@ let state: State = {
 const listeners = new Set<() => void>();
 function set(next: Partial<State>): void {
   state = { ...state, ...next };
+  if ("collapsed" in next) writeStore(COLLAPSED, state.collapsed);
   if ("hidden" in next) writeStore(HIDDEN, state.hidden);
   if ("group" in next) writeStore(GROUP, state.group);
   if ("then" in next) writeStore(THEN, state.then);
   if ("sort" in next) writeStore(SORT, state.sort);
   listeners.forEach((l) => l());
+}
+
+export function toggleSideFold(key: string) {
+  const { collapsed } = state;
+  set({ collapsed: collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key] });
+}
+export function setFoldTarget(foldTarget: string | null) {
+  if (state.foldTarget !== foldTarget) set({ foldTarget });
 }
 
 export const crewSideHidden = () => state.hidden;

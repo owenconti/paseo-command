@@ -1,42 +1,31 @@
-/** The crew as a list down Command's left (the user's ask: a persistent sidebar beside the conversation). After Paseo's app and T3 Code: no host level; its agents grouped by project (across hosts, by
- *  name), status, host or not at all, optionally then by a second of those (Host then Project…), most recently active
- *  first or as created (its Display menu, ⌘K; `sideStore.ts`).
- *  Each agent is a card in the look of the strip above the message box: its robot with its glow, mark and drones, its
- *  name, its state in its colour and its model, what it is doing with a bar while it runs, its workspace (when not its
- *  own name), host (when not this Mac) and how long ago it was active, on a wash of its state's colour, its workspace's
- *  medallions in its corner. What is open is marked and kept in view; a click opens it. ⌘S (and ⌘K)
- *  hides or shows the list; its right edge resizes it.
- *  Above the sessions, pinned whatever the Display menu says, the Bots (HQ leads, blended into Command from the old HQ
- *  tab): a grid of compact tiles, one per active thread (its robot and name; the rest on hover), filling the list's width
- *  up to two across (one bot shown takes the whole row, two half each), its + adding a bot (the HQ dialog). A bot can be hidden (right-click, Bot options, ⌘K; `hiddenBots.ts`): it comes back while active or open,
- *  and the head's "N hidden" shows the rest, dimmed. The search filters both, hidden bots too. */
+/** Command's crew list. The Bots stay pinned above grouped workspaces. Each workspace owns its
+ * medallions and actions, and each agent owns the SideTree of forks and subagents below it. */
 import { layoutPixels } from "../appZoom";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Eye, EyeOff, Palette, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
+import { Archive, Folder, GitBranch, Pencil, Check, ChevronDown, Eye, EyeOff, Palette, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
-import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
 import { shortAgo } from "../activity/rows";
 import { InboxButton } from "../BotMail";
-import { Portrait } from "./parts";
-import type { RosterAgent, RosterWorkspace } from "./roster";
-import { groupItems, type SideGroupOf, type SideItem } from "./sideList";
+import { Medals, Portrait, type CrewWorkspace } from "./parts";
+import type { RosterAgent } from "./roster";
+import { groupItems, sortItems, type SideGroupOf, type SideItem } from "./sideList";
 import { SideTree } from "./SideTree";
 import { setBotHidden, shownBots, useHiddenBots } from "./hiddenBots";
 import { botColumns } from "./botGrid";
 import { clearShownFork, forkAgentKey, showFork, useAllForks, useShownForkAnywhere } from "../forks/store";
 import type { Recipe } from "@diagonal-hq/bot-studio";
-import type { Subagent } from "../types";
-import { SIDE, SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, setCrewSideThen, thenChoices, useCrewSide, type SideGroup } from "./sideStore";
+import type { Subagent, Workspace } from "../types";
+import { toggleSideFold as toggle, setFoldTarget, workspaceFoldKey, SIDE, SIDE_GROUPS, SIDE_SORTS, setCrewSideGroup, setCrewSideSort, setCrewSideThen, thenChoices, useCrewSide, type SideGroup } from "./sideStore";
 
-const COLLAPSED = "crew:sideCollapsed";
+
 /** The Bots section's key among the folded groups. */
 const BOTS = "bots";
 
 export type SideCard = SideItem & {
   agent: RosterAgent;
-  workspace?: RosterWorkspace;
+  workspace?: CrewWorkspace;
   /** The agent's page id (`Agent.id`), host and daemon id, for its forks; its subagents. */
   ids?: { client: string; host?: string; daemon: string };
   subagents?: Subagent[];
@@ -45,8 +34,24 @@ export type SideCard = SideItem & {
   bot?: { title: string; showProject: boolean; avatar: Recipe | null };
 };
 
+export type SideWorkspace = SideItem & {
+  name: string;
+  workspace?: CrewWorkspace;
+  row?: Workspace;
+  cards: SideCard[];
+};
+
+export type WorkspaceActions = {
+  draft?: () => void;
+  rename?: () => void;
+  archive?: () => void;
+};
+
 type Props = {
-  items: SideCard[];
+  items: SideWorkspace[];
+  openWorkspace: (w: Workspace) => void;
+  workspaceActions: (w: Workspace) => WorkspaceActions;
+  toolFocused: boolean;
   /** The Bots' cards, pinned above the sessions in this order (not grouped or sorted by the Display menu). */
   bots?: SideCard[];
   /** Add a bot (the HQ dialog), else why it can't be added now (its tooltip). */
@@ -65,7 +70,6 @@ type Props = {
   focusedFork?: { agent: string; id: string } | null;
   /** The open agent's subagent whose conversation shows, if any. */
   shownSubagent?: string;
-  medals: (w: RosterWorkspace, size: number) => ReactNode;
   width: number;
   resize: (w: number | null) => void;
   hide: () => void;
@@ -78,20 +82,15 @@ type Props = {
 export { BOT_COLS } from "./botGrid";
 
 /** What ↑/↓ walk: the Bot tiles, cards, group heads and tree rows, in the order shown. */
-const ROWS = ".crew-side-bot, .crew-side-card, .crew-side-group-head, .crew-tree-row";
-const words = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-
+const SHORT_STATE = {
+  done: "Replied", approval: "Approval", question: "Question", asking: "Needs reply",
+  failed: "Failed", running: "Working", idle: "Idle", offline: "Offline",
+};
+const ROWS = ".crew-side-bot, .crew-ws-open, .crew-side-card, .crew-side-group-head, .crew-tree-row";
 export function CrewSide(props: Props) {
-  const { group, then, sort } = useCrewSide();
-  const [collapsed, setCollapsed] = useState<string[]>(() => readStore<string[]>(COLLAPSED, []));
+  const { group, then, sort, collapsed } = useCrewSide();
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
-  const toggle = (key: string) =>
-    setCollapsed((now) => {
-      const next = now.includes(key) ? now.filter((k) => k !== key) : [...now, key];
-      writeStore(COLLAPSED, next);
-      return next;
-    });
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -110,21 +109,23 @@ export function CrewSide(props: Props) {
       window.removeEventListener("keydown", esc, true);
     };
   }, [menu]);
-  // A Bot tile's right-click menu (Customize avatar…, Hide from Bots / Show in Bots), at the pointer.
-  const [botMenu, setBotMenu] = useState<{ id: string; x: number; y: number; hidden: boolean } | null>(null);
-  const botMenuRef = useRef<HTMLDivElement>(null);
-  const menuAvatar = botMenu ? props.editBotAvatar?.(botMenu.id) : undefined;
+  // Bot tiles and workspace headers share one right-click menu at the pointer.
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } & ({ id: string; hidden: boolean } | { workspace: string }) | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
+  const menuRow = contextMenu && "workspace" in contextMenu ? props.items.find((i) => i.key === contextMenu.workspace)?.row : undefined;
+  const actions = menuRow ? props.workspaceActions(menuRow) : undefined;
+  const menuAvatar = contextMenu && "id" in contextMenu ? props.editBotAvatar?.(contextMenu.id) : undefined;
   useEffect(() => {
-    if (!botMenu) return;
-    botMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    const away = (e: MouseEvent) => !botMenuRef.current?.contains(e.target as Node) && setBotMenu(null);
+    if (!contextMenu) return;
+    contextMenuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    const away = (e: MouseEvent) => !contextMenuRef.current?.contains(e.target as Node) && setContextMenu(null);
     const esc = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      setBotMenu(null);
+      setContextMenu(null);
     };
-    const shut = () => setBotMenu(null);
+    const shut = () => setContextMenu(null);
     // It stands at the pointer, so it goes once the tile moves away from it (the list scrolling).
     const scroller = list.current;
     window.addEventListener("mousedown", away);
@@ -137,7 +138,7 @@ export function CrewSide(props: Props) {
       window.removeEventListener("resize", shut);
       scroller?.removeEventListener("scroll", shut);
     };
-  }, [botMenu]);
+  }, [contextMenu]);
   const hiddenIds = useHiddenBots();
   const [reveal, setReveal] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -150,14 +151,10 @@ export function CrewSide(props: Props) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // What is open stays in view (chosen here, with J/K, ⌘K or a notification).
-  useEffect(() => {
-    if (props.selected) list.current?.querySelector(`[data-key="${CSS.escape(props.selected)}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [props.selected, group, then]);
   /** ↑/↓ (Home/End) move through its cards, Bot tiles and group heads; in the Bots grid ↑/↓ move a row and ←/→ a tile. */
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     if (e.target instanceof HTMLInputElement) return;
-    if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || e.metaKey || e.altKey || menu || botMenu) return;
+    if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || e.metaKey || e.altKey || menu || contextMenu) return;
     const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>(ROWS) ?? [])];
     if (!rows.length) return;
     const current = document.activeElement as HTMLButtonElement;
@@ -165,9 +162,8 @@ export function CrewSide(props: Props) {
     const inGrid = at >= 0 && current.classList.contains("crew-side-bot");
     if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !inGrid) return;
     e.preventDefault();
-    // In the grid the arrows only move the keyboard (by the tiles' places, however many columns show): J/K's stepping
-    // (main.tsx, which takes ↓/↑/→/← too) walks the list's order, not the grid's rows, so it doesn't follow.
-    if (inGrid) e.stopPropagation();
+    // Focus moves locally. Letting the global handler also step an agent skips workspace headers.
+    e.stopPropagation();
     let next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : at < 0 ? 0 : at + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1);
     // ←/→ step through the tiles in reading order (on to the next row's first), never off the grid.
     if (inGrid && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !rows[next]?.classList.contains("crew-side-bot")) next = at;
@@ -200,7 +196,8 @@ export function CrewSide(props: Props) {
         item.project?.name,
         item.workspace?.name,
         item.host.name,
-        a.model ? modelName(a.model) : "",
+        a.model, a.model ? modelName(a.model) : "",
+        a.state, SHORT_STATE[a.state],
         STATE_NAMES[a.state],
       ]
         .filter(Boolean)
@@ -209,7 +206,19 @@ export function CrewSide(props: Props) {
       return hay.includes(q);
     };
   }, [q]);
-  const visibleItems = useMemo(() => props.items.filter(matches), [props.items, matches]);
+  const current = props.items.find((i) => i.workspace?.key === props.selected || i.cards.some((a) => a.key === props.selected));
+  const visibleItems = useMemo(() => props.items.flatMap((item) => {
+    if (!q && !item.cards.length && item.row?.isolation !== "worktree" && current !== item) return [];
+    const parentMatches = !q || [item.name, item.project?.name, item.row?.branch, item.host.name]
+      .some((s) => s?.toLowerCase().includes(q));
+    const cards = parentMatches ? item.cards : item.cards.filter(matches);
+    return parentMatches || cards.length ? [{ ...item, cards: sortItems(cards, sort) }] : [];
+  }), [props.items, current, q, matches, sort]);
+  const foldedWorkspace = (item: SideWorkspace) => !!item.cards.length && !q && collapsed.includes(workspaceFoldKey(item.key));
+  const activeKey = current && (props.toolFocused || foldedWorkspace(current)) ? current.workspace?.key ?? current.key : props.selected;
+  useEffect(() => {
+    if (activeKey) list.current?.querySelector(`[data-key="${CSS.escape(activeKey)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [activeKey, group, then, sort, q]);
   const allBots = props.bots ?? [];
   const matchedBots = useMemo(() => allBots.filter(matches), [allBots, matches]);
   // Hidden bots tuck away unless active, open, searched for, or revealed by the head's toggle.
@@ -227,10 +236,20 @@ export function CrewSide(props: Props) {
   const botsShut = !q && collapsed.includes(BOTS);
   const groups = groupItems(visibleItems, group, sort, then);
   // A group folded (at either level), unless a search shows what's inside.
-  const shut = (g: SideGroupOf<SideCard>) => !q && !!g.label && collapsed.includes(g.key);
+  const shut = (g: SideGroupOf<SideWorkspace>) => !q && !!g.label && collapsed.includes(g.key);
   // Its order as shown (folded groups left out), for J/K and ↑/↓ in main (`sideOrder.ts`).
-  const shownOf = (g: SideGroupOf<SideCard>): string[] => (shut(g) ? [] : g.groups ? g.groups.flatMap(shownOf) : g.items.map((i) => i.key));
+  const shownOf = (g: SideGroupOf<SideWorkspace>): string[] => {
+    if (shut(g)) return [];
+    if (g.groups) return g.groups.flatMap(shownOf);
+    return g.items.flatMap((i) => foldedWorkspace(i) ? [] : i.cards.map((a) => a.key));
+  };
   const shownKeys = [...(botsShut ? [] : visibleBots.map((b) => b.key)), ...groups.flatMap(shownOf)].join("\n");
+  // Expose the same fold action to the palette only while its chevron is usable.
+  const target = !q && current?.cards.length ? workspaceFoldKey(current.key) : null;
+  useEffect(() => {
+    setFoldTarget(target && list.current?.querySelector(".crew-workspace [aria-current]") ? target : null);
+    return () => setFoldTarget(null);
+  }, [target, shownKeys, group, then, activeKey]);
   const onOrder = props.onOrder;
   useEffect(() => onOrder?.(shownKeys ? shownKeys.split("\n") : []), [shownKeys, onOrder]);
   useEffect(() => () => onOrder?.(null), [onOrder]);
@@ -279,7 +298,7 @@ export function CrewSide(props: Props) {
           // From the keyboard (Shift+F10, the menu key) there's no pointer: beneath the tile.
           const x = e.clientX || r.left + 8;
           const y = e.clientY || r.bottom;
-          setBotMenu({ id, x, y, hidden });
+          setContextMenu({ id, x, y, hidden });
         }}
       >
         <span className="crew-side-bot-avatar">
@@ -294,18 +313,10 @@ export function CrewSide(props: Props) {
   const card = (item: SideCard) => {
     const a = item.agent;
     const running = a.state === "running";
-    const ws = item.workspace;
-    // Its host (always, the user's ask, unless grouping says it), its workspace when that isn't the agent's own name (a
-    // lone agent's worktree is often named for it), its project when grouping doesn't say it, and when it was last active.
-    const meta = [
-      group !== "host" && then !== "host" ? item.host.name : "",
-      ws && words(ws.name) !== words(a.name) ? ws.name : "",
-      group !== "project" && then !== "project" && item.project ? item.project.name : "",
-    ].filter(Boolean);
     const title = a.name;
-    const stateName = STATE_NAMES[a.state];
+    const stateName = SHORT_STATE[a.state];
     const ago = item.active || item.created ? shortAgo((item.active ?? item.created)!, now) : "";
-    const here = props.selected === a.key;
+    const here = activeKey === a.key;
     const ids = item.ids;
     return (
       <Fragment key={a.key}>
@@ -313,43 +324,27 @@ export function CrewSide(props: Props) {
         className="crew-side-card"
         data-key={a.key}
         data-state={a.state}
-        aria-current={props.selected === a.key ? "true" : undefined}
+        aria-current={here ? "true" : undefined}
+        data-tip={[title, STATE_NAMES[a.state], a.model && modelName(a.model)].filter(Boolean).join(" · ")}
         onClick={() => {
           // The card is its main conversation: a fork or subagent shown in its place goes.
           clearShownFork();
           props.open(a.key);
         }}
       >
-        <Portrait agent={a} size={36} />
+        <Portrait agent={a} size={30} />
         <span className="crew-side-card-text">
           <span className="crew-side-card-name">
             {a.state === "done" && <span className="crew-unread" aria-label="Unread reply" role="img" />}
             <span className="crew-side-card-title">{title}</span>
-            {ws && <span className="crew-side-card-medals">{props.medals(ws, 16)}</span>}
+            {ago && <time dateTime={item.active ?? item.created} title={new Date((item.active ?? item.created)!).toLocaleString()}>{ago}</time>}
           </span>
           <span className="crew-side-card-state">
             <i aria-hidden="true" />
             <b>{stateName}</b>
             {a.model && <span>{modelName(a.model)}</span>}
           </span>
-          {running && (
-            <>
-              <span className="crew-side-card-work crew-shimmer">Working…</span>
-              <span className="crew-progress" aria-hidden="true">
-                <i />
-              </span>
-            </>
-          )}
-          {(meta.length > 0 || ago) && (
-            <span className="crew-side-card-meta">
-              {meta.length > 0 && <span className="crew-side-card-where">{meta.join(" · ")}</span>}
-              {ago && (
-                <time dateTime={item.active ?? item.created} title={new Date((item.active ?? item.created)!).toLocaleString()}>
-                  {ago}
-                </time>
-              )}
-            </span>
-          )}
+          {running && <span className="crew-progress" aria-hidden="true"><i /></span>}
         </span>
       </button>
       {ids && (
@@ -388,6 +383,47 @@ export function CrewSide(props: Props) {
     );
   };
 
+  const workspaceRow = (item: SideWorkspace) => {
+    const { workspace, row, cards, name } = item;
+    const folded = foldedWorkspace(item);
+    const key = workspace?.key ?? item.key;
+    const draft = row && props.workspaceActions(row).draft;
+    const Icon = row?.isolation === "worktree" ? GitBranch : Folder;
+    const host = !item.host.local && group !== "host" && then !== "host" ? item.host.name : "";
+    const tip = [name, row?.branch !== name && row?.branch, item.project?.name, item.host.name, row?.cwd].filter(Boolean).join("\n");
+    return (
+      <section key={item.key} className="crew-workspace" aria-label={name}>
+        <div className="crew-ws-head" data-state={item.state} data-current={activeKey === key || undefined}
+          onContextMenu={(e) => {
+            if (!row) return;
+            e.preventDefault();
+            const r = e.currentTarget.getBoundingClientRect();
+            setContextMenu({ workspace: item.key, x: e.clientX || r.left + 8, y: e.clientY || r.bottom });
+          }}>
+          {cards.length ? (
+            <button className="crew-ws-fold" aria-expanded={!folded} disabled={!!q}
+              aria-label={`${folded ? "Expand" : "Collapse"} ${name}`} onClick={() => toggle(workspaceFoldKey(item.key))}>
+              <ChevronDown size={13} aria-hidden="true" />
+            </button>
+          ) : <span className="crew-ws-fold" />}
+          <button className="crew-ws-open" data-key={key} data-tip={tip} aria-label={`Open workspace ${name}`}
+            aria-current={activeKey === key || undefined}
+            onClick={() => row ? props.openWorkspace(row) : props.open(cards[0].key)}>
+            <Icon size={14} aria-hidden="true" />
+            <span className="crew-ws-title">{name}</span>
+            {host && <span className="crew-ws-host">{host}</span>}
+            {workspace && <Medals workspace={workspace} pr={row?.pr} size={15} />}
+            {folded && <span className="crew-ws-count" data-tip={`${cards.length} · ${STATE_NAMES[item.state]}`}><i />{cards.length}</span>}
+          </button>
+          {draft && <button className="crew-ws-add" aria-label={`New agent in ${name}`} data-tip="New agent here" onClick={draft}>
+            <Plus size={15} aria-hidden="true" />
+          </button>}
+        </div>
+        {!folded && !!cards.length && <div className="crew-ws-agents">{cards.map(card)}</div>}
+      </section>
+    );
+  };
+
   /** One of the Display menu's sections: its title over its choices, the one in use ticked. */
   const menuGroup = <V extends string>(title: string, options: { value: V; label: string }[], value: V, choose: (v: V) => void) => (
     <div className="crew-side-menu-group" role="group" aria-label={title}>
@@ -402,13 +438,13 @@ export function CrewSide(props: Props) {
   );
   const NEEDS = ["failed", "approval", "question", "asking"];
   /** A group and its head (folding it), then its inner groups' (one level in, slightly indented) or its cards. */
-  const section = (g: SideGroupOf<SideCard>, by: SideGroup, level: number): ReactNode => {
+  const section = (g: SideGroupOf<SideWorkspace>, by: SideGroup, level: number): ReactNode => {
     const folded = shut(g);
     const needs = g.items.filter((i) => NEEDS.includes(i.state)).length;
     // A status heading says it already, at its level or above.
     const saysNeeds = by === "status" || (level > 0 && group === "status");
     return (
-      <section key={g.key} className={level ? "crew-side-group crew-side-subgroup" : "crew-side-group"} aria-label={g.label || "Agents"}>
+      <section key={g.key} className={level ? "crew-side-group crew-side-subgroup" : "crew-side-group"} aria-label={g.label || "Workspaces"}>
         {g.label && (
           <button className="crew-side-group-head" data-level={level} aria-expanded={!folded} onClick={() => toggle(g.key)}>
             <ChevronDown size={12} aria-hidden="true" />
@@ -425,7 +461,7 @@ export function CrewSide(props: Props) {
           (g.groups ? (
             <div className="crew-side-subgroups">{g.groups.map((x) => section(x, then, level + 1))}</div>
           ) : (
-            <div className="crew-side-cards">{g.items.map(card)}</div>
+            <div className="crew-side-cards">{g.items.map(workspaceRow)}</div>
           ))}
       </section>
     );
@@ -441,7 +477,7 @@ export function CrewSide(props: Props) {
             type="search"
             value={query}
             placeholder="Search"
-            aria-label="Search agents"
+            aria-label="Search agents and workspaces"
             spellCheck={false}
             autoCorrect="off"
             autoCapitalize="off"
@@ -452,7 +488,7 @@ export function CrewSide(props: Props) {
                 e.stopPropagation();
                 setQuery("");
               } else if (e.key === "ArrowDown") {
-                const first = list.current?.querySelector<HTMLButtonElement>(".crew-side-bot, .crew-side-card, .crew-side-group-head");
+                const first = list.current?.querySelector<HTMLButtonElement>(".crew-side-bot, .crew-ws-open, .crew-side-card, .crew-side-group-head");
                 if (first) {
                   e.preventDefault();
                   first.focus();
@@ -571,10 +607,10 @@ export function CrewSide(props: Props) {
           </section>
         )}
         {groups.map((g) => section(g, group, 0))}
-        {!props.items.length && !allBots.length && <p className="crew-side-empty">No agents yet.</p>}
-        {(props.items.length > 0 || allBots.length > 0) && !visibleItems.length && !visibleBots.length && (
+        {!q && !visibleItems.length && !allBots.length && <p className="crew-side-empty">No active workspaces.</p>}
+        {q && !visibleItems.length && !visibleBots.length && (
           <div className="crew-side-empty">
-            <p>No matching agents.</p>
+            <p>No matching agents or workspaces.</p>
             <button type="button" className="link-btn" onClick={() => setQuery("")}>
               Clear search
             </button>
@@ -582,25 +618,35 @@ export function CrewSide(props: Props) {
         )}
       </div>
       {/* Portaled to the body: inside .crew-side (z-index 4) it painted behind the bot roster beside the list. */}
-      {botMenu &&
+      {contextMenu &&
         createPortal(
         <div
-          ref={botMenuRef}
+          ref={contextMenuRef}
           className="popover-menu crew-side-bot-menu"
           role="menu"
-          aria-label="Bot"
+          aria-label={"workspace" in contextMenu ? "Workspace" : "Bot"}
           style={{
-            left: Math.max(8, Math.min(layoutPixels(botMenu.x), layoutPixels(window.innerWidth) - 180)),
-            top: Math.max(8, Math.min(layoutPixels(botMenu.y), layoutPixels(window.innerHeight) - 84)),
+            left: Math.max(8, Math.min(layoutPixels(contextMenu.x), layoutPixels(window.innerWidth) - 215)),
+            top: Math.max(8, Math.min(layoutPixels(contextMenu.y), layoutPixels(window.innerHeight) - 126)),
           }}
         >
+          {"workspace" in contextMenu ? ([
+            ["New agent here", Plus, actions?.draft],
+            ["Rename workspace", Pencil, actions?.rename],
+            ["Archive workspace", Archive, actions?.archive],
+          ] as const).map(([label, Icon, run]) => (
+            <button key={label} type="button" role="menuitem" className="hq-menu-item" disabled={!run}
+              onClick={() => { setContextMenu(null); run?.(); }}>
+              <Icon size={13} aria-hidden="true" /><span>{label}</span>
+            </button>
+          )) : <>
           {menuAvatar && (
             <button
               type="button"
               role="menuitem"
               className="hq-menu-item"
               onClick={() => {
-                setBotMenu(null);
+                setContextMenu(null);
                 menuAvatar();
               }}
             >
@@ -613,13 +659,14 @@ export function CrewSide(props: Props) {
             role="menuitem"
             className="hq-menu-item"
             onClick={() => {
-              setBotHidden(botMenu.id, !botMenu.hidden);
-              setBotMenu(null);
+              setBotHidden(contextMenu.id, !contextMenu.hidden);
+              setContextMenu(null);
             }}
           >
-            {botMenu.hidden ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
-            <span>{botMenu.hidden ? "Show in Bots" : "Hide from Bots"}</span>
+            {contextMenu.hidden ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+            <span>{contextMenu.hidden ? "Show in Bots" : "Hide from Bots"}</span>
           </button>
+          </>}
         </div>,
           document.body,
         )}

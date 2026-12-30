@@ -105,17 +105,17 @@ const PAGES: Group = {
 /** Command (src/crew/CrewCommand.tsx): the crew list (its Bots and sessions), and an open agent's workspace and tools. */
 const CREW: Group = {
   title: "The crew",
-  note: "Command lists your bots above your sessions, and opens what you pick beside them.",
+  note: "Pick a workspace to resume its tabs, or an agent to open its conversation.",
   rows: [
-    { keys: [["↑"], ["↓"]], label: "In the crew list: move through its bots, sessions and group heads" },
+    { keys: [["↑"], ["↓"]], label: "Move through bots, groups, workspaces and agents in the crew list" },
     { keys: [["←"], ["→"]], label: "In the Bots grid: the previous or next bot (↑/↓ a row up or down)" },
     { keys: [["Home"], ["End"]], label: "In the crew list: the first or last" },
     { keys: [["Esc"]], label: "Leave a subagent for its agent, or New agent and Add project unstarted, once out of the message box" },
     { keys: [["⌘", "E"], ["⇧", "⌘", "E"]], label: "Rotate forward or backward through the workspace pane's tabs" },
     { keys: [["←"], ["→"]], label: "On a workspace tile divider: resize split columns (↑/↓ for rows, ⇧ for bigger steps, double-click for 50/50)" },
     { keys: [["Drag"]], label: "Drag any tab onto a tile's edge to split or its center/tab bar to stack (⌥-click a tab to split right; + reopens closed tabs)" },
-    { keys: [["B"]], label: "Show or hide the open robot's browser beside its conversation (the macOS app's)" },
-    { keys: [["F"]], label: "Show or hide its workspace's Files tab beside the conversation" },
+    { keys: [["B"]], label: "Show or hide Browser in the open workspace (macOS)" },
+    { keys: [["F"]], label: "Show or hide Files in the open workspace" },
     { keys: [["⇧", "⌘", "W"]], label: "Hide the browser, from its page or a field too" },
     { keys: [["⌘", "R"]], label: "Reload the browser's page while it shows, from its page, its address or the conversation" },
     { keys: [["⌘", "S"]], label: "On the Command tab: show or hide the crew list on the left (in the Files tab ⌘S saves)" },

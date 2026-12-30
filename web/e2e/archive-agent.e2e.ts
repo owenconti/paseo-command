@@ -44,6 +44,7 @@ test("Archive agent confirms workspace cleanup once and reports its outcome", as
   try {
     await page.getByRole("button", { name: "Archive agent" }).click();
     const confirmation = page.locator(".inline-confirm");
+    await confirmation.getByRole("checkbox").check();
     await confirmation.getByText(/last session.*terminals.*worktree/).waitFor();
     await confirmation.getByRole("button", { name: "Cancel" }).click();
     await confirmation.waitFor({ state: "detached" });
@@ -52,6 +53,7 @@ test("Archive agent confirms workspace cleanup once and reports its outcome", as
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await palette.getByRole("combobox").fill("archive agent");
     await palette.getByRole("option", { name: /Archive “Idler”/ }).click();
+    await confirmation.getByRole("checkbox").check();
     await confirmation.getByRole("button", { name: "Archive agent" }).click();
     await page.locator(".toast", { hasText: /Archived .* and its workspace/ }).waitFor();
     assert.deepEqual(posts, [{ confirm: true, archiveEmptyWorkspace: true, workspaceId: "wks_a", expectedCwd: "/work/atlas/a" }]);
@@ -65,6 +67,7 @@ test("/archive reports when uncommitted changes keep the workspace open", async 
   try {
     await page.locator("#composer").fill("/archive");
     await page.getByRole("option", { name: /\/archive/ }).click();
+    await page.locator(".inline-confirm").getByRole("checkbox").check();
     await page.locator(".inline-confirm").getByRole("button", { name: "Archive agent" }).click();
     await page.locator(".toast", { hasText: /Archived .*Kept the workspace.*uncommitted changes/ }).waitFor();
     assert.equal(posts.length, 1);
@@ -88,3 +91,16 @@ for (const command of ["/new", "/clear"]) {
     }
   });
 }
+
+test("Archiving the last agent keeps its worktree open on Files by default", async () => {
+  const { page, posts, close } = await open();
+  try {
+    await page.getByRole("button", { name: "Archive agent" }).click();
+    await page.locator(".inline-confirm").getByRole("button", { name: "Archive agent" }).click();
+    await page.locator('.wt-pane[data-active-tab="tool:files"] .wt-empty-draft').waitFor();
+    assert.deepEqual(posts, [{ confirm: true }]);
+    assert.equal(await page.locator(".crew-side-card").count(), 0);
+  } finally {
+    await close();
+  }
+});

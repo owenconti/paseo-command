@@ -310,6 +310,7 @@ export function SessionView({
   const [answerQuote, setAnswerQuote] = useState<{ text: string; at: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
+  const [cleanup, setCleanup] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const {
     detail,
@@ -384,6 +385,7 @@ export function SessionView({
       ...(newest.view === "changes" ? { changes: true } : {}),
     });
   }, [entries, source, workspace]);
+  useEffect(() => setCleanup(false), [confirm]);
   // Any command that succeeds settles an open confirmation.
   useEffect(() => {
     setConfirm(null);
@@ -535,7 +537,9 @@ export function SessionView({
     : undefined;
   const archiveImpact = !archiveTarget
     ? "Archive this agent?"
-    : archiveTarget.isolation === "worktree"
+    : !cleanup
+      ? "Archive this agent? The workspace and its terminals will stay open."
+      : archiveTarget.isolation === "worktree"
       ? "Archive this agent? After the last session, Paseo archives the workspace, closes its terminals and may remove its worktree. Uncommitted changes or unpushed commits keep it open."
       : "Archive this agent? If it’s the last session, Paseo will also archive the workspace and close its terminals. Your project folder stays on disk.";
 
@@ -550,7 +554,7 @@ export function SessionView({
     };
     const ok = await command(
       "archive",
-      next === "archive" && archiveTarget
+      next === "archive" && cleanup && archiveTarget
         ? { confirm: true, archiveEmptyWorkspace: true, workspaceId: archiveTarget.workspaceId, expectedCwd: archiveTarget.cwd }
         : { confirm: true },
       `Archived “${agentName(agent, workspace?.branch)}”`,
@@ -831,6 +835,12 @@ export function SessionView({
                   ? "Archive this agent and start a fresh draft in the same workspace?"
                   : archiveImpact}
               </p>
+              {confirm === "archive" && archiveTarget && (
+                <label>
+                  <input type="checkbox" checked={cleanup} onChange={(e) => setCleanup(e.target.checked)} />
+                  Also archive the workspace if empty
+                </label>
+              )}
               <div>
                 <button
                   aria-description="Keep the agent (Esc)"

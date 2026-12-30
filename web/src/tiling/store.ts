@@ -36,6 +36,7 @@ const isToolKind = (v: unknown): v is ToolKind => TOOLS.includes(v as ToolKind);
 
 type StoredEntry = {
   layout: WorkspaceLayout;
+  browserOwner?: string;
   lastTool?: ToolKind;
   at: number;
 };
@@ -51,6 +52,7 @@ function load(): Record<string, StoredEntry> {
     if (!layout) continue;
     out[key] = {
       layout,
+      ...(typeof e.browserOwner === "string" ? { browserOwner: e.browserOwner } : {}),
       ...(isToolKind(e.lastTool) ? { lastTool: e.lastTool } : {}),
       at: typeof e.at === "number" ? e.at : 0,
     };
@@ -122,6 +124,16 @@ export function hasStoredWorkspaceLayout(wsKey: string): boolean {
   return !!entries[wsKey];
 }
 
+// Browser sessions belong to individual agents. Resume the same one from a workspace header.
+export const workspaceBrowserOwner = (key?: string) => key ? entries[key]?.browserOwner : undefined;
+export function rememberWorkspaceBrowser(key: string, id: string) {
+  const entry = entries[key];
+  if (!entry || entry.browserOwner === id) return;
+  entries[key] = { ...entry, browserOwner: id };
+  persist();
+  notify();
+}
+
 export function lastWorkspaceTool(wsKey: string | undefined): ToolKind {
   const own = wsKey ? entries[wsKey]?.lastTool : undefined;
   if (own) return own;
@@ -137,6 +149,7 @@ export function setWorkspaceLayout(wsKey: string, layout: WorkspaceLayout, opts?
     ...entries,
     [wsKey]: {
       layout,
+      browserOwner: prev?.browserOwner,
       ...(lastTool ? { lastTool } : {}),
       at: Date.now(),
     },

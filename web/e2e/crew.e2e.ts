@@ -302,7 +302,7 @@ test("a workspace's medallions show what they mean on hover", async () => {
   const labelled = structuredClone(dungeon);
   labelled.workspaces[0]!.labels = ["CI running", "Awaiting review"];
   const page = await open({ fleet: labelled });
-  const card = crewList(page).locator(".crew-side-card").filter({ has: page.locator('.crew-medals .crew-status[data-tip^="CI running"]') }).first();
+  const card = crewList(page).locator(".crew-ws-head").filter({ has: page.locator('.crew-medals .crew-status[data-tip^="CI running"]') }).first();
   const medal = card.locator(".crew-medals .crew-status").first();
   await medal.waitFor();
   await medal.hover();
@@ -344,7 +344,7 @@ test("the conversation's chat input shows how full its context window is, and wo
   await hostChip.waitFor();
   assert.equal((await hostChip.textContent())?.trim(), "local");
   // Open a remote host's agent too and verify its resolved host label shows.
-  const remote = crewList(page).locator(".crew-side-card").filter({ has: page.locator(".crew-side-card-where", { hasNotText: /^local/i }) }).first();
+  const remote = crewList(page).locator(".crew-workspace:has(.crew-ws-host) .crew-side-card").first();
   await remote.click();
   await hostChip.waitFor();
   const remoteHost = (await hostChip.textContent())?.trim();
@@ -587,10 +587,10 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
   const otherKey = await other.getAttribute("data-key");
   await other.click();
   await waitFor(() => side.locator('.crew-side-card[aria-current="true"]').getAttribute("data-key"), (k) => k === otherKey, "the card's agent open");
-  // Every card names its host (unless grouped by host).
-  const wheres = await side.locator(".crew-side-card-where").allInnerTexts();
-  assert.equal(wheres.length, await side.locator(".crew-side-card").count(), "each card says where");
-  assert.ok(wheres.every((w) => /^(local|staging|prod)/i.test(w)), `hosts first: ${wheres.slice(0, 4)}`);
+  const wheres = await side.locator(".crew-ws-host").allInnerTexts();
+  assert.equal(wheres.length, dungeon.workspaces.filter((w) => w.host).length);
+  assert.ok(wheres.every((w) => /^(staging|prod)/i.test(w)));
+  assert.equal(await side.locator(".crew-side-card .crew-medals, .crew-side-card .crew-ws-host").count(), 0);
   // No host level by default: projects, each across hosts. The Display menu groups by status, then host, then none.
   const heads = () => side.locator(".crew-side-group-head .crew-side-group-name").allInnerTexts();
   const byProject = await heads();
@@ -635,7 +635,7 @@ test("in the macOS app the Command tab has the crew as a list on its left; ⌘S 
   await waitFor(() => side.locator(".crew-side-card").count(), (n) => n === 1, "sidebar search filters agents");
   await search.press("Escape");
   await waitFor(() => side.locator(".crew-side-card").count(), (n) => n === totalCards, "Escape clears sidebar search");
-  await side.getByRole("button", { name: "New agent" }).click();
+  await side.getByRole("button", { name: "New agent", exact: true }).click();
   await page.locator(".new-agent .new-agent-pills").waitFor();
   await page.context().close();
 });
@@ -692,10 +692,7 @@ test("the crew list groups by host, then by project: nested heads, each folding 
   await waitFor(() => inner.count(), (n) => n > 0, "inner heads");
   const outerNames = await outer.locator(".crew-side-group-name").allInnerTexts();
   assert.ok(outerNames.some((h) => /local/i.test(h)), `host heads: ${outerNames}`);
-  // Cards say neither host nor project: their heads do.
-  const hosts = new Set(outerNames.map((h) => h.toLowerCase()));
-  const wheres = await side.locator(".crew-side-card-where").allInnerTexts();
-  assert.ok(!wheres.some((w) => w.split(" · ").some((p) => hosts.has(p.toLowerCase()))), `no host on cards: ${wheres.slice(0, 4)}`);
+  assert.equal(await side.locator(".crew-ws-host").count(), 0);
   // A project under two hosts folds under one only.
   const pairs = await side.locator(".crew-side-subgroup").evaluateAll((els) =>
     els.map((el) => ({
@@ -2405,4 +2402,111 @@ test("move thread shows agent proposals, requires file consent and switches to t
   await page.getByText("Fix these cards",{exact:true}).waitFor();
   assert.equal(confirmed,1);
   await page.context().close();
+});
+
+test("workspace headers resume tools and drafts, agent rows focus conversations, and search reveals folded and empty checkouts", async () => {
+  const fleet = structuredClone(dungeon);
+  fleet.workspaces.push(
+    { ...fleet.workspaces[0], workspaceId: "wks_empty", name: "Empty worktree", branch: "feat/new", cwd: "/work/core-platform/empty", labels: [] },
+    { ...fleet.workspaces[0], workspaceId: "wks_root", name: "Local checkout", branch: "main", cwd: "/work/core-platform", isolation: "local", labels: [] },
+  );
+  const page = await open({ mac: true, fleet });
+  try {
+    const side = crewList(page);
+    const ws = (name: string) => side.locator(".crew-workspace").filter({ has: page.getByRole("button", { name: "Open workspace " + name, exact: true }) });
+    await page.route("**/api/changes?**", (route) => route.fulfill({
+      json: { cwd: "/work/core-platform/empty", branch: "feat/new", baseRef: "main", mode: "all", files: [] },
+    }));
+    const api = ws("api");
+    const empty = ws("Empty worktree");
+    const root = ws("Local checkout");
+    const search = side.getByRole("searchbox");
+    await empty.waitFor();
+    assert.equal(await root.count(), 0);
+    assert.equal(await api.locator(".crew-side-card").count(), 3);
+    assert.equal(await api.locator(".crew-medals").count(), 1);
+    assert.equal(await ws("cli").locator(".crew-side-card").count(), 1);
+    await api.locator(".crew-side-card", { hasText: "api agent 2" }).click();
+    const active = (tab: string) => page.locator(`.wt-pane[data-focused][data-active-tab="${tab}"]`);
+    await active("agent:a-api-1").waitFor();
+    await page.locator('[data-tab-id="tool:files"] .wt-tab-btn').click();
+    await api.locator(".crew-ws-fold").click();
+    assert.equal(await api.locator(".crew-side-card").count(), 0);
+    assert.equal(await api.locator(".crew-ws-count").innerText(), "3");
+    await empty.locator(".crew-ws-open").click();
+    await active("tool:files").locator(".wt-empty-draft").waitFor();
+    assert.equal(await page.locator(".wt-pane-add").count(), 0, "just one + when there are no other actions");
+    await active("tool:files").locator(".files-view").waitFor();
+    assert.deepEqual(await page.locator(".wt-tab-label").allTextContents(), ["Files", "Terminal", "Browser"]);
+    await page.locator('[data-tab-id="tool:browser"] .wt-tab-btn').click();
+    await page.locator(".board-browser.crew").waitFor();
+    await api.locator(".crew-ws-open").click();
+    await active("tool:files").waitFor();
+    await search.fill("api agent 1");
+    await api.locator(".crew-side-card").click();
+    await active("agent:a-api-0").waitFor();
+    await search.fill("feat/new");
+    await empty.locator(".crew-ws-head").hover();
+    await empty.locator(".crew-ws-add").click();
+    const target = page.locator('.wt-pane[data-active-tab^="draft:"] select[name=target]');
+    await target.waitFor({ state: "attached" });
+    assert.equal(await target.inputValue(), "w:wks_empty");
+    await search.fill("main");
+    await root.locator(".crew-ws-open").click();
+    await search.fill("");
+    await root.waitFor();
+    await empty.locator(".crew-ws-open").click();
+    await target.waitFor({ state: "attached" });
+    assert.equal(await root.count(), 0);
+    await page.reload();
+    await empty.waitFor();
+    assert.equal(await api.locator(".crew-side-card").count(), 0);
+    await api.locator(".crew-ws-open").click();
+    await active("agent:a-api-0").waitFor();
+    await api.locator(".crew-ws-open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename workspace" }).click();
+    await page.getByRole("textbox", { name: "Rename workspace" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await empty.locator(".crew-ws-open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Archive workspace" }).click();
+    await page.getByRole("dialog", { name: "Archive this workspace?" }).waitFor();
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("sidebar + targets the correct remote workspace and replaces its draft on dispatch", async () => {
+  const fleet = structuredClone(dungeon);
+  const remote = fleet.workspaces.find((w) => w.host === "srv_staging")!;
+  const posts: any[] = [];
+  const page = await open({
+    fleet,
+    accept: (path, body) => {
+      if (path !== "/api/dispatch") return true;
+      posts.push(body);
+      fleet.agents.push({
+        ...fleet.agents[0], id: "new-remote", name: "New teammate", status: "idle",
+        host: remote.host, workspaceId: remote.workspaceId, cwd: remote.cwd,
+      });
+      return { agentId: "new-remote" };
+    },
+  });
+  try {
+    const side = crewList(page);
+    await side.locator(".crew-side-card", { hasText: "api agent 2" }).click();
+    await side.getByRole("button", { name: `New agent in ${remote.name}`, exact: true }).click();
+    const draft = page.locator(".wt-pane .new-agent");
+    await draft.locator("#composer").fill("Review these changes");
+    await draft.getByRole("button", { name: "Send message" }).click();
+    await waitFor(() => Promise.resolve(posts.length), (n) => n === 1, "dispatch request");
+    assert.equal(posts[0].workspaceId, remote.workspaceId);
+    assert.equal(posts[0].host, remote.host);
+    await page.locator('.wt-tab[data-selected]', { hasText: "New teammate" }).waitFor();
+    assert.equal(await page.locator('.wt-tab[data-kind="draft"]').count(), 0);
+    await side.getByRole("button", { name: "Open workspace api", exact: true }).click();
+    await page.locator('.wt-tab[data-selected][data-tab-id="agent:a-api-1"]').waitFor();
+  } finally {
+    await page.context().close();
+  }
 });

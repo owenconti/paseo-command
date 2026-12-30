@@ -1,5 +1,5 @@
 /** Command (in the macOS app and a browser alike): the crew list down the left (`CrewSide`: the Bots above the grouped
- * sessions) and what is open beside it: an agent in its workspace's tiling (`tiledWorkspace`), else the conversation,
+ * workspaces) and what is open beside it: a workspace and its agents in their tiling (`tiledWorkspace`), else the conversation,
  * New agent, a workspace or a project (`CrewDetail`, the same component the session panel shows beside the other tabs),
  * with its tools (Files, the terminal and the browser, main's siblings of this frame) on the right under their tabs.
  * With nothing open, a word in its place. (The Crew map that once stood here was removed at the user's request.)
@@ -7,18 +7,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FolderTree, Globe, Terminal, X } from "lucide-react";
 import { selectionKey } from "../atlasData";
-import { targetSelection } from "../worldBridge";
+import { targetSelection, worldKey } from "../worldBridge";
 import { daemonAgentId } from "../agentIdentity";
 import { readStore, writeStore } from "../api";
 import { ResizeEdge } from "../ResizeEdge";
-import { placeText } from "../names";
-import { projectKey } from "../workspaces";
-import type { Agent, Selection } from "../types";
-import { buildRoster, type RosterAgent, type RosterWorkspace } from "./roster";
+import { placeText, sessionName } from "../names";
+import { projectKey, workspaceKey } from "../workspaces";
+import type { Agent, Selection, Workspace } from "../types";
+import { workspaceSummary } from "./sideList";
 import { CrewDetail } from "./CrewDetail";
 import { orderHosts, showHosts, useHostOrder } from "./hostOrder";
-import { Medals, useCrewData, type CrewFleet } from "./parts";
-import { CrewSide, type SideCard } from "./CrewSide";
+import { useCrewData, type CrewFleet } from "./parts";
+import { CrewSide, type SideCard, type SideWorkspace, type WorkspaceActions } from "./CrewSide";
 import { hqThreadLabel } from "../ProjectHQ";
 import { useBotAvatars } from "../hqConfigStore";
 import { botIdOf, botTilingKey } from "../hqConfig";
@@ -32,10 +32,12 @@ import "./crew.css";
 
 type Props = CrewFleet & {
   selection: Selection;
+  workspaceActions: (w: Workspace) => WorkspaceActions;
+  toolFocused: boolean;
   select: (value: Selection) => void;
   /** The open conversation, New agent, workspace or project (main.tsx's detail). */
   detail: ReactNode;
-  /** Tiled workspace view (agents, forks, subagents, Files, Terminal, Browser) shown while an agent is open. */
+  /** Tiled workspace view (agents, forks, subagents, Files, Terminal, Browser) for any registered workspace. */
   tiledWorkspace?: ReactNode;
   /** A selected Bot's roster (HQRoster), attached between the crew list and the working panel while it isn't tucked away. */
   botRoster?: ReactNode;
@@ -70,10 +72,15 @@ const TOOLS_KEEP = 360;
 
 export function CrewCommand(props: Props) {
   const { snapshot, data } = useCrewData(props);
-  const roster = useMemoRoster(data);
   // The hosts in the user's order (⌘K), the rest after as the fleet has them: the crew list's host groups and J/K follow it.
   const { order: hostOrder } = useHostOrder();
-  const hosts = useMemo(() => orderHosts(roster.hosts, hostOrder), [roster.hosts, hostOrder]);
+  const hosts = useMemo(() => {
+    const known = new Map(data.hosts.map((h) => [h.key, h]));
+    for (const { host } of [...data.workspaces, ...data.agents]) {
+      if (!known.has(host)) known.set(host, { key: host, name: "Remote host", local: false, online: false });
+    }
+    return orderHosts([...known.values()], hostOrder);
+  }, [data, hostOrder]);
   const shownHosts = hosts.map((h) => h.key).join("\n");
   useEffect(() => showHosts(shownHosts ? shownHosts.split("\n") : []), [shownHosts]);
   const selected = selectionKey(props.selection, snapshot);
@@ -160,44 +167,52 @@ export function CrewCommand(props: Props) {
     props.select(s);
     if (s.type === "agent") props.onFocusAgent?.(s.id);
   };
-  // The crew list's cards: every agent with its project, workspace, host and times, in the roster's order; the Bots (HQ
-  // leads) apart, pinned above the rest by project, then age.
+  // Seed from workspaces first so empty worktrees and workspaces without a project survive.
+  // Bots have independent tab sets and stay above the workspace list.
   const botAvatar = useBotAvatars();
   const { sideItems, botItems: plainBots } = useMemo(() => {
     const rows = new Map(props.agents.map((r) => [`${r.host || "local"}|${r.id}`, r]));
-    const out: SideCard[] = [];
+    const projects = new Map(data.projects.map((p) => [p.key, p]));
+    const workspaces = new Map(props.workspaces.map((w) => [worldKey(w.host, w.workspaceId), w]));
+    const snapshots = new Map(snapshot.agents.map((a) => [a.key, a]));
+    const out: SideWorkspace[] = [];
     const bots: { card: SideCard; row: Agent }[] = [];
-    for (const h of hosts) {
-      const host = { key: h.key, name: h.name, local: h.key === "local" };
-      const add = (a: RosterAgent, project?: { key: string; name: string }, workspace?: RosterWorkspace) => {
-        const snap = snapshot.agents.find((x) => x.key === a.key);
+    for (const host of hosts) {
+      const groups = new Map<string, SideWorkspace>();
+      for (const w of data.workspaces) {
+        if (w.host !== host.key) continue;
+        const row = workspaces.get(w.key)!;
+        const item: SideWorkspace = {
+          key: workspaceKey(row), name: w.name, row, workspace: w, host,
+          project: w.project ? projects.get(w.project) : undefined,
+          created: w.created, order: out.length, state: "idle", cards: [],
+        };
+        groups.set(w.key, item);
+        out.push(item);
+      }
+      for (const a of data.agents) {
+        if (a.host !== host.key) continue;
+        const snap = snapshots.get(a.key);
         const row = snap && rows.get(`${snap.hostId}|${snap.clientId ?? snap.id}`);
         const active = [row?.updatedAt, row?.lastUserMessageAt].filter((t): t is string => !!t).sort().at(-1);
+        const parent = a.workspace ? groups.get(a.workspace) : undefined;
+        const project = a.project ? projects.get(a.project) : undefined;
         const card: SideCard = {
-          key: a.key,
-          state: a.state,
-          ...(a.created ? { created: a.created } : {}),
-          ...(row?.lastUserMessageAt ? { prompted: row.lastUserMessageAt } : {}),
-          ...(active ? { active } : {}),
-          ...(project ? { project } : {}),
-          host,
-          order: out.length,
-          agent: a,
-          ...(workspace ? { workspace } : {}),
-          // Its forks are the fork record's (host, daemon id); its subagents the fleet's (SideTree.tsx).
-          ...(row ? { ids: { client: row.id, ...(row.host ? { host: row.host } : {}), daemon: daemonAgentId(row) } } : {}),
-          ...(row?.subagents?.length ? { subagents: row.subagents } : {}),
+          key: a.key, state: a.state, created: a.created, prompted: row?.lastUserMessageAt ?? undefined, active,
+          project, host, order: parent?.cards.length ?? 0, workspace: parent?.workspace,
+          agent: row?.title && !row.hq ? { ...a, name: sessionName(row, parent?.row?.branch) } : a,
+          ...(row ? { ids: { client: row.id, host: row.host, daemon: daemonAgentId(row) } } : {}),
+          subagents: row?.subagents,
         };
         if (row?.hq) bots.push({ card, row });
-        else out.push(card);
-      };
-      for (const p of h.projects) {
-        const project = { key: p.key, name: p.name };
-        for (const w of p.workspaces) for (const a of w.agents) add(a, project, w);
-        for (const a of p.loose) add(a, project);
+        else if (parent) parent.cards.push(card);
+        else out.push({
+          key: `loose:${a.key}`, name: row?.cwd.split("/").filter(Boolean).at(-1) || "Without a workspace",
+          state: a.state, created: a.created, host, project, order: out.length, cards: [card],
+        });
       }
-      for (const a of h.loose) add(a);
     }
+    for (const item of out) Object.assign(item, workspaceSummary(item.cards, item.row?.updatedAt));
     // Each Bot titled as its conversation is (`hqThreadLabel`): its project for the first unnamed thread, else
     // "Project · Bot 2", or its thread's own name with the project in its meta.
     const projectOfRow = (r: Agent) => {
@@ -236,15 +251,8 @@ export function CrewCommand(props: Props) {
       };
     });
     return { sideItems: out, botItems };
-  }, [hosts, props.agents, props.projects, props.workspaces, snapshot]);
+  }, [data, hosts, props.agents, props.projects, props.workspaces, snapshot]);
   const botItems = plainBots.map(({ row, ...card }): SideCard => ({ ...card, bot: { ...card.bot, avatar: botAvatar(row) ?? null } }));
-  const workspaceRow = (w: { key: string } | undefined) => {
-    const s = w && snapshot.workspaces.find((x) => x.key === w.key);
-    return s && props.workspaces.find((x) => x.workspaceId === s.id && (x.host || "local") === s.hostId);
-  };
-
-  const medals = (w: Parameters<typeof Medals>[0]["workspace"], size: number) => <Medals workspace={w} pr={workspaceRow(w)?.pr} size={size} />;
-
   return (
     <div
       ref={root}
@@ -283,7 +291,11 @@ export function CrewCommand(props: Props) {
           }
           focusedFork={props.focusedFork}
           {...(props.selection?.type === "agent" && props.selection.subagent ? { shownSubagent: props.selection.subagent } : {})}
-          medals={medals}
+          workspaceActions={props.workspaceActions}
+          toolFocused={props.toolFocused}
+          openWorkspace={(w) => {
+            if (!props.blocked) props.select({ type: "workspace", id: workspaceKey(w) });
+          }}
           width={sideWidth}
           resize={(w) => setSideWidth(writeCrewSideWidth(w))}
           hide={() => setCrewSideHidden(true)}
@@ -309,7 +321,7 @@ export function CrewCommand(props: Props) {
       {!open && (
         <div className="crew-command-empty">
           <p>No conversation is open.</p>
-          <p>Open an agent from the crew list, or step through agents with J and K.</p>
+          <p>Open a workspace from the crew list, or step through agents with J and K.</p>
         </div>
       )}
       {toolsShown && (
@@ -378,10 +390,4 @@ export function CrewCommand(props: Props) {
         ))}
     </div>
   );
-}
-
-function useMemoRoster(data: ReturnType<typeof useCrewData>["data"]) {
-  const [memo] = useState(() => ({ data: null as unknown, roster: null as unknown as ReturnType<typeof buildRoster> }));
-  if (memo.data !== data) Object.assign(memo, { data, roster: buildRoster(data) });
-  return memo.roster;
 }

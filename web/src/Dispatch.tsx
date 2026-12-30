@@ -962,7 +962,7 @@ export function NewAgent({
             <GitBranch size={12} aria-hidden="true" />
             <span>
               {workspace
-                ? `Runs inside “${placeText(workspace.name, "this workspace")}” alongside its existing agents.`
+                ? `Runs inside “${placeText(workspace.name, "this workspace")}”.`
                 : prChosen
                   ? `Creates a worktree on pull request #${prChosen.number}’s branch${prChosen.head ? ` “${prChosen.head}”` : ""}.`
                   : isolation === "worktree"

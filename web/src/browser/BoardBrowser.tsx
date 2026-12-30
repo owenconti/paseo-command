@@ -7,12 +7,10 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink, Maximize2, Minimize2, Plus, RotateCw, X } from "lucide-react";
-import { daemonAgentId } from "../agentIdentity";
 import { MODAL_EVENT, modalOpen } from "../focus";
 import { overlayHoles } from "../overlays";
 import { isTilingDragging, TILE_LAYOUT_EVENT, TILING_DRAG_EVENT } from "../tiling/store";
 import { openSettings } from "../settingsStore";
-import type { Agent } from "../types";
 import { postAppLink } from "../worldBridge";
 import { onAppCommand } from "../appCommands";
 import { parseAppLink } from "../appLinks";
@@ -47,7 +45,10 @@ export function hostingNote(hosting: BrowserHosting, host: string, name: string)
 }
 
 export function BoardBrowser(props: {
-  agent: Agent;
+  owner: string;
+  host?: string;
+  workspace?: string;
+  attached: boolean;
   name: string;
   /** A confirming dialog is open: the web page steps aside. */
   blocked: boolean;
@@ -56,12 +57,10 @@ export function BoardBrowser(props: {
   onClose: () => void;
   onNotice: (message: string) => void;
 }) {
-  const { agent, name, blocked, onNotice } = props;
+  const { owner: id, workspace, name, blocked, onNotice } = props;
   const all = useBoardBrowsers();
-  const host = agent.host || "local";
-  const id = daemonAgentId(agent);
-  const workspace = agent.workspaceId;
-  const browser = all.browsers[browserKey(agent.host, id)];
+  const host = props.host || "local";
+  const browser = all.browsers[browserKey(host, id)];
   const tabs = browser?.tabs ?? [];
   const current = tabs.find((t) => t.id === browser?.current) ?? tabs[0];
   const [filled, setFilled] = useState(false);
@@ -212,7 +211,7 @@ export function BoardBrowser(props: {
     address.current?.blur();
   };
 
-  const note = hostingNote(all.hosting, host, name);
+  const note = props.attached ? hostingNote(all.hosting, host, name) : undefined;
   const shownAddress = typed ?? (current ? shortAddress(current.url) : "");
   return (
     <section
@@ -322,8 +321,8 @@ export function BoardBrowser(props: {
           <div className="bb-empty">
             <b>No pages yet</b>
             <span>Type an address above to open one in {name}’s browser.</span>
-            <span className="bb-note">{note.text}</span>
-            {note.settings && (
+            {note && <span className="bb-note">{note.text}</span>}
+            {note?.settings && (
               <button type="button" className="bb-button" onClick={() => openSettings("browser")}>
                 Open Settings
               </button>
