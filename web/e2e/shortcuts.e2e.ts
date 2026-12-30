@@ -130,11 +130,17 @@ test("browser zoom fits the window, persists and leaves page text alone across m
   await settings.waitFor();
   await check(0.8);
   for (const mode of ["github", "activity"]) {
-    await appEvent(page, "paseo:mode", { mode });
+    await page.keyboard.press("Meta+k");
+    await page.getByRole("combobox", { name: "Search commands" }).fill(`Show ${mode}`);
+    await page.keyboard.press("Enter");
     await page.locator(`.${mode}-view`).first().waitFor();
     await page.keyboard.press("Meta+=");
     await check(mode === "github" ? 0.9 : 1);
   }
+  await page.keyboard.press("Meta+k");
+  await page.getByRole("combobox", { name: "Search commands" }).fill("Show the conversation");
+  await page.keyboard.press("Enter");
+  await page.locator(".crew-map").waitFor();
   await settings.click();
   await page.locator(".settings-page").waitFor();
   await page.keyboard.press("Meta+Shift+=");

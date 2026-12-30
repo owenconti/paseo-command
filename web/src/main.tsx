@@ -690,7 +690,6 @@ function App() {
   }, []);
   /** Open a Bot's conversation in Command (from its card, ⌘K, a dialog that just made or reset it). */
   const openLead = useCallback((id: string, subagent?: string) => {
-    if (!macApp()) closeSettings();
     select({ type: "agent", id, ...(subagent ? { subagent } : {}) });
     showMode("command");
   }, [select]);
@@ -3305,19 +3304,6 @@ function App() {
                   : []),
               ]
             : []),
-          ...(appMode !== "command"
-            ? [
-                {
-                  id: "command-show",
-                  group: "App",
-                  page: "Command" as const,
-                  label: agent ? `Show the conversation with ${agentName(agent, workspaceOf(agent)?.branch)}` : "Show the conversation",
-                  keys: tabKeys("command"),
-                  keywords: "command conversation chat agent open mode tab",
-                  run: () => postAppMenu("command"),
-                },
-              ]
-            : []),
           // Screen captures for agents (the app's hotkey from any app, its menu bar icon; capture/, Capture.swift).
           {
             id: "capture-start",
@@ -3359,6 +3345,19 @@ function App() {
             : []),
         ]
       : []),
+    ...(appMode !== "command"
+      ? [
+          {
+            id: "command-show",
+            group: "App",
+            page: "Command" as const,
+            label: agent ? `Show the conversation with ${agentName(agent, workspaceOf(agent)?.branch)}` : "Show the conversation",
+            keys: tabKeys("command"),
+            keywords: "command conversation chat agent open mode tab",
+            run: () => showMode("command"),
+          },
+        ]
+      : []),
     ...(integrations.github
       ? [
           {
@@ -3380,7 +3379,7 @@ function App() {
             label: "Show GitHub (pull requests)",
             keys: tabKeys("github"),
             keywords: "github pull requests prs review diff code mode tab",
-            run: () => postAppMenu("github"),
+            run: () => showMode("github"),
           },
         ]
       : []),
@@ -3410,7 +3409,7 @@ function App() {
               keywords: "github pull request pr review diff files approve workspace",
               run: () => {
                 openGithubPlace({ ...pr, tab: "files" });
-                postAppMenu("github");
+                showMode("github");
               },
             },
           ]
@@ -3641,7 +3640,7 @@ function App() {
             label: "Show Activity (GitHub and Linear notifications)",
             keys: tabKeys("activity"),
             keywords: "activity notifications inbox feed github linear mentions reviews mode tab",
-            run: () => postAppMenu("activity"),
+            run: () => showMode("activity"),
           },
         ]
       : []),

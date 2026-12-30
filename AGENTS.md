@@ -531,7 +531,8 @@ and GitHub publication; report the published version and release link.
   (`--app-bar` 0) and draws no bar of its own there (`.app-bar-hosted` in `FloatingPanel.tsx` keeps what the tools open). The page says what the tools show
   (`postAppBarState` → `barState`: attention, usage meters, What's new unseen, the radio connecting, panel side, layout and visibility), and a tool's click
   comes to the page as `paseo:bar` (`onAppBar`) with the button's rectangle in page coordinates, so usage, What's new, and shortcuts open beneath it.
-  In a browser the page keeps its own `.app-bar` (name, tools, gear). The page's other content keeps to `content`, the window below the bar (`--workspace-width`/
+  In a browser the page keeps its own `.app-bar` (name, tools, gear). The palette switches between Command, GitHub and Activity
+  through `showMode` in `web/src/appMode.ts`, which closes browser Settings and sends the same mode event as the native bar. The page's other content keeps to `content`, the window below the bar (`--workspace-width`/
   `--workspace-height`, `layoutWorkspace`). The map and page are `command`'s; `content` (the terminal and the agent's browser) is the window root's, over `command` and
   below the bar, passing other events through (`PassThroughView`): a view after the web view in its own parent stays off screen until the web view is
   hidden and shown again. Check such layout with `.windowshot` (the screen's pixels), not `.snapshot`. Bar controls must be `NSButton`s: the title bar's

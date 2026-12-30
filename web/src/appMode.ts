@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { closeSettings } from "./settingsStore";
 import { openAppLink } from "./appLinks";
 import { askAppMode, configureAppIntegrations, macApp, postAppMenu } from "./worldBridge";
 import { useIntegrations } from "./integrationSettings";
@@ -29,9 +30,12 @@ export function shownModes(i: Integrations): AppMode[] {
 export const modeKey = (i: Integrations, mode: AppMode): string[] => ["⌘", String(shownModes(i).indexOf(mode) + 1)];
 
 /** Browser tabs use the same mode event as the native bar. */
-export function showMode(mode: "command") {
+export function showMode(mode: (typeof TABS)[number]) {
   if (macApp()) postAppMenu(mode);
-  else window.dispatchEvent(new CustomEvent("paseo:mode", { detail: { mode } }));
+  else {
+    closeSettings();
+    window.dispatchEvent(new CustomEvent("paseo:mode", { detail: { mode } }));
+  }
 }
 
 export function useAppMode(): AppMode {
