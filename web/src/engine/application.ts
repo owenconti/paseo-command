@@ -20,6 +20,7 @@ type Event =
   | { kind: "worker"; worker: Worker }
   | { kind: "dispatch"; target: DispatchTarget }
   | { kind: "add" | "dismiss" | "close-add" | "close-draft" }
+  | { kind: "removed-agent"; id: string; selected: Place }
   | { kind: "removed"; id: string };
 
 function place(selection: Selection): Place {

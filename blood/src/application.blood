@@ -72,6 +72,16 @@ pub fn update(mut state: State, event: Event) {
         "close-add" => state.adding = false
         "close-draft" => state.drafting = false
         "dismiss" => { state.adding = false; state.drafting = false }
+        "removed-agent" => {
+            // A fleet update can arrive before the archive acknowledgment.
+            // Only replace a selection that still points to the removed row.
+            if state.selected is .Some(p) {
+                if p.kind == "agent" && p.id == event.id {
+                    state.selected = event.selected.clone()
+                    state.worker = .None
+                }
+            }
+        }
         "removed" => {
             if state.selected is .Some(p) {
                 if p.kind == "project" && p.id == event.id { state.selected = .None }
@@ -184,4 +194,15 @@ test "a phone keeps the conversation selection without drawing it over another p
     assert screen(window).detail == "agent" && !screen(window).panel
     window.compact = false
     assert screen(window).panel
+}
+
+test "a removed thread yields to its sibling without taking focus from a later selection" {
+    let state = State { selected: .Some(Place { kind: "agent", id: "first" }) }
+    let event = Event { kind: "removed-agent", id: "first", selected: .Some(Place { kind: "agent", id: "second" }) }
+    update(mut state, event)
+    assert state.selected == event.selected
+    let user = Event { kind: "select", selected: .Some(Place { kind: "agent", id: "another" }) }
+    update(mut state, user)
+    update(mut state, event)
+    assert state.selected == user.selected
 }

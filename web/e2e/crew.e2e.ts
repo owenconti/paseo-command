@@ -1927,10 +1927,12 @@ test("Bots: two distinct bots in one project folder, each with its own tab bar, 
   await page.context().close();
 });
 
-test("Bots: several threads per project as cards above the sessions, clear/restart in one click, /clear & /new, and archive one thread", async () => {
+test("Bots: several threads per project as cards above the sessions, clear/restart in one click, /clear & /new, and archive one thread", async t => {
   const fleet = structuredClone(dungeon);
   const project = fleet.projects[0];
   let seq = 1;
+  let acknowledge!: () => void;
+  const reply = new Promise<void>(resolve => { acknowledge = resolve; });
   const hq1 = {
     ...fleet.agents[0],
     id: "a-hq-1",
@@ -1953,7 +1955,7 @@ test("Bots: several threads per project as cards above the sessions, clear/resta
         const b = body as any;
         if (b.remove) {
           fleet.agents = fleet.agents.filter((a) => a.id !== b.replace);
-          return { removed: true, remaining: fleet.agents.filter((a) => a.hq).length };
+          return reply.then(() => ({ removed: true, remaining: fleet.agents.filter((a) => a.hq).length }));
         }
         if (b.spawn) {
           seq += 1;
@@ -1984,6 +1986,7 @@ test("Bots: several threads per project as cards above the sessions, clear/resta
     },
   });
 
+  t.after(async () => { acknowledge(); await page.context().close(); });
   await appEvent(page, "paseo:mode", { mode: "command" });
   const bots = page.getByRole("navigation", { name: "Crew list" }).getByRole("region", { name: "Bots" });
   const botCards = bots.locator(".crew-side-bot");
@@ -2065,9 +2068,15 @@ test("Bots: several threads per project as cards above the sessions, clear/resta
   assert.equal(requests[2].replace, "a-hq-3");
   assert.equal(requests[2].remove, true);
   assert.equal(requests[2].confirm, true);
+  // The fleet can change before the archive request resolves. Hold the
+  // acknowledgment until the first thread is visibly selected again.
+  await page.evaluate(async src => (await import(src)).liveConnection().refresh(), "/src/live.ts");
   await waitFor(() => botCards.count(), (n) => n === 1, "one bot card left");
+  await waitFor(() => botCards.first().getAttribute("aria-current"), v => v === "true", "surviving bot is selected");
+  await leadTab.locator('[aria-selected="true"]').waitFor();
+  acknowledge();
+  await page.getByText("Archived the bot thread", { exact: true }).first().waitFor();
   assert.equal(await page.locator('.crew-map .wt-tab[data-kind="agent"]').count(), 1);
-  await page.context().close();
 });
 
 test("in a browser: no HQ tab; ⌘K's Add bot (found by \"hq\" too) leaves Command and its draft alone", async () => {

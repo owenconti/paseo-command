@@ -705,17 +705,25 @@ function App() {
     };
   }, [agents, choose]);
 
-  // A removed conversation leaves the user in its checkout, including when it was the last one.
-  const previousAgent = useRef<{ id: string; workspace?: string } | null>(null);
-  useEffect(() => {
+  // A removed bot thread returns to the next thread of that bot. Ordinary
+  // conversations leave the workspace open. A fleet refresh can announce
+  // the removal before the response to the archive request gets here.
+  const previousAgent = useRef<{ id: string; workspace?: string; bot?: string } | null>(null);
+  useLayoutEffect(() => {
     const prev = previousAgent.current;
     const current = selection?.type === "agent" ? agents.find((a) => a.id === selection.id) : undefined;
     const ws = current && !current.hq ? workspaceOf(current) : undefined;
-    previousAgent.current = current ? { id: current.id, workspace: ws && workspaceKey(ws) } : null;
-    if (prev && !current && selection?.type === "agent" && selection.id === prev.id) {
-      setSelection(prev.workspace && realWorkspaceIds.has(prev.workspace) ? { type: "workspace", id: prev.workspace } : null);
-    }
-  }, [agents, selection, workspaceOf, realWorkspaceIds]);
+    previousAgent.current = current ? {
+      id: current.id, workspace: ws && workspaceKey(ws), bot: current.hq ? botKeyOf(current) : undefined,
+    } : null;
+    if (!prev || current || selection?.type !== "agent" || selection.id !== prev.id) return;
+    const sibling = prev.bot && rawLeads.find(l => l.bot === prev.bot);
+    navigate({
+      kind: "removed-agent", id: prev.id,
+      selected: sibling ? { kind: "agent", id: sibling.agent.id } :
+        prev.workspace && realWorkspaceIds.has(prev.workspace) ? { kind: "workspace", id: prev.workspace } : null,
+    });
+  }, [agents, selection, workspaceOf, realWorkspaceIds, rawLeads, navigate]);
   // The map's frame: Crew's place on the Command tab; its rectangle goes to the macOS app (mapBridge.ts).
   const worldFrame = useRef<HTMLDivElement>(null);
   // Agents' own browser tools open and drive its tabs (Settings → Browser): the macOS app is told, and registers
