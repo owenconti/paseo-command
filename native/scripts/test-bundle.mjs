@@ -1,6 +1,6 @@
 // Checks the built app bundles: each flavour carries an Apple silicon Node of the pinned version,
 // the server and the page, with the right identity, and verifies as signed.
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -64,7 +64,16 @@ for (const f of flavours) {
     }).trim();
     check('offline Paseo CLI version', isolated(daemonCli, ['--version']) === runtimeVersion);
     const status = JSON.parse(isolated(daemonCli, ['status', '--json']));
-    check('bundled CLI discovers an isolated home', status.localDaemon === 'stopped' && status.pid === null);
+    check('bundled CLI discovers an isolated home', status.localDaemon === 'stopped' &&
+      status.pid === null && status.listen === null && status.desktopManaged === false);
+    const launcher = join(res, 'bin/kiteford');
+    check('CLI entry point runs without an installed Paseo', isolated(launcher, ['cli', '--version']) === runtimeVersion);
+    const home = join(temp, 'Library/Application Support', f.flavour === 'dev' ? 'Paseo Command Dev' : 'Paseo Command', 'daemon');
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({daemon: {listen: '127.0.0.1:0', relay: {enabled: false}}}));
+    const own = JSON.parse(isolated(launcher, ['cli', 'status', '--json']));
+    check('the user command selects this app’s home, even when another home is set', own.localDaemon === 'stopped' &&
+      own.configuredListen === '127.0.0.1:0' && own.desktopManaged === false && own.pid === null);
     check('supervisor entrypoint', existsSync(join(runtime, 'node_modules/@getpaseo/server/dist/scripts/supervisor-entrypoint.js')));
     // Compile, without installing or activating anything, exactly as the
     // shipped daemon would. Nothing can resolve through the checkout's web/.

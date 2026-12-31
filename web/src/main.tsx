@@ -1000,6 +1000,10 @@ function App() {
 
   const runtime = useRuntime(online, refresh);
   const pluginCommands = usePluginCommands();
+  const copyDaemonStatus = runtime.command ? () => void copyText(runtime.command!).then(
+    () => setNotice("Copied the daemon status command."),
+    () => setNotice("The status command couldn’t be copied."),
+  ) : undefined;
   const sessionStatus = useCallback(
     (a: Agent) => {
       if (!online || a.stale) return "offline";
@@ -3954,6 +3958,11 @@ function App() {
       keywords: "local plugins extensions paseo bot memory host load thread move language servers code navigation visual replies inbox",
       run: () => openSettings("runtime"),
     }, ...pluginCommands] : []),
+    ...(copyDaemonStatus ? [{
+      id: "daemon-status-command", group: "App", page: "Settings" as const,
+      label: "Copy local daemon status command", keywords: "paseo cli kiteford terminal port check logs json",
+      run: copyDaemonStatus,
+    }] : []),
     // Access over Tailscale (Settings → Tailscale): the release app's only, switched on the Mac.
     ...(tailnet.status?.available
       ? [
@@ -4599,6 +4608,7 @@ function App() {
             {settingsShown && (
               <SettingsPage
                 localDaemon={runtime.managed}
+                copyDaemonStatus={copyDaemonStatus}
                 localProviders={localProviders}
                 notifications={attention.notifications}
                 onNotifications={() => void attention.requestNotifications()}

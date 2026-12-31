@@ -1,8 +1,8 @@
 /**
- * Headless mode (the user's ask: run Paseo Command on another Mac, a Mac mini, set up entirely over SSH or by an agent,
- * and use its web UI from an iPad): `paseo-command`, the app bundle's command-line tool
- * (`Contents/Resources/bin/paseo-command`, running this file, `server/headless.mjs`, with the bundle's own Node).
+ * The installed Kiteford command, also available by its original headless
+ * service name. Both launchers use the app’s own Node and Blood engine.
  *
+ *   kiteford cli status --json   use the bundled CLI with the private daemon
  *   kiteford install            run the app's server as a launchd service (at login, kept alive), no app window
  *   kiteford uninstall          stop it and remove the service
  *   kiteford status             the service, its server and access over Tailscale
@@ -17,6 +17,7 @@
  * profile each time and none are written into the plist. The app, opened on the same Mac, uses a running headless server
  * (restarting it when its version differs: ServerManager.swift) rather than starting its own.
  */
+import { cli, upgrade } from "../.blood/engine";
 import { execFile, spawn } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -43,6 +44,11 @@ export const HEADLESS = {
   uid: () => process.getuid?.() ?? 501,
   shell: () => process.env.SHELL || "/bin/zsh",
   out: (line: string) => console.log(line),
+  invoke: (file: string, args: string[], env: NodeJS.ProcessEnv) => new Promise<number>((resolve, reject) => {
+    const child = spawn(file, args, { stdio: "inherit", shell: false, env });
+    child.once("error", reject);
+    child.once("exit", code => resolve(code ?? 1));
+  }),
 };
 
 /** The app bundle this tool belongs to: `<app>/Contents/Resources/server/headless.mjs`. */
@@ -280,15 +286,21 @@ export function logs(b: Bundle, follow: boolean) {
 }
 
 /** `1.2.10` > `1.2.9`. */
-export const newer = (a: string, b: string) => {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (d) return d > 0;
-  }
-  return false;
-};
+export const newer = (candidate: string, current: string) => upgrade<boolean>({ candidate, current });
+
+/** The bundled CLI defaults to this app’s private daemon. Never silently
+ * target a separate desktop installation when the app has no managed home. */
+export function localCli(b: Bundle, args: string[]) {
+  const home = join(dataFolder(b), "daemon");
+  const info = args.length === 0 || ["--help", "-h", "help", "--version", "-V"].includes(args[0]);
+  if (!info && !existsSync(join(home, "config.json")))
+    throw new Error("This copy has no private daemon. Open Kiteford once to set it up. If you use an existing Paseo installation, use its own CLI.");
+  const env: NodeJS.ProcessEnv = { ...process.env, PASEO_HOME: home };
+  for (const key of ["PASEO_HOST", "PASEO_LISTEN", "PASEO_RELAY_ENABLED", "PASEO_DESKTOP_MANAGED",
+    "PASEO_COMMAND_CLI", "PASEO_COMMAND_DAEMON", "PASEO_AGENT_ID", "PASEO_AGENT_CWD", "NODE_OPTIONS", "NODE_PATH"])
+    delete env[key];
+  return HEADLESS.invoke(join(b.app, "Contents/Resources/bin/paseo"), args.length ? args : ["--help"], env);
+}
 
 async function teamOf(app: string) {
   const r = await HEADLESS.run("/usr/bin/codesign", ["-dv", app]);
@@ -356,7 +368,10 @@ export async function update(b: Bundle) {
   }
 }
 
-const HELP = `kiteford: Kiteford without its window, for a Mac you reach over SSH.
+const HELP = `Kiteford for macOS
+
+  kiteford cli <args...>        use the included Paseo CLI with the app’s private daemon
+  kiteford cli status --json    print its address and running state
 
   kiteford install              run the server as a service (starts at login, restarts if it stops)
   kiteford uninstall            stop and remove the service (your data stays)
@@ -367,21 +382,29 @@ const HELP = `kiteford: Kiteford without its window, for a Mac you reach over SS
                                      serve it on your tailnet over HTTPS, for your own Tailscale login only
   kiteford update               install the latest release over this app and restart the server
 
-Needs this Mac’s user logged in and, for
-"tailscale on", Tailscale connected.`;
+The service runs while you’re logged in. Tailscale access requires a connected Mac.`;
 
 export async function main(argv: string[]) {
-  const [cmd, ...rest] = argv;
-  if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") return HEADLESS.out(HELP);
+  const [command = "", ...rest] = argv;
+  const request = cli<{ action: string; value: string; follow: boolean }>({
+    command, count: rest.length,
+    // Forward private CLI arguments only to the official executable.
+    option: command === "logs" || command === "tailscale" ? rest[0] : undefined,
+  });
+  if (request.action === "help") return HEADLESS.out(HELP);
+  if (request.action === "invalid") throw new Error("Unknown command or option.\n\n" + HELP);
   const b = await readBundle();
-  if (cmd === "install") return install(b);
-  if (cmd === "uninstall") return uninstall(b);
-  if (cmd === "status") return status(b);
-  if (cmd === "restart") return restart(b);
-  if (cmd === "logs") return logs(b, rest.includes("-f"));
-  if (cmd === "tailscale") return tailscale(b, rest[0]);
-  if (cmd === "update") return update(b);
-  throw new Error(`Unknown command "${cmd}".\n\n${HELP}`);
+  switch (request.action) {
+    case "cli": process.exitCode = await localCli(b, rest); return;
+    case "install": return install(b);
+    case "uninstall": return uninstall(b);
+    case "status": return status(b);
+    case "restart": return restart(b);
+    case "logs": return logs(b, request.follow);
+    case "tailscale": return tailscale(b, request.value);
+    case "update": return update(b);
+    default: throw new Error("Unsupported command.");
+  }
 }
 
 if (process.argv[1] && /headless\.mjs$/.test(process.argv[1]))

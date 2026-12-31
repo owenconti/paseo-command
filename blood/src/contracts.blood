@@ -15,6 +15,7 @@ priv struct Requests {
     kf_bot_roster: kiteford.bots.Roster
     kf_checkouts: kiteford.projects.Directory
     kf_checks: Vec<str>
+    kf_cli: kiteford.cli.Invocation
     kf_conversations: Vec<kiteford.navigation.SortKey>
     kf_crew: kiteford.crew.Fleet
     kf_diff: kiteford.diff.Patch
@@ -67,6 +68,7 @@ priv struct Requests {
     kf_startup: kiteford.desktop.Start
     kf_tab_menu: kiteford.layout.TabSelection
     kf_transcript: Vec<kiteford.transcript.Row>
+    kf_upgrade: kiteford.cli.Versions
     kf_visible_order: kiteford.navigation.Order
     kf_workspace_source: kiteford.dispatch.Workspace
 }

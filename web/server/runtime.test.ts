@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/p
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { BundledDaemon, bundledProcess } from "./runtime";
-import { resolveNativeCli, startNativeHelper, validateNativeConfig } from "./native";
+import { localStatusCommand, resolveNativeCli, startNativeHelper, validateNativeConfig } from "./native";
 
 const directory = async (t: { after: (cb: () => Promise<void>) => void }) => {
   const root = await mkdtemp(join(tmpdir(), "kiteford tests "));
@@ -137,4 +137,9 @@ test("the native server starts only after binding, reports health and requires a
   const other = new BundledDaemon(data, async () => { otherProbes++; return json(stopped); });
   await assert.rejects(startNativeHelper({ ...config, port: Number(new URL(url).port) }, { runtime: other, connect }), /EADDRINUSE/);
   assert.equal(otherProbes, 0);
+});
+
+test("the status command quotes an app path as one shell argument", () => {
+  assert.equal(localStatusCommand("/Applications/Owner's Mac/Kiteford.app/Contents/Resources/bin/kiteford"),
+    "'/Applications/Owner'\\''s Mac/Kiteford.app/Contents/Resources/bin/kiteford' cli status --json");
 });

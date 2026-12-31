@@ -94,6 +94,12 @@ export async function resolveNativeCli(
   );
 }
 
+/** A copyable shell command. The bundle folder can contain spaces and
+ * apostrophes. The CLI itself resolves the private home for this flavour. */
+export function localStatusCommand(path: string) {
+  return "'" + path.replaceAll("'", "'\\''") + "' cli status --json";
+}
+
 export function validateNativeConfig(env = process.env) {
   // The checkout is optional: a packaged app has none.
   const checkout = env.PASEO_COMMAND_CHECKOUT || undefined;
@@ -193,7 +199,9 @@ export async function startNativeHelper(
         res.end();
         return;
       }
-      res.end(JSON.stringify({ ...runtime.status, retry: local }));
+      const command = local && runtime.status.managed
+        ? localStatusCommand(join(dirname(bundledCli), "kiteford")) : undefined;
+      res.end(JSON.stringify({ ...runtime.status, retry: local, command }));
       return;
     }
     if (req.url === "/__native/health") {

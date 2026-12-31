@@ -100,6 +100,8 @@ test("the native server protects plugin RPCs and verifies each change with the p
   const helper = await startNativeHelper(config, { runtime, connect: (() => mock) as never });
   t.after(() => helper.close());
   await runtime.start();
+  const state = await (await fetch(helper.origin + "/__native/runtime")).json();
+  assert.match(state.command, /bin\/kiteford' cli status --json$/);
   const endpoint = helper.origin + "/__native/extensions";
   const post = (headers: Record<string, string>, body = allow) => fetch(endpoint, {
     method: "POST", headers, body: JSON.stringify(body),

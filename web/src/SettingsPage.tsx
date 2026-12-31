@@ -58,11 +58,13 @@ const SIDEBAR = { default: 220, min: 180, max: 360 };
  */
 export function SettingsPage({
   localDaemon = false,
+  copyDaemonStatus,
   localProviders,
   notifications,
   onNotifications,
 }: {
   localDaemon?: boolean;
+  copyDaemonStatus?: () => void;
   localProviders: ProviderCatalog;
   notifications: string;
   onNotifications: () => void;
@@ -303,7 +305,22 @@ export function SettingsPage({
               {macApp() ? <TerminalSettings /> : null}
             </SettingsGroup>
           )}
-          {shown.id === "runtime" && <LocalDaemonSettings />}
+          {shown.id === "runtime" && (
+            <>
+              {copyDaemonStatus && (
+                <SettingsGroup>
+                  <div className="settings-row presets-setting">
+                    <span className="settings-row-text">
+                      <b>Command line</b>
+                      <small>Check the private daemon’s status in Terminal with the included CLI.</small>
+                    </span>
+                    <button className="secondary" onClick={copyDaemonStatus}>Copy status command</button>
+                  </div>
+                </SettingsGroup>
+              )}
+              <LocalDaemonSettings />
+            </>
+          )}
           {shown.id === "tailscale" && (
             <SettingsGroup note="Open Kiteford from your phone or another computer on your tailnet. The app has no login of its own: only your own Tailscale login is let in, over HTTPS, and only while this Mac's Kiteford runs. The terminal and the agent's browser stay the Mac app's.">
               <TailscaleSettings />

@@ -7,6 +7,7 @@ type Status = {
   phase: "checking" | "starting" | "running" | "failed";
   managed: boolean;
   retry: boolean;
+  command?: string;
 };
 
 /** Discovery progress belongs to the app server. Only the live SDK connection
@@ -56,6 +57,7 @@ export function useRuntime(online: boolean, refresh: () => Promise<void>) {
     pending: !online && (status?.phase === "checking" || status?.phase === "starting"),
     failed: !online && status?.phase === "failed",
     managed: status?.managed === true && status.retry,
+    command: status?.managed && status.retry ? status.command : undefined,
     retry,
   };
 }

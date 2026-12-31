@@ -132,8 +132,14 @@ test("an app-managed daemon offers individual, reviewed plugins with current pal
     return route.fulfill({ response: index, body: (await index.text()).replace("<head>",
       '<head><meta name="kiteford-runtime" content="bundled">') });
   });
+  const statusCommand = "'/Applications/Kiteford.app/Contents/Resources/bin/kiteford' cli status --json";
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (v: string) => {
+      document.documentElement.dataset.copied = v;
+    } } });
+  });
   await page.route("**/__native/runtime", route =>
-    route.fulfill({ json: { phase: "running", managed: true, retry: true } }));
+    route.fulfill({ json: { phase: "running", managed: true, retry: true, command: statusCommand } }));
   const { extensionPlan } = await import("../src/engine/extensions");
   const writes: unknown[] = [];
   await page.route("**/__native/extensions", route => {
@@ -157,6 +163,8 @@ test("an app-managed daemon offers individual, reviewed plugins with current pal
   const plugins = page.getByRole("region", { name: "Local plugins" });
   await plugins.getByText("Bot memory", { exact: true }).waitFor();
   assert.equal(await plugins.locator(".plugin-row").count(), 6);
+  await page.getByRole("button", { name: "Copy status command" }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.copied), statusCommand);
   assert.equal(writes.length, 0);
   await palette("Enable Bot memory");
   const review = plugins.getByRole("region", { name: "Review Bot memory" });
