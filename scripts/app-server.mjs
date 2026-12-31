@@ -44,16 +44,16 @@ function isRunning(state) {
 function removeState() { try { unlinkSync(stateFile); } catch {} }
 function show(state) {
   console.log(`Listening on ${state.bind}:${state.port}`);
-  console.log(`Paseo Command: http://127.0.0.1:${state.port}`);
+  console.log(`Kiteford: http://127.0.0.1:${state.port}`);
   console.log(`PID: ${state.pid}\nLog: ${logFile}`);
 }
 async function stop(state) {
-  if (!isRunning(state)) { removeState(); console.log('Paseo Command is not running under this launcher.'); return; }
+  if (!isRunning(state)) { removeState(); console.log('Kiteford is not running under this launcher.'); return; }
   process.kill(state.pid, 'SIGTERM');
   for (let i = 0; i < 100 && isRunning(state); i++) await delay(100);
   if (isRunning(state)) throw new Error(`Process ${state.pid} is still stopping. Check ${logFile}.`);
   removeState();
-  console.log('Paseo Command stopped.');
+  console.log('Kiteford stopped.');
 }
 
 async function serve() {
@@ -74,7 +74,7 @@ async function serve() {
   });
   process.send?.({ ready: true });
   process.disconnect?.();
-  console.log(`Paseo Command listening on 127.0.0.1:${settings.port}`);
+  console.log(`Kiteford listening on 127.0.0.1:${settings.port}`);
 }
 async function start(settings) {
   if (!existsSync(join(web, 'dist/index.html'))) throw new Error('No app build found. Run npm run app:build first.');
@@ -107,7 +107,7 @@ async function main() {
   if (action === 'stop') return stop(previous);
   if (action === 'status') {
     if (isRunning(previous)) show(previous);
-    else { console.log('Paseo Command is not running under this launcher.'); process.exitCode = 1; }
+    else { console.log('Kiteford is not running under this launcher.'); process.exitCode = 1; }
     return;
   }
   let port = previous?.port ?? 4310;

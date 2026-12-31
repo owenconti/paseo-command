@@ -1,3 +1,4 @@
+import type { BundledDaemon } from "../runtime";
 import type { HostDirectory, HostSummary } from "@getpaseo/client";
 import { daemon, discard, loopbackTarget, release } from "../daemon";
 import { TUNING, forget, hostHealth, isLive, remember } from "../fleet";
@@ -45,6 +46,12 @@ export function timed<T>(
  * `LOCAL.rediscoverMs`. `PASEO_COMMAND_DAEMON` (host:port) skips the CLI.
  */
 export const LOCAL = { rediscoverMs: 2000 };
+let bundled: BundledDaemon | undefined;
+/** Scope the private runtime to the lifetime of its native server. */
+export function useBundledDaemon(runtime?: BundledDaemon) {
+  bundled = runtime;
+  listen = { at: 0 };
+}
 let listen: { target?: Promise<string>; at: number } = { at: 0 };
 function localTarget(): Promise<string> {
   const fixed = process.env.PASEO_COMMAND_DAEMON;
@@ -55,10 +62,11 @@ function localTarget(): Promise<string> {
       new Error("The local daemon isn't answering. Retrying shortly."),
     );
   listen.at = Date.now();
-  const found = paseo(["status"], false, undefined, REGISTRY.timeoutMs).then(
-    (s) =>
-      loopbackTarget(String((s as { listen?: unknown } | null)?.listen || "")),
-  );
+  const found = bundled
+    ? bundled.target().then(loopbackTarget)
+    : paseo(["status"], false, undefined, REGISTRY.timeoutMs).then(
+        (s) => loopbackTarget(String((s as { listen?: unknown } | null)?.listen || "")),
+      );
   listen.target = found;
   found.catch(() => {
     if (listen.target === found) listen.target = undefined;

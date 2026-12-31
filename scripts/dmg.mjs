@@ -12,10 +12,10 @@ import { fileURLToPath } from 'node:url';
 const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 /** A compressed, read-only image of `app` and an /Applications link, named like the volume. */
-export function makeDmg(app, dmg, volume = 'Paseo Command') {
+export function makeDmg(app, dmg, volume = 'Kiteford', appName = basename(app)) {
   const stage = mkdtempSync(join(tmpdir(), 'paseo-dmg-'));
   try {
-    run('ditto', [app, join(stage, basename(app))]);
+    run('ditto', [app, join(stage, appName)]);
     symlinkSync('/Applications', join(stage, 'Applications'));
     rmSync(dmg, { force: true });
     run('hdiutil', ['create', '-volname', volume, '-srcfolder', stage, '-format', 'UDZO', '-ov', dmg]);
@@ -25,7 +25,7 @@ export function makeDmg(app, dmg, volume = 'Paseo Command') {
 }
 
 /** The image checks out and, mounted, holds the app and the Applications link. */
-export function verifyDmg(dmg, appName = 'Paseo Command.app') {
+export function verifyDmg(dmg, appName = 'Kiteford.app') {
   run('hdiutil', ['verify', dmg]);
   const mount = mkdtempSync(join(tmpdir(), 'paseo-dmg-mount-'));
   try {

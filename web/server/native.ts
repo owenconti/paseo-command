@@ -19,6 +19,8 @@ import {
 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attachApiServer } from "./api";
+import { useBundledDaemon } from "./api/hosts";
+import { BundledDaemon, bundledProcess } from "./runtime";
 import { connector } from "./daemon";
 import { forwarded, startTailnet, tailnetOrigin } from "./tailnet";
 import { errorCode } from "./errors";
@@ -30,6 +32,9 @@ const MIME: Record<string, string> = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".webp": "image/webp",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
   ".woff2": "font/woff2",
   ".wav": "audio/wav",
   ".ico": "image/x-icon",
@@ -51,6 +56,8 @@ export async function resolveNativeCli(
     env?: NodeJS.ProcessEnv;
     home?: string;
     applicationDirs?: string[];
+    bundledCli?: string;
+    preferBundled?: boolean;
   } = {},
 ) {
   const env = options.env ?? process.env;
@@ -60,7 +67,9 @@ export async function resolveNativeCli(
     join(home, "Applications"),
     "/Applications",
   ];
+  const fallback = options.bundledCli ? [options.bundledCli] : [];
   const candidates = [
+    ...(options.preferBundled ? fallback : []),
     ...applications.map((directory) =>
       join(directory, "Paseo.app/Contents/Resources/bin/paseo"),
     ),
@@ -69,6 +78,7 @@ export async function resolveNativeCli(
       .split(delimiter)
       .filter((directory) => isAbsolute(directory))
       .map((directory) => join(directory, "paseo")),
+    ...fallback,
   ];
   for (const candidate of new Set(candidates)) {
     try {
@@ -79,7 +89,7 @@ export async function resolveNativeCli(
     }
   }
   throw new Error(
-    "Paseo CLI was not found. Install Paseo in Applications and open it, then relaunch Paseo Command. For a custom installation, set PASEO_COMMAND_CLI to its executable.",
+    "The bundled daemon is missing. Reinstall Kiteford or set PASEO_COMMAND_CLI to an existing Paseo executable.",
   );
 }
 
@@ -116,9 +126,24 @@ export function validateNativeConfig(env = process.env) {
 }
 export async function startNativeHelper(
   config = validateNativeConfig(),
-  options: { connect?: typeof connector.create } = {},
+  options: {
+    connect?: typeof connector.create;
+    /** Tests use a fake CLI and daemon. */
+    runtime?: BundledDaemon;
+  } = {},
 ) {
-  const cli = await resolveNativeCli();
+  const bundledCli = fileURLToPath(new URL("../bin/paseo", import.meta.url));
+  const explicit = !!(process.env.PASEO_COMMAND_CLI || process.env.PASEO_COMMAND_DAEMON ||
+    process.env.PASEO_HOME || process.env.PASEO_HOST);
+  // Keep an existing standalone installation attached to its conversations
+  // if the desktop app is installed later. Explicit overrides always win.
+  const preferBundled = !explicit && await stat(join(config.data, "daemon/config.json")).then(
+    value => value.isFile(), () => false,
+  );
+  const cli = await resolveNativeCli({ bundledCli, preferBundled });
+  const runtime = options.runtime ?? (!explicit && cli === bundledCli
+    ? new BundledDaemon(config.data, bundledProcess(cli))
+    : undefined);
   if (config.checkout) await stat(config.checkout);
   await mkdir(config.data, { recursive: true });
   if (!(await stat(join(config.ui, "index.html"))).isFile())
@@ -146,6 +171,22 @@ export async function startNativeHelper(
     ) {
       res.writeHead(403);
       res.end("Local same-origin access only");
+      return;
+    }
+    if (req.url === "/__native/runtime" && runtime) {
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("Cache-Control", "no-store");
+      const local = !viaTailnet && req.headers["sec-fetch-site"] !== "cross-site";
+      if (req.method === "POST" && local && req.headers.origin === origin &&
+          req.headers["content-type"] === "application/json" && !closing) {
+        useBundledDaemon(runtime);
+        void runtime.start().catch(() => {});
+      } else if (req.method !== "GET") {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+      res.end(JSON.stringify({ ...runtime.status, retry: local }));
       return;
     }
     if (req.url === "/__native/health") {
@@ -181,11 +222,15 @@ export async function startNativeHelper(
     let file = resolve(root, `.${path}`);
     if (file !== root && !file.startsWith(root + sep))
       throw new Error("Traversal");
-    if (path.endsWith("/") || (!extname(path) && !path.startsWith("/api/")))
+    if (path === "/landing/" || path === "/landing") file = resolve(root, "landing/index.html");
+    else if (path.endsWith("/") || (!extname(path) && !path.startsWith("/api/")))
       file = resolve(root, "index.html");
     file = await realpath(file);
     if (!file.startsWith(root + sep)) throw new Error("Symlink escape");
-    const bytes = await readFile(file);
+    let bytes = await readFile(file);
+    if (runtime && file === join(root, "index.html")) {
+      bytes = Buffer.from(bytes.toString().replace("<head>", '<head><meta name="kiteford-runtime" content="bundled">'));
+    }
     res.setHeader(
       "Content-Type",
       MIME[extname(file)] ?? "application/octet-stream",
@@ -217,12 +262,20 @@ export async function startNativeHelper(
       },
     },
   };
+  if (runtime) {
+    useBundledDaemon(runtime);
+    void runtime.start().catch(() => {});
+  }
   const cleanup = attachApiServer(host);
   const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   void startTailnet((http.address() as AddressInfo).port);
   const close = () =>
     (closing ??= (async () => {
       if (watchdog) clearInterval(watchdog);
+      if (runtime) {
+        runtime.close();
+        useBundledDaemon();
+      }
       let cleanupFailure: unknown;
       try {
         await cleanup();

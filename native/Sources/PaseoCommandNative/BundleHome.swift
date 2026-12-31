@@ -27,7 +27,9 @@ enum BundleHome {
                             home: String = NSHomeDirectory(), whole: (URL) -> Bool) -> URL? {
         let candidates: [URL]
         if isRelease {
-            candidates = ["/Applications", home + "/Applications"].map { URL(fileURLWithPath: $0).appendingPathComponent("Paseo Command.app") } + registered
+            candidates = ["Kiteford.app", "Paseo Command.app"].flatMap { name in
+                ["/Applications", home + "/Applications"].map { URL(fileURLWithPath: $0).appendingPathComponent(name) }
+            } + registered
         } else {
             candidates = mainCheckout.map { [URL(fileURLWithPath: $0).appendingPathComponent("native/build/Paseo Command Dev.app")] } ?? []
         }

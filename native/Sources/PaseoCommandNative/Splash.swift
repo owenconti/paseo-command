@@ -26,7 +26,7 @@ final class SplashView: NSView {
         icon.imageScaling = .scaleProportionallyUpOrDown
         let title = NSTextField(labelWithString: "")
         let size: CGFloat = 20
-        title.attributedStringValue = NSAttributedString(string: "Paseo Command", attributes: [
+        title.attributedStringValue = NSAttributedString(string: "Kiteford", attributes: [
             .font: NSFont.systemFont(ofSize: size, weight: .semibold),
             .foregroundColor: Self.textStrong,
             .kern: -0.2,

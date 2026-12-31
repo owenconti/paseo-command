@@ -460,7 +460,7 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         let other = BundleHome.replacement()
         Log.line("bundle gone: \(gone.app.path); another copy: \(other?.path ?? "none")")
         let elsewhere = other.map { "Open the one at \($0.path)." } ?? (AppFlavor.isRelease
-            ? "Download Paseo Command again from github.com/owenconti/paseo-command/releases into /Applications."
+            ? "Download Kiteford again from github.com/owenconti/paseo-command/releases into /Applications."
             : "Build one with npm run app:update in the main checkout and open its native/build/\(AppFlavor.name).app.")
         if !canStay { failure("This copy of \(AppFlavor.name) is gone", "\(Self.html(gone.localizedDescription)) \(Self.html(elsewhere))") }
         splash.hide()

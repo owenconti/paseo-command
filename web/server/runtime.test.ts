@@ -1,0 +1,139 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { BundledDaemon, bundledProcess } from "./runtime";
+import { resolveNativeCli, startNativeHelper, validateNativeConfig } from "./native";
+
+const directory = async (t: { after: (cb: () => Promise<void>) => void }) => {
+  const root = await mkdtemp(join(tmpdir(), "kiteford tests "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+};
+const stopped = { localDaemon: "stopped", listen: null, pid: null, desktopManaged: false, configuredListen: "127.0.0.1:0" };
+const running = { ...stopped, localDaemon: "running", listen: "127.0.0.1:56756", pid: 123 };
+const json = JSON.stringify;
+
+test("custom installations take priority, a fresh Mac needs only the bundled wrapper", async t => {
+  const home = await directory(t);
+  const bundledCli = join(home, "App Bundle", "bin", "paseo");
+  await mkdir(join(home, "App Bundle", "bin"), { recursive: true });
+  await writeFile(bundledCli, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  const options = { env: { PATH: "" }, applicationDirs: [], home, bundledCli };
+  assert.equal(await resolveNativeCli(options), bundledCli);
+  assert.equal(await resolveNativeCli({ ...options, env: { PASEO_COMMAND_CLI: "/explicit" } }), "/explicit");
+  await mkdir(join(home, ".local/bin"), { recursive: true });
+  const existing = join(home, ".local/bin/paseo");
+  await writeFile(existing, "test", { mode: 0o700 });
+  assert.equal(await resolveNativeCli(options), existing);
+  assert.equal(await resolveNativeCli({ ...options, preferBundled: true }), bundledCli);
+});
+
+test("first launch starts one private loopback daemon, discovers its port and keeps its settings", async t => {
+  const data = await directory(t);
+  const calls: [string[], string | undefined][] = [];
+  let active = false;
+  const daemon = new BundledDaemon(data, async (args, home) => {
+    calls.push([args, home]);
+    if (args[0] === "daemon") { active = true; return "started"; }
+    return json(active ? running : stopped);
+  });
+  assert.deepEqual(await Promise.all([daemon.start(), daemon.start(), daemon.target()]), Array(3).fill(running.listen));
+  assert.deepEqual(daemon.status, { phase: "running", managed: true });
+  const home = join(data, "daemon");
+  assert.deepEqual(calls, [
+    [["status", "--json"], undefined],
+    [["status", "--json"], home],
+    [["daemon", "start", "--timeout", "45"], home],
+    [["status", "--json"], home],
+  ]);
+  const file = join(home, "config.json");
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { daemon: { listen: "127.0.0.1:0", relay: { enabled: false } } });
+  await writeFile(file, '{"custom":true}');
+  await daemon.start();
+  assert.equal(await readFile(file, "utf8"), '{"custom":true}');
+  assert.equal(calls.filter(([args]) => args[0] === "daemon").length, 1);
+  active = false;
+  await assert.rejects(daemon.target(), /offline/);
+  assert.equal(calls.filter(([args]) => args[0] === "daemon").length, 1);
+});
+
+test("a live standard daemon works even without its desktop or CLI installed", async t => {
+  const data = await directory(t);
+  const daemon = new BundledDaemon(data, async (args, home) => {
+    assert.deepEqual(args, ["status", "--json"]);
+    assert.equal(home, undefined);
+    return json(running);
+  });
+  assert.equal(await daemon.start(), running.listen);
+  assert.equal(daemon.status.managed, false);
+  await assert.rejects(access(join(data, "daemon")));
+});
+
+test("ambiguous, unreachable and nonlocal status never trigger a start or leak CLI output", async t => {
+  const data = await directory(t);
+  for (const raw of ["bad json", "{}", json({ ...stopped, desktopManaged: true }),
+    json({ ...stopped, pid: 5 }), json({ ...running, listen: "other:6767" }),
+    json({ ...running, localDaemon: "not_ready" }), json({ ...running, listen: "127.0.0.1:70000" })]) {
+    const calls: string[] = [];
+    const daemon = new BundledDaemon(data, async args => { calls.push(args[0]); return raw; });
+    await assert.rejects(daemon.start(), /Could not start/);
+    assert.deepEqual(calls, ["status"]);
+    assert.equal(daemon.status.phase, "failed");
+  }
+  await assert.rejects(access(join(data, "daemon")));
+});
+
+test("closing during discovery and a launch failure never take over someone else's service", async t => {
+  const data = await directory(t);
+  const closed = new BundledDaemon(data, async () => { closed.close(); return json(stopped); });
+  await assert.rejects(closed.start());
+  await assert.rejects(access(join(data, "daemon")));
+  let attempts = 0;
+  const failed = new BundledDaemon(data, async args => {
+    if (args[0] === "daemon") { attempts++; throw new Error("private log data"); }
+    return json(attempts ? running : stopped);
+  });
+  await assert.rejects(failed.start(), error => !String(error).includes("private log data"));
+  assert.equal(failed.status.phase, "failed");
+  assert.equal(await failed.start(), running.listen);
+  assert.equal(attempts, 1);
+});
+
+test("the bundled CLI runs with the selected home and no inherited host or agent identity", async t => {
+  const data = await directory(t);
+  const cli = join(data, "fake cli");
+  await writeFile(cli, '#!/bin/sh\nprintf "%s;%s;%s;%s" "$PASEO_HOME" "$PASEO_AGENT_ID" "$PASEO_HOST" "$1"\n', { mode: 0o700 });
+  const invoke = bundledProcess(cli, { PASEO_AGENT_ID: "old", PASEO_HOME: "old", PASEO_HOST: "remote" });
+  assert.equal(await invoke(["status"], data), data + ";;;status");
+});
+
+test("the native server starts only after binding, reports health and requires a local JSON retry", async t => {
+  const data = await directory(t);
+  const previous = { cwd: process.cwd(), env: { ...process.env } };
+  t.after(async () => { process.chdir(previous.cwd); process.env = previous.env; });
+  await writeFile(join(data, "index.html"), "<html><head></head></html>");
+  process.env.PASEO_COMMAND_CLI = "/usr/bin/false";
+  process.env.PASEO_COMMAND_PR_LABELS = "off";
+  const config = validateNativeConfig({ PASEO_COMMAND_DATA: data, PASEO_NATIVE_UI: data,
+    PASEO_NATIVE_HEADLESS: "1", PASEO_NATIVE_PORT: "0" });
+  let probes = 0;
+  const runtime = new BundledDaemon(data, async () => { probes++; return json(running); });
+  const connect = (async () => { throw new Error("fake daemon"); }) as never;
+  const helper = await startNativeHelper(config, { runtime, connect });
+  t.after(async () => { await helper.close(); });
+  const url = helper.origin + "/__native/runtime";
+  assert.ok((await (await fetch(helper.origin)).text()).includes("kiteford-runtime"));
+  const state = await (await fetch(url)).json();
+  assert.deepEqual(state, { phase: "running", managed: false, retry: true });
+  assert.equal((await fetch(url, { method: "POST" })).status, 403);
+  assert.equal((await fetch(url, { method: "POST", headers: { Origin: "https://example.org" } })).status, 403);
+  assert.equal((await fetch(url, { method: "POST", headers: { Origin: helper.origin, "Content-Type": "application/json" } })).status, 200);
+  assert.ok(probes > 0);
+  let otherProbes = 0;
+  const other = new BundledDaemon(data, async () => { otherProbes++; return json(stopped); });
+  await assert.rejects(startNativeHelper({ ...config, port: Number(new URL(url).port) }, { runtime: other, connect }), /EADDRINUSE/);
+  assert.equal(otherProbes, 0);
+});

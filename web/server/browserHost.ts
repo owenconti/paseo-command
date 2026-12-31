@@ -26,8 +26,8 @@ export const BROWSER_COMMANDS = [
 
 export const BROWSER_HOST = {
   path: "/api/browser-host",
-  /** How the daemon names this host to agents ("… is not supported by the Paseo Command"). */
-  hostKind: "Paseo Command",
+  /** How the daemon names this host to agents ("… is not supported by the Kiteford"). */
+  hostKind: "Kiteford",
   /** A full-page screenshot, base64. */
   maxPayload: 64 * 1024 * 1024,
   /** How long a request the app never answered is remembered (the daemon gives up on it sooner). */
@@ -85,7 +85,7 @@ function request(host: string, client: BrowserHostClient, message: unknown) {
   if (!isRecord(command) || typeof command.command !== "string")
     return answer(client, failure(requestId, "browser_unknown_error", "The browser request was malformed."));
   if (!app || app.ws.readyState !== app.ws.OPEN)
-    return answer(client, failure(requestId, "browser_no_host", "Paseo Command's browser isn't running.", true));
+    return answer(client, failure(requestId, "browser_no_host", "Kiteford's browser isn't running.", true));
   const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
   const held = pending.get(requestId);
   if (held) clearTimeout(held.timer);
@@ -193,7 +193,7 @@ function leave(ws: WebSocket) {
   for (const host of [...registrations.keys()]) unregister(host);
   for (const [requestId, held] of pending) {
     clearTimeout(held.timer);
-    answer(held.client, failure(requestId, "browser_no_host", "Paseo Command's browser closed before answering.", true));
+    answer(held.client, failure(requestId, "browser_no_host", "Kiteford's browser closed before answering.", true));
   }
   pending.clear();
 }

@@ -118,7 +118,7 @@ final class ServerManager {
         case .headless(_, let version):
             return restartHeadless(port, from: version)
         case .otherHelper(_, let ownerPid) where !waited:
-            return .failure(Failure(errorDescription: "Port \(port) is used by another copy of Paseo Command (process \(ownerPid)). Quit it and reopen \(AppFlavor.name)."))
+            return .failure(Failure(errorDescription: "Port \(port) is used by another copy of Kiteford (process \(ownerPid)). Quit it and reopen \(AppFlavor.name)."))
         case .foreign:
             if let old = OldInstall.find(port: port), let handedOver = handOver(from: old) {
                 if case .failure = handedOver { return handedOver }
@@ -149,7 +149,7 @@ final class ServerManager {
             if case .headless(_, let now) = Self.classify(health: Self.health(port)), now == AppFlavor.version { return .success(()) }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        return .failure(Failure(errorDescription: "Port \(port) is used by Paseo Command's headless service (version \(version)), which didn't restart as \(AppFlavor.version). Run “paseo-command restart” in Terminal, or “paseo-command uninstall” to stop it."))
+        return .failure(Failure(errorDescription: "Port \(port) is used by Kiteford’s headless service (version \(version)), which didn't restart as \(AppFlavor.version). Run “kiteford restart” in Terminal, or “kiteford uninstall” to stop it."))
     }
 
     /// With the user's yes, stop the old checkout server and copy its data in;

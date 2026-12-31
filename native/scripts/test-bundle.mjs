@@ -1,17 +1,18 @@
 // Checks the built app bundles: each flavour carries an Apple silicon Node of the pinned version,
 // the server and the page, with the right identity, and verifies as signed.
-import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const pinned = JSON.parse(readFileSync(join(root, 'native/node-version.json'), 'utf8')).version;
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const flavours = [
-  { flavour: 'dev', dir: 'native/build/Paseo Command Dev.app', id: 'io.github.owenconti.paseo-command.dev', name: 'Paseo Command Dev', port: '4321' },
-  { flavour: 'release', dir: 'native/release/Paseo Command.app', id: 'io.github.owenconti.paseo-command', name: 'Paseo Command', port: '4310' },
+  { flavour: 'dev', dir: 'native/build/Paseo Command Dev.app', id: 'io.github.owenconti.paseo-command.dev', name: 'Kiteford Dev', port: '4321' },
+  { flavour: 'release', dir: 'native/release/Paseo Command.app', id: 'io.github.owenconti.paseo-command', name: 'Kiteford', port: '4310' },
 ];
 
 let checked = 0;
@@ -39,11 +40,39 @@ for (const f of flavours) {
   if (existsSync(cli)) {
     let help = '';
     try { help = run(cli, ['help']); } catch (e) { help = String(e.stderr ?? e); }
-    check('paseo-command help', help.includes('paseo-command install'), `(got ${help.slice(0, 120)})`);
+    check('paseo-command help', help.includes('kiteford install'), `(got ${help.slice(0, 120)})`);
   }
   check('ui/index.html', existsSync(join(res, 'ui/index.html')));
+  check('the product CLI can run', run(join(res, 'bin/kiteford'), ['help']).includes('kiteford install'));
+  const runtime = join(res, 'daemon');
+  const daemonCli = join(res, 'bin/paseo');
+  const runtimeVersion = JSON.parse(readFileSync(join(root, 'native/runtime/package.json'), 'utf8')).dependencies['@getpaseo/cli'];
+  const temp = mkdtempSync(join(tmpdir(), 'kiteford bundle '));
+  try {
+    // No developer PATH, global Node, current agent or real Paseo home. The
+    // only calls into the CLI are read-only. Lifecycle tests use fakes.
+    const isolated = (cmd, args) => execFileSync(cmd, args, {
+      env: { PATH: '/usr/bin:/bin', HOME: temp, PASEO_HOME: join(temp, 'empty') },
+      timeout: 15000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    check('offline Paseo CLI version', isolated(daemonCli, ['--version']) === runtimeVersion);
+    const status = JSON.parse(isolated(daemonCli, ['status', '--json']));
+    check('bundled CLI discovers an isolated home', status.localDaemon === 'stopped' && status.pid === null);
+    check('supervisor entrypoint', existsSync(join(runtime, 'node_modules/@getpaseo/server/dist/scripts/supervisor-entrypoint.js')));
+    check('native terminal, speech and build dependencies', isolated(node, ['-e', [
+      'const load = require("node:module").createRequire(process.argv[1]);',
+      'if (typeof load("node-pty").spawn !== "function") process.exit(1);',
+      'load("sherpa-onnx-node");',
+      'if (!load("esbuild").transformSync("2 + 2").code) process.exit(1);',
+      'console.log("ok");',
+    ].join(" "), join(runtime, 'check.js')]) === 'ok');
+  } catch (e) {
+    check('standalone daemon', false, String(e.stderr ?? e).slice(0, 500));
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
   for (const [k, want] of [
-    ['CFBundleIdentifier', f.id], ['CFBundleName', f.name], ['CFBundleShortVersionString', version],
+    ['CFBundleIdentifier', f.id], ['CFBundleName', f.name], ['CFBundleDisplayName', f.name], ['CFBundleShortVersionString', version],
     ['PaseoCommandFlavor', f.flavour], ['PaseoCommandPort', f.port],
   ]) check(k, key(k) === want, `(got ${key(k)}, want ${want})`);
   // A dev copy records where it was built and the main checkout (a deleted workspace copy names the

@@ -3,13 +3,13 @@
  * and use its web UI from an iPad): `paseo-command`, the app bundle's command-line tool
  * (`Contents/Resources/bin/paseo-command`, running this file, `server/headless.mjs`, with the bundle's own Node).
  *
- *   paseo-command install            run the app's server as a launchd service (at login, kept alive), no app window
- *   paseo-command uninstall          stop it and remove the service
- *   paseo-command status             the service, its server and access over Tailscale
- *   paseo-command restart            restart the server (after an update the app didn't do)
- *   paseo-command logs [-f]          the server's log
- *   paseo-command tailscale on|off|status   serve it on your tailnet, for your own Tailscale login (server/tailnet.ts)
- *   paseo-command update             install the latest release over this app, verified, and restart the server
+ *   kiteford install            run the app's server as a launchd service (at login, kept alive), no app window
+ *   kiteford uninstall          stop it and remove the service
+ *   kiteford status             the service, its server and access over Tailscale
+ *   kiteford restart            restart the server (after an update the app didn't do)
+ *   kiteford logs [-f]          the server's log
+ *   kiteford tailscale on|off|status   serve it on your tailnet, for your own Tailscale login (server/tailnet.ts)
+ *   kiteford update             install the latest release over this app, verified, and restart the server
  *
  * The service is a per-user LaunchAgent (`<bundle id>.headless`) running the bundle's `server.mjs` with its `ui`, in the
  * app's own data folder and port, as the app's server would but with `PASEO_NATIVE_HEADLESS=1` (no app to end with). It
@@ -20,7 +20,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -69,18 +69,18 @@ async function plistValue(plist: string, key: string) {
 
 export async function readBundle(app = bundlePath()): Promise<Bundle> {
   const plist = join(app, "Contents", "Info.plist");
-  if (!existsSync(plist)) throw new Error(`${app} isn't a Paseo Command app (no Info.plist).`);
+  if (!existsSync(plist)) throw new Error(`${app} isn't a Kiteford app (no Info.plist).`);
   const [id, name, version, flavor, port] = await Promise.all(
     ["CFBundleIdentifier", "CFBundleName", "CFBundleShortVersionString", "PaseoCommandFlavor", "PaseoCommandPort"].map((k) =>
       plistValue(plist, k),
     ),
   );
-  if (!id || !flavor) throw new Error(`${app} isn't a Paseo Command app.`);
+  if (!id || !flavor) throw new Error(`${app} isn't a Kiteford app.`);
   const res = join(app, "Contents", "Resources");
   return {
     app,
     id,
-    name: name || "Paseo Command",
+    name: name || "Kiteford",
     version: version || "dev",
     flavor,
     port: Number(port) || (flavor === "release" ? 4310 : 4321),
@@ -93,7 +93,7 @@ export async function readBundle(app = bundlePath()): Promise<Bundle> {
 export const label = (b: Bundle) => `${b.id}.headless`;
 export const plistFile = (b: Bundle) => join(HEADLESS.home(), "Library", "LaunchAgents", `${label(b)}.plist`);
 /** The app's own data folder (AppFlavor.dataFolder), so the app and the service share settings, keys and logs. */
-export const dataFolder = (b: Bundle) => join(HEADLESS.home(), "Library", "Application Support", b.name);
+export const dataFolder = (b: Bundle) => join(HEADLESS.home(), "Library", "Application Support", b.flavor === "release" ? "Paseo Command" : "Paseo Command Dev");
 export const logFile = (b: Bundle) => join(dataFolder(b), "logs", "server.log");
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -212,7 +212,7 @@ export async function install(b: Bundle) {
   if (!up) throw new Error(`The service is installed but its server didn't answer on port ${b.port} within 30 s. See ${logFile(b)}.`);
   HEADLESS.out(`Installed ${label(b)} (${d}): ${b.name} ${up.version} is serving on http://127.0.0.1:${b.port}.`);
   HEADLESS.out(`It starts when you log in and restarts if it stops. Logs: ${logFile(b)}`);
-  if (b.flavor === "release") HEADLESS.out("To use it from another device on your tailnet: paseo-command tailscale on");
+  if (b.flavor === "release") HEADLESS.out("To use it from another device on your tailnet: kiteford tailscale on");
 }
 
 export async function uninstall(b: Bundle) {
@@ -227,7 +227,7 @@ export async function uninstall(b: Bundle) {
 
 export async function restart(b: Bundle) {
   const d = await loaded(b);
-  if (!d) throw new Error("The headless service isn't installed: paseo-command install");
+  if (!d) throw new Error("The headless service isn't installed: kiteford install");
   const r = await HEADLESS.run("/bin/launchctl", ["kickstart", "-k", `${d}/${label(b)}`]);
   if (r.code !== 0) throw new Error(`launchctl kickstart failed: ${r.err.trim()}`);
   const up = await waitForServer(b);
@@ -252,7 +252,7 @@ export async function status(b: Bundle) {
     `Server: ${
       h?.ready
         ? `${h.headless ? "headless" : "the app's own"}, ${h.version}, pid ${h.pid}, http://127.0.0.1:${b.port}${
-            h.version !== b.version ? ` (the app on disk is ${b.version}: paseo-command restart)` : ""
+            h.version !== b.version ? ` (the app on disk is ${b.version}: kiteford restart)` : ""
           }`
         : `not answering on port ${b.port}`
     }`,
@@ -262,12 +262,12 @@ export async function status(b: Bundle) {
 }
 
 export async function tailscale(b: Bundle, what: string | undefined) {
-  if (!(await health(b))?.ready) throw new Error(`No server is answering on port ${b.port}: paseo-command install`);
+  if (!(await health(b))?.ready) throw new Error(`No server is answering on port ${b.port}: kiteford install`);
   if (what === "on" || what === "off") {
     const t = await api<Tailnet>(b, "tailnet", { enabled: what === "on" });
     HEADLESS.out(tailnetLine(t));
   } else if (!what || what === "status") HEADLESS.out(tailnetLine(await api<Tailnet>(b, "tailnet")));
-  else throw new Error("usage: paseo-command tailscale on | off | status");
+  else throw new Error("usage: kiteford tailscale on | off | status");
 }
 
 export function logs(b: Bundle, follow: boolean) {
@@ -301,7 +301,7 @@ async function teamOf(app: string) {
  * service restarts on it. Not while the app itself is open (Sparkle updates it then).
  */
 export async function update(b: Bundle) {
-  if (b.flavor !== "release") throw new Error("Only the installed Paseo Command updates itself; build the Dev app from its checkout.");
+  if (b.flavor !== "release") throw new Error("Only the installed Kiteford updates itself; build the Dev app from its checkout.");
   const latest = await HEADLESS.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "paseo-command-headless" },
   });
@@ -325,7 +325,9 @@ export async function update(b: Bundle) {
     await pipeline(Readable.fromWeb(dl.body as never), createWriteStream(zip));
     const unzip = await HEADLESS.run("/usr/bin/ditto", ["-x", "-k", zip, join(work, "x")]);
     if (unzip.code !== 0) throw new Error(`Couldn't unpack it: ${unzip.err.trim()}`);
-    const fresh = join(work, "x", basename(b.app));
+    // Existing clients require this stable zip root, including on Macs where
+    // the disk image installed the app under its new name.
+    const fresh = join(work, "x", "Paseo Command.app");
     const next = await readBundle(fresh);
     if (next.id !== b.id) throw new Error(`The download is ${next.id}, not ${b.id}.`);
     if (next.version !== version) throw new Error(`The download says it's ${next.version}, not ${version}.`);
@@ -354,18 +356,18 @@ export async function update(b: Bundle) {
   }
 }
 
-const HELP = `paseo-command: Paseo Command without its window, for a Mac you reach over SSH.
+const HELP = `kiteford: Kiteford without its window, for a Mac you reach over SSH.
 
-  paseo-command install              run the server as a service (starts at login, restarts if it stops)
-  paseo-command uninstall            stop and remove the service (your data stays)
-  paseo-command status               the service, its server and access over Tailscale
-  paseo-command restart              restart the server
-  paseo-command logs [-f]            the server's log (-f follows it)
-  paseo-command tailscale on|off|status
+  kiteford install              run the server as a service (starts at login, restarts if it stops)
+  kiteford uninstall            stop and remove the service (your data stays)
+  kiteford status               the service, its server and access over Tailscale
+  kiteford restart              restart the server
+  kiteford logs [-f]            the server's log (-f follows it)
+  kiteford tailscale on|off|status
                                      serve it on your tailnet over HTTPS, for your own Tailscale login only
-  paseo-command update               install the latest release over this app and restart the server
+  kiteford update               install the latest release over this app and restart the server
 
-Needs this Mac's user logged in (automatic login suits a Mac mini), Paseo's daemon and, for
+Needs this Mac’s user logged in and, for
 "tailscale on", Tailscale connected.`;
 
 export async function main(argv: string[]) {
@@ -384,6 +386,6 @@ export async function main(argv: string[]) {
 
 if (process.argv[1] && /headless\.mjs$/.test(process.argv[1]))
   main(process.argv.slice(2)).catch((error) => {
-    console.error(`paseo-command: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`kiteford: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
   });

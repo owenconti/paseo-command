@@ -640,7 +640,7 @@ final class BoardBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
                 // Still answered, so the agent's call doesn't hang until the daemon gives up on it.
                 if let id = (message["request"] as? [String: Any])?["requestId"] as? String {
                     post(["type": "response", "payload": ["requestId": id, "ok": false,
-                                                           "error": ["code": "browser_unsupported", "message": "Paseo Command's browser doesn't run that.", "retryable": false]]])
+                                                           "error": ["code": "browser_unsupported", "message": "Kiteford's browser doesn't run that.", "retryable": false]]])
                 }
                 return
             }
@@ -822,7 +822,7 @@ final class BoardBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScript
         case "evaluate": evaluate(request, tab, web, done)
         case "screenshot": screenshot(tab, web, fullPage: request.flag("fullPage")) { done($0.map { id.merging($0) { a, _ in a } }) }
         case "upload": upload(request, tab, done)
-        default: done(.failure(BrowserFailure("browser_unsupported", "Paseo Command's browser doesn't run \(request.command).")))
+        default: done(.failure(BrowserFailure("browser_unsupported", "Kiteford's browser doesn't run \(request.command).")))
         }
     }
 

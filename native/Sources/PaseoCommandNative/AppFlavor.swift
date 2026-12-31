@@ -14,9 +14,10 @@ enum AppFlavor {
     /// `~/Library/Application Support/<app name>/`: the server's data and logs.
     static var dataFolder: URL {
         if let checkData { return checkData }
-        let name = info("PaseoCommandFlavor") == nil ? nil : info("CFBundleName")
+        // Retain the original data directory across the product rename.
+        let name = isRelease ? "Paseo Command" : "Paseo Command Dev"
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(name ?? "Paseo Command Dev", isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
     }
     static var version: String { info("CFBundleShortVersionString") ?? "dev" }
     /// A dev copy's checkout, and the repository's main checkout (`bundle.sh` writes both;
@@ -29,6 +30,6 @@ enum AppFlavor {
         guard let checkout, let mainCheckout else { return false }
         return URL(fileURLWithPath: checkout).standardizedFileURL != URL(fileURLWithPath: mainCheckout).standardizedFileURL
     }
-    /// "Paseo Command", or "Paseo Command Dev" for a dev copy, wherever the app names itself.
-    static var name: String { info("CFBundleName").flatMap { $0 == "PaseoCommandNative" ? nil : $0 } ?? "Paseo Command Dev" }
+    /// "Kiteford", or "Kiteford Dev" for a dev copy, wherever the app names itself.
+    static var name: String { info("CFBundleName").flatMap { $0 == "PaseoCommandNative" ? nil : $0 } ?? "Kiteford Dev" }
 }

@@ -95,7 +95,7 @@ test("install loads the service in the logged-in session and waits for its serve
   assert.ok(readFileSync(plistFile(bundle), "utf8").includes(label(bundle)));
   assert.ok(ran.includes(`/bin/launchctl bootstrap gui/501 ${plistFile(bundle)}`));
   assert.match(lines[0]!, /serving on http:\/\/127\.0\.0\.1:4310/);
-  assert.match(lines.at(-1)!, /paseo-command tailscale on/);
+  assert.match(lines.at(-1)!, /kiteford tailscale on/);
 
   await uninstall(bundle);
   assert.ok(ran.includes(`/bin/launchctl bootout gui/501/${label(bundle)}`));
@@ -128,5 +128,5 @@ test("update compares versions, and takes only this repository's zip", async () 
   assert.equal(lines.at(-1), "Already up to date (0.48.0).");
   latest = { tag_name: "v0.49.0", assets: [{ name: "Paseo-Command-0.49.0.zip", browser_download_url: "https://evil.example/x.zip" }] };
   await assert.rejects(update(bundle), /has no Paseo-Command-0\.49\.0\.zip/);
-  await assert.rejects(update({ ...bundle, flavor: "dev" }), /Only the installed Paseo Command/);
+  await assert.rejects(update({ ...bundle, flavor: "dev" }), /Only the installed Kiteford/);
 });

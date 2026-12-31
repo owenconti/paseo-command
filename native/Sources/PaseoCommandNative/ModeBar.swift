@@ -217,6 +217,7 @@ final class ModeBar: NSView {
     var updateReady = false { didSet { if updateReady != oldValue { update.isHidden = !updateReady } } }
     private var titleLeading: NSLayoutConstraint?
     private let title = NSTextField(labelWithString: "")
+    private let mark = NSImageView()
     private let update = NSTextField(labelWithString: "Update ready · Restart app")
     private let buttons: [(Mode, ModeButton)]
     /// The horizontal row of floating page tabs.
@@ -241,9 +242,16 @@ final class ModeBar: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.addSublayer(bottomLine)
-        title.setAccessibilityLabel("Paseo Command")
+        title.setAccessibilityLabel("Kiteford")
         title.translatesAutoresizingMaskIntoConstraints = false
         addSubview(title)
+        if let url = Bundle.main.url(forResource: "kite", withExtension: "svg") {
+            mark.image = NSImage(contentsOf: url)
+            mark.imageScaling = .scaleProportionallyUpOrDown
+            mark.setAccessibilityElement(false)
+        }
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(mark)
         track.orientation = .horizontal
         track.spacing = 4
         track.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
@@ -312,10 +320,14 @@ final class ModeBar: NSView {
         tools.setCustomSpacing(8, after: usage)
         tools.setCustomSpacing(8, after: glance)
         addSubview(tools)
-        let titleLeading = title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: leading)
+        let titleLeading = mark.leadingAnchor.constraint(equalTo: leadingAnchor, constant: leading)
         self.titleLeading = titleLeading
         NSLayoutConstraint.activate([
             titleLeading,
+            mark.widthAnchor.constraint(equalToConstant: 19),
+            mark.heightAnchor.constraint(equalTo: mark.widthAnchor),
+            mark.centerYAnchor.constraint(equalTo: centerYAnchor),
+            title.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 6),
             title.centerYAnchor.constraint(equalTo: centerYAnchor),
             track.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: 16),
             track.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -349,7 +361,7 @@ final class ModeBar: NSView {
     func apply(_ state: [String: Any]) {
         attentionCount = state["attention"] as? Int ?? 0
         attention.isHidden = attentionCount <= 0
-        attention.toolTip = "\(attentionCount) approvals need attention"
+        attention.toolTip = "Open the next approval or question"
         attention.setAccessibilityLabel(attention.toolTip)
         let meters = (state["usage"] as? [[String: Any]] ?? []).map { (pct: $0["pct"] as? Double ?? 0, tone: $0["tone"] as? String ?? "") }
         usage.meters = meters
@@ -420,13 +432,13 @@ final class ModeBar: NSView {
         layer?.backgroundColor = Ink.color(Ink.barBg, look).cgColor
         bottomLine.backgroundColor = Ink.color(Ink.hairline, look).cgColor
         update.textColor = Ink.color(Ink.accent, look)
-        title.attributedStringValue = NSAttributedString(string: "Paseo Command", attributes: [
+        title.attributedStringValue = NSAttributedString(string: "Kiteford", attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
             .foregroundColor: Ink.color(Ink.mid, look),
             .kern: -0.15,
         ])
         attention.layer?.backgroundColor = Ink.color(Ink.accent, look).cgColor
-        attention.attributedTitle = NSAttributedString(string: "  \(attentionCount) need you  ", attributes: [
+        attention.attributedTitle = NSAttributedString(string: "  \(attentionCount) \(attentionCount == 1 ? "request" : "requests")  ", attributes: [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
             .foregroundColor: Ink.color(Ink.onAccent, look),
         ])
