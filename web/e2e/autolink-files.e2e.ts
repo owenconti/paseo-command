@@ -204,8 +204,10 @@ test("in a browser a workspace file opens at the requested line, including after
     await page.locator(".files-bar .files-name").getByText("long.ts", { exact: true }).waitFor();
     await page.locator(".files-editor .cm-line").getByText("const needle = true;").waitFor();
     assert.equal(await page.locator(".wt-pane:visible").count(), 1);
+    await page.locator(".files-editor .cm-content").focus();
     await page.keyboard.press("Meta+Shift+g");
     await page.getByRole("radio", { name: "Branch", checked: true }).waitFor();
+    assert.equal(await page.locator(".cm-search").count(), 0);
     assert.equal(new URL(page.url()).hash, "");
   } finally {
     await context.close();

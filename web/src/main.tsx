@@ -1880,15 +1880,17 @@ function App() {
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      // In the macOS app the View menu takes the key first.
+      // The native View menu takes this before the editor. Do the same in
+      // browsers, where CodeMirror also binds ⇧⌘G to Find previous.
       if (macApp() || !isBranchChangesShortcut(e) || e.defaultPrevented) return;
       e.preventDefault();
+      e.stopPropagation();
       branchChanges.current();
     };
-    window.addEventListener("keydown", key);
+    window.addEventListener("keydown", key, true);
     const offCommand = onAppCommand("branch-changes", () => branchChanges.current());
     return () => {
-      window.removeEventListener("keydown", key);
+      window.removeEventListener("keydown", key, true);
       offCommand();
     };
   }, []);
