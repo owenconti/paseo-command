@@ -5,9 +5,9 @@
    --text-4; --text-faint is for separators and decoration only. */
 :root {
   /* Type: one 13px base with a short, legible scale (nothing under 10px). */
-  /* Inter is bundled (src/main.tsx imports @fontsource-variable/inter). */
+  /* Geist and Inter are bundled, with local system fallbacks. */
   --font-sans:
-    "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Geist Variable", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI",
     system-ui, sans-serif;
   --font-mono:
     "SF Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;

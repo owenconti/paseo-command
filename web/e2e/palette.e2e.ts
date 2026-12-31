@@ -200,7 +200,7 @@ test("in the macOS app, the terminal's menu commands are listed and reach the ap
   // The mode bar's tabs shown, in its order, with ⌘1…⌘3 by their place (no integrations here):
   // Command alone; Settings is the bar's gear, ⌘, alone.
   await search.fill("next in the map");
-  await palette.getByRole("option", { name: /Next in the map's place: Command(?!,)/ }).waitFor();
+  await palette.getByRole("option", { name: /Next page · Command(?!,)/ }).waitFor();
   await search.fill("settings");
   const settingsEntry = palette.getByRole("option", { name: /^Settings/ }).first();
   assert.equal((await settingsEntry.locator(".palette-keys").innerText()).replace(/\s/g, ""), "⌘,");

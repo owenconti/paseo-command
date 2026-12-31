@@ -22,7 +22,7 @@ const MARGIN = 8;
 
 /**
  * The top bar's "What's new": the running version, the update waiting
- * (if any) and Paseo Command's release notes, newest first, with a dot while
+ * (if any) and Kiteford's release notes, newest first, with a dot while
  * there is a release the user hasn't seen. `hosted`: the macOS app's top bar has
  * the button (and its dot, from `postAppBarState`) and opens the notes beneath it.
  */
@@ -144,7 +144,7 @@ export function ReleasesButton({ hosted = false }: { hosted?: boolean }) {
         >
           <header className="releases-head">
             <b>Version {installed}</b>
-            <small>Paseo Command</small>
+            <small>Kiteford</small>
           </header>
           <div className="releases-body">
             {pending && (

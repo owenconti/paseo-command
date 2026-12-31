@@ -1,3 +1,4 @@
+import { compact, currentDrawer, setDrawer, useDrawer } from "./drawer";
 /** The crew list beside the Command tab's conversation (CrewSide.tsx): shown or hidden (⌘S, ⌘K), how it groups and sorts
  *  its workspaces (its Display menu, ⌘K), and its width, kept in localStorage and shared across the page. */
 import { useSyncExternalStore } from "react";
@@ -65,9 +66,12 @@ export function setFoldTarget(foldTarget: string | null) {
   if (state.foldTarget !== foldTarget) set({ foldTarget });
 }
 
-export const crewSideHidden = () => state.hidden;
-export const setCrewSideHidden = (hidden: boolean) => hidden !== state.hidden && set({ hidden });
-export const toggleCrewSide = () => set({ hidden: !state.hidden });
+export const crewSideHidden = () => compact() ? currentDrawer() !== "list" : state.hidden;
+export function setCrewSideHidden(hidden: boolean) {
+  if (compact()) setDrawer(hidden ? "closed" : "list");
+  else if (hidden !== state.hidden) set({ hidden });
+}
+export const toggleCrewSide = () => setCrewSideHidden(!crewSideHidden());
 /** A Group by equal to Then by (or None) resets Then by to None, so the two levels never say the same. */
 export const setCrewSideGroup = (group: SideGroup) => {
   const then = validThen(group, state.then);
@@ -83,7 +87,9 @@ const subscribe = (l: () => void) => {
   };
 };
 export function useCrewSide(): State {
-  return useSyncExternalStore(subscribe, () => state);
+  const saved = useSyncExternalStore(subscribe, () => state);
+  const drawer = useDrawer();
+  return drawer === "wide" ? saved : { ...saved, hidden: drawer !== "list" };
 }
 export const useCrewSideHidden = () => useCrewSide().hidden;
 

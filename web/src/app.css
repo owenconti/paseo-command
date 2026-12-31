@@ -505,3 +505,46 @@
   width: var(--workspace-width);
   height: var(--workspace-height);
 }
+
+.app-bar-title {
+  display: inline-flex;
+  flex: none;
+  gap: 7px;
+  align-items: center;
+  color: var(--text-strong);
+  font-size: 14px;
+  letter-spacing: -.03em;
+}
+.app-pages {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: 22px;
+}
+.app-pages button {
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  background: transparent;
+  font-weight: var(--fw-medium);
+  font-size: var(--fs-sm);
+  padding: 5px 10px;
+}
+.app-pages button:hover { color: var(--text); background: var(--row-hover); }
+.app-pages button[aria-current] { color: var(--text-strong); background: var(--fill); }
+@media (max-width: 740px) {
+  .app-bar-title:has(+ .app-pages) { font-size: 0; gap: 0; }
+  .app-pages { margin-left: 10px; }
+  .app-pages button { padding-inline: 7px; }
+}
+@media (max-width: 560px) {
+  .app-pages { display: none; }
+  .app-bar-title:has(+ .app-pages) { font-size: 13px; gap: 5px; }
+}
+.app-bar .app-show-crew {
+  margin-inline: -6px 7px;
+  color: var(--text-2);
+}
+@media (max-width: 460px) {
+  .app-bar-title { overflow: hidden; flex-shrink: 1; }
+  .app-bar-tools { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+}

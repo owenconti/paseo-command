@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useIsPresent } from "framer-motion";
 import { Search } from "lucide-react";
-import { isPaletteShortcut } from "./appCommands";
+import { isPaletteShortcut, onAppCommand } from "./appCommands";
 import { modalOpen, useFocusTrap } from "./focus";
 import { rankCommands, type Command, type Page } from "./palette";
 import { plainText } from "./ui";
@@ -40,7 +40,15 @@ export function CommandPalette({
       setOpen(!open);
     };
     window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
+    const off = onAppCommand("command-palette", () => {
+      if (latest.current.open || latest.current.blocked || modalOpen()) return;
+      setOpening(n => n + 1);
+      setOpen(true);
+    });
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      off();
+    };
   }, []);
   useEffect(() => {
     if (blocked) setOpen(false);

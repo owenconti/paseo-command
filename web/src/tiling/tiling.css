@@ -1,5 +1,5 @@
 /* Workspace tiling system (TilingWorkspace.tsx + WorkspaceBar.tsx).
-   Uses only Paseo Command's theme tokens so Light, Dark, Galaxy, and Lake Country
+   Uses only Kiteford's theme tokens so Light, Dark, Galaxy, and Lake Country
    themes stay harmonious across every pane tab bar, divider, menu, and drop zone. */
 
 body[data-tiling-drag="true"],

@@ -128,6 +128,10 @@
   color: var(--text-strong);
   min-height: 46px;
 }
+/* Keep wrapped hints legible in narrow split panes. */
+.composer2 > textarea:placeholder-shown {
+  min-height: max(46px, 2lh + 19px);
+}
 .composer2 textarea::placeholder {
   color: var(--text-4);
 }

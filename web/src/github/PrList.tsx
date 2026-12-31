@@ -35,13 +35,13 @@ const PaseoIndicator = memo(function PaseoIndicator({ row, paseoFor }: { row: Pr
   if (!matches.length) return null;
   const offline = matches.every((match) => match.offline);
   const tip = [
-    matches.length === 1 ? "Paseo session" : "Paseo sessions",
+    matches.length === 1 ? "Kiteford session" : "Kiteford sessions",
     ...matches.map((match) => match.label + (match.offline ? " (offline)" : "")),
   ].join("\n");
   return (
     <span className="gh-paseo-session" role="img" aria-label={tip} data-summary data-tip={tip} data-offline={offline || undefined}>
       <Bot size={15} aria-hidden="true" />
-      <span>Paseo</span>
+      <span>Kiteford</span>
       {offline && <CloudOff size={12} aria-hidden="true" />}
     </span>
   );

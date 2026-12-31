@@ -13,5 +13,5 @@ export const GITHUB_TOKEN_SCOPES = ["repo", "notifications", "read:org"] as cons
 /** GitHub's New personal access token (classic) page, with the scopes ticked and a name filled in. */
 export const GITHUB_TOKEN_URL = `https://github.com/settings/tokens/new?${new URLSearchParams({
   scopes: GITHUB_TOKEN_SCOPES.join(","),
-  description: "Paseo Command",
+  description: "Kiteford",
 })}`;

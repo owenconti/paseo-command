@@ -288,7 +288,7 @@ export function SettingsPage({
             </SettingsGroup>
           )}
           {shown.id === "tailscale" && (
-            <SettingsGroup note="Open Paseo Command from your phone or another computer on your tailnet. The app has no login of its own: only your own Tailscale login is let in, over HTTPS, and only while this Mac's Paseo Command runs. The terminal and the agent's browser stay the Mac app's.">
+            <SettingsGroup note="Open Kiteford from your phone or another computer on your tailnet. The app has no login of its own: only your own Tailscale login is let in, over HTTPS, and only while this Mac's Kiteford runs. The terminal and the agent's browser stay the Mac app's.">
               <TailscaleSettings />
             </SettingsGroup>
           )}
@@ -559,7 +559,7 @@ function BoardBrowserSettings() {
   );
 }
 
-/** Settings → Tailscale: Paseo Command served on your tailnet, for your own login only. */
+/** Settings → Tailscale: Kiteford served on your tailnet, for your own login only. */
 function TailscaleSettings() {
   const { status, busy } = useTailnet();
   const [copied, setCopied] = useState(false);
@@ -575,7 +575,7 @@ function TailscaleSettings() {
   return (
     <>
       <SwitchRow
-        title="Open Paseo Command on your tailnet"
+        title="Open Kiteford on your tailnet"
         description={description}
         live
         checked={status.enabled}

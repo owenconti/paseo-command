@@ -109,7 +109,7 @@
 :root[data-theme="galaxy"] {
   color-scheme: dark;
   --font-sans:
-    "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Geist Variable", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI",
     system-ui, sans-serif;
   --font-heading: var(--font-sans);
   --font-mono: "SF Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;

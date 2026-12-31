@@ -1,3 +1,5 @@
+import { currentScreen, useNavigation } from "./engine/application";
+import { bundled, useRuntime } from "./engine/runtime";
 import { modalOpen, useFocusTrap } from "./focus";
 import { isTyping } from "./worldShortcut";
 import "./mermaid/mermaid.css";
@@ -224,6 +226,7 @@ import type {
 } from "./types";
 import { isArchived, isRunning, isWorking, markDegraded, sameHost, shownStatus } from "./types";
 import "@fontsource-variable/inter";
+import "@fontsource-variable/geist";
 import "./style.css";
 import "./app.css";
 import "./themes.css";
@@ -348,6 +351,7 @@ function App() {
     [liveProjects, setProjects] = useState<Project[]>([]),
     [liveWorkspaces, setWorkspaces] = useState<Workspace[]>([]),
     [providers, setProviders] = useState<Provider[]>([]),
+    [providersLoaded, setProvidersLoaded] = useState(false),
     [hosts, setHosts] = useState<Host[]>([]),
     [usage, setUsage] = useState<UsageReport[]>([]),
     [permissions, setPermissions] = useState<PendingPermission[]>([]),
@@ -395,9 +399,10 @@ function App() {
   useKnownIds();
   // Where the user was, from the page's query (a refresh returns there).
   const [initial] = useState(() => readUrlState());
-  // Rises with each new choice: the session panel shows it, opening if it was hidden.
-  const [focusRevision, setFocusRevision] = useState(initial.selection ? 1 : 0);
-  const [dispatchRevision, setDispatchRevision] = useState(0);
+  const {
+    selection, rosterWorker, dispatchTarget, addingProject, focusRevision, dispatchRevision,
+    select, restore: restoreSelection, setSelection, setRosterWorker, send: navigate,
+  } = useNavigation(initial.selection);
   const [floatingVisibility, setFloatingVisibility] = useState({
     compact: true,
     collapsed:
@@ -405,11 +410,6 @@ function App() {
       readStore<{ collapsed?: boolean } | null>("unity-panel", null)
         ?.collapsed === true,
   });
-  // One selection for everything Command opens: a Bot (an HQ lead) or any other session, a workspace, a project.
-  const [selection, setSelection] = useState<Selection>(initial.selection);
-  // While a Bot is selected, the worker from its roster shown in the working panel (null: the Bot's own conversation).
-  // The Bot stays the selection (its tile lit in the crew list, its roster attached beside the panel).
-  const [rosterWorker, setRosterWorker] = useState<{ id: string; subagent?: string } | null>(null);
   // Kept in the URL: a new selection is a new history entry (Back returns to
   // the last); a subagent's opening or closing replaces the current one.
   const shownPlace = useRef(placeKey(initial.selection));
@@ -426,16 +426,13 @@ function App() {
     const restore = () => {
       const state = readUrlState();
       shownPlace.current = placeKey(state.selection);
-      setSelection(state.selection);
-      if (state.selection) setFocusRevision((revision) => revision + 1);
+      restoreSelection(state.selection);
     };
     addEventListener("popstate", restore);
     return () => removeEventListener("popstate", restore);
-  }, []);
+  }, [restoreSelection]);
   const [errors, setErrors] = useState<string[]>([]),
     [loading, setLoading] = useState(true),
-    [dispatchTarget, setDispatchTarget] = useState<DispatchTarget | null>(null),
-    [addingProject, setAddingProject] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const [archiveWorkspace, setArchiveWorkspace] = useState<Workspace | null>(
@@ -621,19 +618,29 @@ function App() {
       errors: (failures) => keep(setErrors, failures),
     });
     liveFleet.current = live;
-    // Providers aren't pushed; they change rarely.
-    const providers = () =>
-      api<Provider[]>("providers")
-        .then((rows) => Array.isArray(rows) && keep(setProviders, rows))
-        .catch(() => {});
-    providers();
-    const timer = setInterval(providers, 300000);
     return () => {
       live.close();
-      clearInterval(timer);
       if (liveFleet.current === live) liveFleet.current = null;
     };
   }, []);
+  // Retry provider discovery immediately when a first-run daemon comes up.
+  // A late response from before a reconnect may not replace the new list.
+  const online = health?.connectedDaemon === "reachable";
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const rows = await api<Provider[]>("providers", undefined, controller.signal);
+        if (!controller.signal.aborted && Array.isArray(rows)) {
+          setProviders(previous => retainSnapshot(previous, rows));
+          setProvidersLoaded(true);
+        }
+      } catch { /* Last confirmed list stays visible during reconnects. */ }
+    };
+    void load();
+    const timer = setInterval(load, 300000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [online]);
   useEffect(() => {
     const load = () =>
       api<UsageReport[]>("usage")
@@ -681,15 +688,6 @@ function App() {
       a.agent.id.localeCompare(b.agent.id),
     );
   }, [active, projectOf]);
-  const select = useCallback((s: Selection) => {
-    if (s) setFocusRevision((revision) => revision + 1);
-    setSelection(s);
-    // Any choice (the selected Bot again too) returns the working panel to what was chosen.
-    setRosterWorker(null);
-    // Choosing anything leaves a new agent unstarted (its draft is kept).
-    setDispatchTarget(null);
-    setAddingProject(false);
-  }, []);
   /** Open a Bot's conversation in Command (from its card, ⌘K, a dialog that just made or reset it). */
   const openLead = useCallback((id: string, subagent?: string) => {
     select({ type: "agent", id, ...(subagent ? { subagent } : {}) });
@@ -788,14 +786,6 @@ function App() {
     if (rosterWorkerAgent) rosterWorkerSeen.current = rosterWorker.id;
     else if (rosterWorkerSeen.current === rosterWorker.id || !botAgent) setRosterWorker(null);
   }, [rosterWorker, rosterWorkerAgent, botAgent]);
-  // Another selection (whichever way it came: Back, a dispatch, an archive) returns the panel to it.
-  const selectionPlace = selection ? `${selection.type}:${selection.id}` : "";
-  const lastSelectionPlace = useRef(selectionPlace);
-  useEffect(() => {
-    if (lastSelectionPlace.current === selectionPlace) return;
-    lastSelectionPlace.current = selectionPlace;
-    setRosterWorker(null);
-  }, [selectionPlace]);
   // Reading an agent's conversation views it: Crew's drawer, or the session panel while it isn't hidden.
   viewSelected.current = viewSelection;
   const viewing =
@@ -933,8 +923,8 @@ function App() {
   ).length;
   useEffect(() => {
     document.title = attentionCount
-      ? `(${attentionCount}) Paseo Command`
-      : "Paseo Command · Agent operations";
+      ? `(${attentionCount}) Kiteford`
+      : "Kiteford · Coding workspace";
   }, [attentionCount]);
   const rank = useCallback(
     (a: Agent) => attentionRank(a, { permissionAgents: needYou, unread }),
@@ -1022,7 +1012,7 @@ function App() {
     [questionAgents, permissionAgents, asking, unread],
   );
 
-  const online = health?.connectedDaemon === "reachable";
+  const runtime = useRuntime(online, refresh);
   const sessionStatus = useCallback(
     (a: Agent) => {
       if (!online || a.stale) return "offline";
@@ -1670,11 +1660,12 @@ function App() {
     selection?.type === "project"
       ? projects.find((p) => projectKey(p) === selection.id)
       : undefined;
-  // Nothing is open: Crew shows its map alone, and the session panel isn't shown beside the other tabs.
-  const detailEmpty = !addingProject && !dispatchTarget && !agent && !workspace && !project;
-  // In the macOS app what is open (an agent, a workspace, a project, New agent, Add project) is the Command tab's only
-  // (the user's call): Crew, GitHub and Activity take the full width, with no session panel or drawer beside them.
-  const panelAbsent = crewShown || detailEmpty || macApp();
+  const screen = currentScreen({
+    command: crewShown, native: macApp(), project: !!project, workspace: !!workspace,
+    agent: !!agent, adding: addingProject, draft: !!dispatchTarget,
+  });
+  const detailEmpty = screen.detail === "overview";
+  const panelAbsent = !screen.panel;
   // So opening something from another tab (a node, J/K, ⌘K, a notification, New agent ⌘N) moves to the Command tab.
   const openKey = !selection && !dispatchTarget && !addingProject
     ? ""
@@ -1770,12 +1761,9 @@ function App() {
   /** New agent: in what is open's place (Crew's drawer, or the session panel beside the other tabs). */
   const openDispatch = useCallback(
     (target?: DispatchTarget) => {
-      setDispatchRevision((revision) => revision + 1);
-      setAddingProject(false);
-      setFocusRevision((revision) => revision + 1);
-      setDispatchTarget(target ?? contextTarget());
+      navigate({ kind: "dispatch", target: target ?? contextTarget() });
     },
-    [contextTarget],
+    [contextTarget, navigate],
   );
   // Open a New agent tab directly inside a workspace pane without replacing the tiling canvas.
   const draftSeqRef = useRef(0);
@@ -1820,7 +1808,7 @@ function App() {
   }, [viewSelection, agents, workspaceOf, workspace, realWorkspaceIds]);
   // What the macOS app hears of the map’s place: the fleet is in, and where the place is.
   useMapBridge(!loading, worldFrame);
-  // PR list indicators and Open Paseo agent both use the fleet's registered workspaces.
+  // PR list indicators and Open linked workspace both use the fleet's registered workspaces.
   const paseoFor = useCallback(
     (pr: PrHead) => paseoMatches(pr, workspaces, (w) => agentsAt(workspaceKey(w)), hosts),
     [workspaces, agentsAt, hosts],
@@ -1988,18 +1976,17 @@ function App() {
         if (!viewSelection?.subagent && !dispatchTarget && !addingProject) return;
         e.preventDefault();
         if (viewSelection?.subagent) return chooseView({ ...viewSelection, subagent: undefined });
-        setDispatchTarget(null);
-        setAddingProject(false);
+        navigate({ kind: "dismiss" });
         return;
       }
       if (editing || e.metaKey || e.ctrlKey || e.altKey) return;
       // Escape leaves a new agent (or project) unstarted, back to what was open.
       if (addingProject && e.key === "Escape") {
-        setAddingProject(false);
+        navigate({ kind: "close-add" });
         return;
       }
       if (dispatchTarget && e.key === "Escape") {
-        setDispatchTarget(null);
+        navigate({ kind: "close-draft" });
         return;
       }
       // Buttons, links and toggles keep their own Enter/Space behaviour.
@@ -2129,7 +2116,7 @@ function App() {
   const openArchive = (w: Workspace) => {
     if (isArchiving(workspaceKey(w))) return;
     select({ type: "workspace", id: workspaceKey(w) });
-    setDispatchTarget(null);
+    navigate({ kind: "close-draft" });
     setArchiveWorkspace(w);
   };
   const confirmArchive = () => {
@@ -2142,7 +2129,7 @@ function App() {
   const openRemoveProject = (p: Project) => {
     if (removingProjects.has(projectKey(p))) return;
     select({ type: "project", id: projectKey(p) });
-    setDispatchTarget(null);
+    navigate({ kind: "close-draft" });
     setRemoveProject(p);
   };
   const confirmRemoveProject = async () => {
@@ -2158,9 +2145,7 @@ function App() {
         ...(p.host ? { host: p.host } : {}),
       });
       setProjects((previous) => previous.filter((x) => projectKey(x) !== key));
-      setSelection((current) =>
-        current?.type === "project" && current.id === key ? null : current,
-      );
+      navigate({ kind: "removed", id: key });
       setNotice(`Removed project ${name}. Its folder stays on disk.`);
     } catch (error) {
       soundEvent("actionFailed");
@@ -2205,10 +2190,7 @@ function App() {
   const onBack = useCallback(() => select(null), [select]);
   const sounds = useSoundSettings();
   const radio = useMusic();
-  const addProject = () => {
-    setAddingProject(true);
-    setFocusRevision((revision) => revision + 1);
-  };
+  const addProject = () => navigate({ kind: "add" });
   // Any online project takes another bot: a folder can hold several distinct bots.
   const availableProjects = projects.filter((p) => !p.stale && !removingProjects.has(projectKey(p))
     && (!p.host || hosts.some((h) => h.serverId === p.host && h.status === "online" && h.state !== "offline")));
@@ -2721,14 +2703,14 @@ function App() {
             },
           ]
         : []),
-      {
+      ...(!bundled ? [{
         id: "open-paseo",
         group: "Actions",
         page: "Command" as const,
         label: "Open the agent in Paseo",
         keywords: "app external",
         run: () => runAppCommand("agent-open-paseo"),
-      },
+      }] : []),
       {
         id: "copy-agent-id",
         group: "Actions",
@@ -2943,6 +2925,11 @@ function App() {
       : [];
   const paletteCommands: Command[] = [
     ...mermaidPalette(diagramCommand),
+    ...(!crewShown || !detailEmpty ? [{
+      id: "overview", page: "Command" as const, group: "Navigate",
+      label: "Show overview", keywords: "home inbox unread replies recent sessions needs you",
+      run: () => { select(null); showMode("command"); },
+    }] : []),
     { id: "bot-inbox", page: "Command", group: "Navigate", label: "Show bot inbox",
       keywords: "bot mail messages activity replies questions requests mention", run: () => mail.open() },
     { id: "bot-mail-settings", page: "Command", group: "Actions", label: "Bot inbox delivery settings…",
@@ -3150,15 +3137,15 @@ function App() {
       label: "New agent here", keywords: "new agent in workspace draft tab dispatch checkout worktree",
       run: placeActions.draft,
     }] : []),
-    ...(errors.length
+    ...((errors.length || runtime.failed) && !runtime.pending
       ? [
           {
             id: "retry",
             group: "Actions",
             page: "Command" as const,
-            label: "Retry reaching Paseo",
-            keywords: "refresh reconnect",
-            run: () => void refresh(),
+            label: "Retry the daemon connection",
+            keywords: "paseo refresh reconnect local start",
+            run: () => void runtime.retry(),
           },
         ]
       : []),
@@ -3237,6 +3224,80 @@ function App() {
     ...(crewShown && hostOrder.length
       ? [{ id: "host-order-reset", group: "Actions", page: "Command" as const, label: "Reset the host order", keywords: "reorder hosts crew default", run: resetHostOrder }]
       : []),
+    // The crew list beside the Command tab's conversation (CrewSide.tsx), where it is (CrewCommand.tsx).
+    ...(crewShown
+      ? [
+          {
+            id: "crew-sidebar",
+            group: "App",
+            page: "Command" as const,
+            label: crewSideHidden ? "Show the crew list beside the conversation" : "Hide the crew list beside the conversation",
+            keys: [["⌘", "S"]],
+            keywords: "crew sidebar list agents left panel toggle",
+            run: () => runAppCommand("crew-sidebar"),
+          },
+          ...(foldTarget && !crewSideHidden ? [{
+            id: "crew-workspace-fold",
+            group: "Actions",
+            page: "Command" as const,
+            label: crewSide.collapsed.includes(foldTarget) ? "Expand workspace in crew list" : "Collapse workspace in crew list",
+            keywords: "workspace sidebar agents worktree fold unfold show hide",
+            run: () => toggleSideFold(foldTarget),
+          }] : []),
+          // Its Display menu's choices: group by, sort by.
+          ...SIDE_GROUPS.filter((o) => o.value !== crewSide.group).map((o) => ({
+            id: `crew-sidebar-group-${o.value}`,
+            group: "App",
+            page: "Command" as const,
+            label: o.value === "none" ? "Don't group the crew list" : `Group the crew list by ${o.label.toLowerCase()}`,
+            keywords: "crew sidebar list group display preferences",
+            run: () => setCrewSideGroup(o.value),
+          })),
+          // Then by: a second level inside each group, only while there is a first.
+          ...thenChoices(crewSide.group)
+            .filter((o) => o.value !== crewSide.then)
+            .map((o) => {
+              const first = SIDE_GROUPS.find((g) => g.value === crewSide.group)!.label.toLowerCase();
+              return {
+                id: `crew-sidebar-then-${o.value}`,
+                group: "App",
+                page: "Command" as const,
+                label: o.value === "none" ? `Group the crew list by ${first} only` : `Group the crew list by ${first}, then by ${o.label.toLowerCase()}`,
+                keywords: "crew sidebar list group then by second level nested subgroup display preferences",
+                run: () => setCrewSideThen(o.value),
+              };
+            }),
+          ...SIDE_SORTS.filter((o) => o.value !== crewSide.sort).map((o) => ({
+            id: `crew-sidebar-sort-${o.value}`,
+            group: "App",
+            page: "Command" as const,
+            label: `Sort the crew list by ${o.label.toLowerCase()}`,
+            keywords: "crew sidebar list sort order display preferences recent",
+            run: () => setCrewSideSort(o.value),
+          })),
+          // Its cards' forks and subagents, folded or not (one card's: its summary row; ⌥-click: every card's).
+          ...(!crewSideHidden && crewTrees.all > 0
+            ? [
+                crewTrees.open < crewTrees.all && {
+                  id: "crew-trees-unfold",
+                  group: "App",
+                  page: "Command" as const,
+                  label: "Show every agent’s forks and subagents in the crew list",
+                  keywords: "crew sidebar list forks subagents threads tree unfold expand all",
+                  run: () => setEveryTree(true),
+                },
+                crewTrees.open > 0 && {
+                  id: "crew-trees-fold",
+                  group: "App",
+                  page: "Command" as const,
+                  label: "Fold every agent’s forks and subagents in the crew list",
+                  keywords: "crew sidebar list forks subagents threads tree fold collapse hide all",
+                  run: () => setEveryTree(false),
+                },
+              ].filter((c) => c !== false)
+            : []),
+        ]
+      : []),
     // The session panel, beside the other tabs while something is open (Crew's drawer has it on the Command tab).
     ...(!panelAbsent
       ? [
@@ -3265,8 +3326,8 @@ function App() {
                 : []),
               [
                 "mode-next",
-                `Next in the map's place: ${modeTabs.map(([, name]) => name).join(", ")}`,
-                `switch rotate cycle mode tab command ${modeTabs.map(([mode]) => mode).join(" ")}`,
+                `Next page · ${modeTabs.map(([, name]) => name).join(", ")}`,
+                `switch rotate cycle mode tab command next in the map ${modeTabs.map(([mode]) => mode).join(" ")}`,
                 ["⌘", "`"],
               ],
             ] as const
@@ -3279,80 +3340,6 @@ function App() {
             keywords,
             run: () => postAppMenu(action),
           })),
-          // The crew list beside the Command tab's conversation (CrewSide.tsx), where it is (CrewCommand.tsx).
-          ...(crewShown
-            ? [
-                {
-                  id: "crew-sidebar",
-                  group: "App",
-                  page: "Command" as const,
-                  label: crewSideHidden ? "Show the crew list beside the conversation" : "Hide the crew list beside the conversation",
-                  keys: [["⌘", "S"]],
-                  keywords: "crew sidebar list agents left panel toggle",
-                  run: () => runAppCommand("crew-sidebar"),
-                },
-                ...(foldTarget && !crewSideHidden ? [{
-                  id: "crew-workspace-fold",
-                  group: "Actions",
-                  page: "Command" as const,
-                  label: crewSide.collapsed.includes(foldTarget) ? "Expand workspace in crew list" : "Collapse workspace in crew list",
-                  keywords: "workspace sidebar agents worktree fold unfold show hide",
-                  run: () => toggleSideFold(foldTarget),
-                }] : []),
-                // Its Display menu's choices: group by, sort by.
-                ...SIDE_GROUPS.filter((o) => o.value !== crewSide.group).map((o) => ({
-                  id: `crew-sidebar-group-${o.value}`,
-                  group: "App",
-                  page: "Command" as const,
-                  label: o.value === "none" ? "Don't group the crew list" : `Group the crew list by ${o.label.toLowerCase()}`,
-                  keywords: "crew sidebar list group display preferences",
-                  run: () => setCrewSideGroup(o.value),
-                })),
-                // Then by: a second level inside each group, only while there is a first.
-                ...thenChoices(crewSide.group)
-                  .filter((o) => o.value !== crewSide.then)
-                  .map((o) => {
-                    const first = SIDE_GROUPS.find((g) => g.value === crewSide.group)!.label.toLowerCase();
-                    return {
-                      id: `crew-sidebar-then-${o.value}`,
-                      group: "App",
-                      page: "Command" as const,
-                      label: o.value === "none" ? `Group the crew list by ${first} only` : `Group the crew list by ${first}, then by ${o.label.toLowerCase()}`,
-                      keywords: "crew sidebar list group then by second level nested subgroup display preferences",
-                      run: () => setCrewSideThen(o.value),
-                    };
-                  }),
-                ...SIDE_SORTS.filter((o) => o.value !== crewSide.sort).map((o) => ({
-                  id: `crew-sidebar-sort-${o.value}`,
-                  group: "App",
-                  page: "Command" as const,
-                  label: `Sort the crew list by ${o.label.toLowerCase()}`,
-                  keywords: "crew sidebar list sort order display preferences recent",
-                  run: () => setCrewSideSort(o.value),
-                })),
-                // Its cards' forks and subagents, folded or not (one card's: its summary row; ⌥-click: every card's).
-                ...(!crewSideHidden && crewTrees.all > 0
-                  ? [
-                      crewTrees.open < crewTrees.all && {
-                        id: "crew-trees-unfold",
-                        group: "App",
-                        page: "Command" as const,
-                        label: "Show every agent’s forks and subagents in the crew list",
-                        keywords: "crew sidebar list forks subagents threads tree unfold expand all",
-                        run: () => setEveryTree(true),
-                      },
-                      crewTrees.open > 0 && {
-                        id: "crew-trees-fold",
-                        group: "App",
-                        page: "Command" as const,
-                        label: "Fold every agent’s forks and subagents in the crew list",
-                        keywords: "crew sidebar list forks subagents threads tree fold collapse hide all",
-                        run: () => setEveryTree(false),
-                      },
-                    ].filter((c) => c !== false)
-                  : []),
-              ]
-            : []),
           // Screen captures for agents (the app's hotkey from any app, its menu bar icon; capture/, Capture.swift).
           {
             id: "capture-start",
@@ -3471,8 +3458,8 @@ function App() {
         id: `github-open-paseo:${m.workspace.host ?? ""}:${m.workspace.workspaceId}`,
         group: "Actions",
         page: "GitHub" as const,
-        label: matches.length > 1 ? `Open the Paseo agent for this pull request in ${m.label}` : "Open the Paseo agent for this pull request",
-        keywords: `github pull request pr paseo agent workspace branch map command open ${m.agent?.name ?? ""} ${m.workspace.name}`,
+        label: matches.length > 1 ? `Open the linked workspace for this pull request in ${m.label}` : "Open the linked workspace for this pull request",
+        keywords: `github pull request pr paseo agent workspace branch checkout command open linked session ${m.agent?.name ?? ""} ${m.workspace.name}`,
         run: () => openPaseo(m),
       }));
     })(),
@@ -3969,7 +3956,7 @@ function App() {
             id: "tailscale-settings",
             group: "App",
             page: "Settings" as const,
-            label: "Tailscale settings… (open Paseo Command on your tailnet)",
+            label: "Tailscale settings… (open Kiteford on your tailnet)",
             keywords: "tailscale tailnet remote phone access serve https network",
             run: () => openSettings("tailscale"),
           },
@@ -3981,8 +3968,8 @@ function App() {
                   group: "App",
                   page: "Settings" as const,
                   label: tailnet.status.enabled
-                    ? "Stop serving Paseo Command on your tailnet"
-                    : "Open Paseo Command on your tailnet (Tailscale)",
+                    ? "Stop serving Kiteford on your tailnet"
+                    : "Open Kiteford on your tailnet (Tailscale)",
                   keywords: "tailscale tailnet remote phone access serve https turn on off",
                   run: () => void setTailnetOn(!tailnet.status!.enabled),
                 },
@@ -3993,7 +3980,7 @@ function App() {
                   id: "tailscale-copy",
                   group: "App",
                   page: "Settings" as const,
-                  label: "Copy Paseo Command’s Tailscale address",
+                  label: "Copy Kiteford’s Tailscale address",
                   keywords: "tailscale tailnet url link address phone",
                   run: () => void copyText(tailnet.status!.url!),
                 },
@@ -4116,7 +4103,7 @@ function App() {
                       projects={projects}
                       initialHost={null}
                       online={online}
-                      onClose={() => setAddingProject(false)}
+                      onClose={() => navigate({ kind: "close-add" })}
                       onNotice={setNotice}
                       onAdded={async (projectId, host) => {
                         await refresh();
@@ -4137,12 +4124,12 @@ function App() {
                       initial={dispatchTarget}
                       fallback={busiestProject}
                       online={online}
-                      onClose={() => setDispatchTarget(null)}
+                      onClose={() => navigate({ kind: "close-draft" })}
                       onNotice={setNotice}
                       onDispatched={async (rawId, host) => {
                         const id = rawId ? agentClientId(rawId, host) : undefined;
                         soundEvent("dispatched");
-                        setDispatchTarget(null);
+                        navigate({ kind: "close-draft" });
                         await refresh();
                         // A handoff may finish refreshing after the user moved on.
                         if (id) setSelection({ type: "agent", id });
@@ -4550,7 +4537,7 @@ function App() {
     <MotionConfig reducedMotion="user" transition={spring}>
       <main
         className={`command-app${native ? ` native-command${unity ? " unity-command" : ""}` : ""}`}
-        aria-label="Paseo Command"
+        aria-label="Kiteford"
       >
         {native && (
           <div className="native-world-frame" ref={worldFrame}>
@@ -4575,6 +4562,10 @@ function App() {
                 onOpenFork={openForkTab}
                 focusedFork={focusedFork}
                 empty={detailEmpty}
+                providers={providersLoaded ? providers : undefined}
+                connected={online}
+                pending={runtime.pending || (loading && !runtime.failed)}
+                onAddProject={addProject}
                 onAddBot={addHQ}
                 addBotUnavailable={addBotUnavailable}
                 editBotAvatar={(id) => {
@@ -4608,18 +4599,18 @@ function App() {
             )}
           </div>
         )}
-        {errors.length > 0 && (
+        {(errors.length > 0 || runtime.failed) && !runtime.pending && (
           <div className="connection-error" role="alert">
             <CircleAlert size={16} />
             <div>
-              <b>Can’t reach part of Paseo</b>
-              {placeText(errors[0], "A request failed.")}
-              {errors.length > 1 && ` (+${errors.length - 1} more)`}
+              <b>{runtime.failed ? "The local daemon didn’t start" : "Some connections are unavailable"}</b>
+              {runtime.failed ? "Check the daemon log in the app’s data folder, then retry." : placeText(errors[0], "A request failed.")}
+              {!runtime.failed && errors.length > 1 && ` (+${errors.length - 1} more)`}
             </div>
             <button
-              aria-description="Ask Paseo again now"
+              aria-description="Retry the daemon connection"
               className="secondary"
-              onClick={() => void refresh()}
+              onClick={() => void runtime.retry()}
             >
               <RotateCw size={12} />
               Retry
@@ -4628,6 +4619,8 @@ function App() {
         )}
         <FloatingPanel
           enabled={unity}
+          mode={settingsShown ? "settings" : appMode}
+          modes={modeTabs}
           suppressed={panelAbsent}
           activeKey={activeKey}
           activeLabel={
@@ -4873,7 +4866,7 @@ function ArchiveToast({ job }: { job: ArchiveJob }) {
 installCrashReports();
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <CrashBoundary label="Paseo Command" page>
+    <CrashBoundary label="Kiteford" page>
       <App />
     </CrashBoundary>
   </React.StrictMode>,

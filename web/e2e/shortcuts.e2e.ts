@@ -83,7 +83,7 @@ test("in the macOS app, the mode bar's keys list its tabs in order, Settings bei
   const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await dialog.waitFor();
   // No integrations here: Command alone (HQ was blended into it).
-  await dialog.getByText("Next in the map's place: Command", { exact: true }).waitFor();
+  await dialog.getByText("Next page · Command", { exact: true }).waitFor();
   const tabs = dialog.locator("li, tr, div").filter({
     has: page.getByText("The mode bar's tab in that place: Command", { exact: true }),
   }).last();

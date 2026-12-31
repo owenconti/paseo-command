@@ -1,0 +1,124 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import type { Browser } from "playwright";
+import { detailOf, launch, mockApi, newContext, startApp, type Fleet } from "./harness";
+import { dungeon } from "./fleets";
+
+let browser: Browser;
+let app: Awaited<ReturnType<typeof startApp>>;
+before(async () => {
+  [browser, app] = await Promise.all([launch(), startApp()]);
+});
+after(async () => {
+  await browser?.close();
+  await app?.stop();
+  assert.deepEqual(app?.apiHits, []);
+});
+
+const fleet: Fleet = {
+  agents: () => dungeon.agents,
+  projects: () => dungeon.projects,
+  workspaces: () => dungeon.workspaces,
+  permissions: () => dungeon.permissions,
+  hosts: () => dungeon.hosts,
+  detail: id => detailOf(id, "idle"),
+  timeline: () => ({ items: [{ kind: "assistant", text: "Local example" }] }),
+  accept: () => true,
+};
+
+test("overview opens the actual conversation and the palette returns to a live overview", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await mockApi(page, fleet);
+  await page.goto(app.url);
+  const inbox = page.getByRole("region", { name: "Needs you" });
+  await inbox.waitFor();
+  assert.match(await page.title(), /Kiteford/);
+  const task = inbox.locator("button").first();
+  const title = await task.locator("b").innerText();
+  await task.click();
+  await page.locator('.crew-side-card[aria-current="true"]').waitFor();
+  assert.match(await page.locator('.crew-side-card[aria-current="true"]').innerText(), new RegExp(title));
+  await page.getByRole("button", { name: "Open command palette" }).click();
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await dialog.getByRole("combobox").fill("Show overview");
+  await dialog.getByRole("option", { name: /^Show overview/ }).click();
+  await inbox.waitFor();
+});
+
+test("narrow browser leaves the full width to the session, keeping the saved desktop list", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page, fleet);
+  await page.goto(app.url);
+  const trigger = page.getByRole("button", { name: "Show the crew list", exact: true });
+  const list = page.getByRole("navigation", { name: "Crew list" });
+  await trigger.waitFor();
+  await page.locator(".overview-task").first().waitFor();
+  assert.equal(await list.count(), 0);
+  await trigger.click();
+  await list.getByRole("searchbox").waitFor();
+  await page.keyboard.press("Escape");
+  await list.waitFor({ state: "detached" });
+  await trigger.click();
+  await list.locator(".crew-side-card").first().click();
+  await list.waitFor({ state: "detached" });
+  const session = page.locator(".wt-workspace");
+  await session.waitFor();
+  assert.ok((await session.boundingBox())!.width >= 385);
+  await page.setViewportSize({ width: 1320, height: 800 });
+  await list.waitFor();
+  assert.ok((await session.boundingBox())!.x >= 290);
+  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:crew:sideHidden")), null);
+});
+
+test("fresh install shows actual local setup and can add the first project", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await mockApi(page, { agents: () => [], lists: { providers: [
+    { provider: "codex", label: "Codex", status: "available", defaultMode: "default" },
+    { provider: "claude", label: "Claude", status: "unavailable", defaultMode: "default" },
+  ] } });
+  await page.goto(app.url);
+  await page.getByRole("heading", { name: "Start with a project" }).waitFor();
+  await page.locator(".overview-setup").getByText("Codex").waitFor();
+  assert.doesNotMatch(await page.locator(".overview-setup").innerText(), /Claude/);
+  await page.getByRole("button", { name: "Add project", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "How to add it" }).waitFor();
+});
+
+test("only a local retry asks the bundled runtime to start, and no desktop-only launch is offered", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  let starts = 0;
+  await page.route(app.url, async route => {
+    const index = await route.fetch();
+    return route.fulfill({ response: index, body: (await index.text()).replace("<head>",
+      '<head><meta name="kiteford-runtime" content="bundled">') });
+  });
+  const state = { localDaemon: "stopped", connectedDaemon: "unreachable", hostname: "test" };
+  await page.route("**/__native/runtime", route => {
+    if (route.request().method() === "POST") {
+      starts++;
+      state.localDaemon = "running";
+      state.connectedDaemon = "reachable";
+    }
+    return route.fulfill({ json: { phase: starts ? "running" : "failed", managed: true, retry: true } });
+  });
+  await mockApi(page, { ...fleet, lists: { status: state } });
+  await page.goto(app.url);
+  const retry = page.locator(".connection-error").getByRole("button", { name: "Retry" });
+  await retry.waitFor();
+  assert.equal(starts, 0);
+  await retry.click();
+  await page.getByRole("region", { name: "Needs you" }).waitFor();
+  assert.equal(starts, 1);
+  await page.locator(".overview-task").first().click();
+  await page.locator(".session").first().waitFor();
+  assert.equal(await page.getByRole("button", { name: "Open in Paseo" }).count(), 0);
+});

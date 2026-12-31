@@ -76,7 +76,7 @@ const NATIVE: Group = {
   rows: [
     {
       keys: [["⌘", "`"]],
-      label: "Next in the map's place: Command (your bots and sessions), GitHub, Activity",
+      label: "Next page · Command (your bots and sessions), GitHub, Activity",
     },
     {
       keys: [["⌘", "1…3"]],
@@ -307,8 +307,8 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           !/^Open the Linear issue/.test(row.label),
       )
       .map((row) =>
-        row.label.startsWith("Next in the map's place")
-          ? { ...row, label: `Next in the map's place: ${tabNames.join(", ")}` }
+        row.label.startsWith("Next page")
+          ? { ...row, label: `Next page · ${tabNames.join(", ")}` }
           : row.label.startsWith("The mode bar's tab")
             ? {
                 ...row,

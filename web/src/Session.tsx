@@ -1,3 +1,4 @@
+import { bundled } from "./engine/runtime";
 import { layoutPixels } from "./appZoom";
 import { InlineMail, ProposedMail, useBotMail, type Row as MailRow } from "./BotMail";
 import { MoveEvent, useMoveContext, type MoveRequest } from "./MoveThread";
@@ -439,7 +440,7 @@ export function SessionView({
       }),
       onOwnedAppCommand("agent-open-paseo", () => {
         const { command, busy } = palette.current;
-        if (!busy) void command("open", {}, "Opened in Paseo");
+        if (!bundled && !busy) void command("open", {}, "Opened in Paseo");
       }),
       onOwnedAppCommand("agent-archive", () => {
         const { running, archived, busy, online, askConfirm } = palette.current;
@@ -728,7 +729,7 @@ export function SessionView({
               <MonitorUp size={14}/>
             </button>}
             <CopyButton value={daemonAgentId(agent)} label="Copy agent ID" />
-            <button
+            {!bundled && <button
               className="icon-btn"
               data-tip="Open in Paseo"
               aria-label="Open in Paseo"
@@ -736,7 +737,7 @@ export function SessionView({
               onClick={() => void command("open", {}, "Opened in Paseo")}
             >
               <ExternalLink size={14} />
-            </button>
+            </button>}
             {hq && <HQMenu hq={hq} />}
             {!archived && !agent.hq && (
               <button

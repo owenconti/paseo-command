@@ -1,0 +1,239 @@
+/* The overview and an open session share the same working area. It has its
+   own container because two sidebars may be open on a wide display. */
+.crew-command-empty {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  container: overview / inline-size;
+  display: flex;
+  flex-direction: column;
+}
+.overview-content {
+  width: min(100%, 840px);
+  padding: clamp(36px, 8cqi, 96px) clamp(18px, 6cqi, 60px) 54px;
+  margin: auto auto;
+  color: var(--text-2);
+}
+.overview-content h1,
+.overview-content h2,
+.overview-content p {
+  margin: 0;
+}
+.overview-content h1 {
+  color: var(--text-strong);
+  font-size: clamp(23px, 4cqi, 30px);
+  letter-spacing: -0.042em;
+  line-height: 1.18;
+  font-weight: 620;
+}
+.overview-head,
+.overview-actions,
+.overview-actions button,
+.overview-group h2,
+.overview-task,
+.overview-task small,
+.overview-setup > div,
+.overview-setup span {
+  display: flex;
+  align-items: center;
+}
+.overview-head {
+  gap: 16px;
+  justify-content: space-between;
+}
+.overview-summary {
+  color: var(--text-3);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  padding-top: 6px;
+}
+.overview-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.overview-actions button {
+  min-height: 34px;
+  padding: 6px 12px;
+  gap: 7px;
+  border-radius: 8px;
+  font-size: var(--fs-md);
+  font-weight: 560;
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+}
+.overview-actions button:active:enabled {
+  transform: scale(0.98);
+}
+.overview-actions .overview-primary {
+  color: var(--on-ink);
+  background: var(--ink);
+}
+.overview-primary kbd {
+  background: transparent;
+  color: inherit;
+  border: none;
+  font: inherit;
+  font-size: var(--fs-xs);
+  box-shadow: none;
+  opacity: .76;
+  padding: 0;
+}
+.overview-primary:hover:enabled {
+  background: color-mix(in srgb, var(--ink) 88%, var(--panel));
+}
+.overview-secondary {
+  color: var(--text-2);
+  border: 1px solid var(--line);
+  background: transparent;
+}
+.overview-secondary:hover:enabled,
+.overview-task:hover:enabled,
+.overview-task:focus-visible {
+  background: var(--row-hover);
+}
+.overview-group {
+  margin-top: clamp(26px, 4cqi, 40px);
+}
+.overview-group h2,
+.overview-guidance h2 {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  color: var(--text-strong);
+  gap: 8px;
+  letter-spacing: -0.01em;
+}
+.overview-group h2 {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 9px;
+  margin-bottom: 5px;
+}
+.overview-group h2 span {
+  color: var(--text-4);
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+}
+.overview-task {
+  gap: 13px;
+  width: calc(100% + 18px);
+  border-radius: var(--radius-md);
+  background: transparent;
+  margin-left: -9px;
+  padding: 10px 9px;
+  text-align: left;
+  color: var(--text-3);
+}
+.overview-task > svg:first-child,
+.overview-state {
+  color: color-mix(in srgb, var(--crew-state) 60%, var(--text));
+}
+.overview-task[data-state="idle"] > svg,
+.overview-task[data-state="idle"] .overview-state {
+  color: var(--text-4);
+}
+.overview-task[data-state="done"] {
+  --crew-state: var(--unread);
+}
+.overview-task-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+.overview-task-text b,
+.overview-task-text small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.overview-task-text b {
+  color: var(--text);
+  font-size: 14px;
+  letter-spacing: -0.012em;
+  font-weight: 530;
+}
+.overview-task-text small,
+.overview-task time,
+.overview-state {
+  font-size: var(--fs-sm);
+}
+.overview-task-text small svg {
+  vertical-align: -1px;
+  margin-right: 4px;
+}
+.overview-task time {
+  font-variant-numeric: tabular-nums;
+  min-width: 52px;
+  text-align: right;
+}
+.overview-open {
+  opacity: .35;
+  transition: opacity var(--dur-1) ease-out;
+}
+.overview-task:is(:hover, :focus-visible) .overview-open {
+  opacity: 1;
+  color: var(--text);
+}
+.overview-start {
+  max-width: 410px;
+  margin: auto;
+}
+.overview-start > img {
+  display: block;
+  margin-bottom: 22px;
+}
+.overview-start p,
+.overview-guidance p {
+  color: var(--text-3);
+  line-height: 1.6;
+  margin: 10px auto 22px;
+  font-size: 14px;
+  text-wrap: pretty;
+}
+.overview-setup,
+.overview-guidance {
+  margin-top: 34px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.overview-setup > div {
+  gap: 10px;
+  padding: 7px 0;
+  color: var(--text-2);
+}
+.overview-setup span {
+  gap: 5px;
+  margin-left: auto;
+  max-width: 55%;
+  text-align: right;
+  overflow-wrap: anywhere;
+  color: var(--text-3);
+}
+.overview-setup > div:first-child span {
+  color: var(--green-text);
+}
+.overview-setup p {
+  font-size: var(--fs-sm);
+  padding-left: 26px;
+}
+@container overview (max-width: 520px) {
+  .overview-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .overview-summary { padding-top: 12px; }
+  .overview-task { gap: 9px; }
+  .overview-task time, .overview-open { display: none; }
+  .overview-primary kbd { display: none; }
+}
+@container overview (max-width: 310px) {
+  .overview-content { padding-inline: 12px; }
+  .overview-actions button { justify-content: center; width: 100%; }
+  .overview-task { flex-wrap: wrap; }
+  .overview-task-text { flex-basis: calc(100% - 32px); }
+  .overview-state { margin-left: 26px; }
+}

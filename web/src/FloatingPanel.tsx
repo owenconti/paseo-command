@@ -1,3 +1,7 @@
+import { toggleCrewSide, useCrewSideHidden } from "./crew/sideStore";
+import { useDrawer } from "./crew/drawer";
+import { showMode, type AppMode } from "./appMode";
+import kite from "./brand/kite.svg";
 import { GlanceBar } from "./crew/Glance";
 import {
   useEffect,
@@ -42,6 +46,8 @@ import {
 
 type Props = {
   enabled: boolean;
+  mode: AppMode;
+  modes: readonly (readonly [AppMode, string])[];
   children: ReactNode;
   activeKey: string | null;
   activeLabel: string;
@@ -71,6 +77,8 @@ const LEGACY_STORAGE = "unity-panel";
  * the area beside it. Its inner edge resizes it; the side, width, layout and
  * collapsed state persist. */
 export function FloatingPanel(props: Props) {
+  const drawer = useDrawer();
+  const hidden = useCrewSideHidden();
   const [state, setState] = useState(() =>
     restorePanel(readStore(STORAGE, null), readStore(LEGACY_STORAGE, null)),
   );
@@ -261,18 +269,33 @@ export function FloatingPanel(props: Props) {
         </div>
       ) : (
         <header className="app-bar" aria-label="Toolbar">
-          <span className="app-bar-title">Paseo Command</span>
+          {props.mode === "command" && (drawer !== "wide" || hidden) && (
+            <button type="button" className="panel-tool app-show-crew"
+              aria-label={hidden ? "Show the crew list" : "Close the crew list"}
+              aria-controls="crew-side" aria-expanded={!hidden} onClick={toggleCrewSide}>
+              <PanelLeft size={17} />
+            </button>
+          )}
+          <span className="app-bar-title"><img alt="" src={kite} width="20" height="20" />Kiteford</span>
+          {props.modes.length > 1 && (
+            <nav className="app-pages" aria-label="Pages">
+              {props.modes.map(([mode, title]) => mode !== "settings" && (
+                <button type="button" key={mode} aria-current={props.mode === mode ? "page" : undefined}
+                  onClick={() => showMode(mode)}>{title}</button>
+              ))}
+            </nav>
+          )}
           <div className="app-bar-tools">
             {props.attention > 0 && (
               <button
                 className="panel-attention"
-                aria-label={`${props.attention} approvals need attention`}
+                aria-label="Open the next approval or question"
                 onClick={() => {
                   expand();
                   props.onAttention();
                 }}
               >
-                {props.attention} need you
+                {props.attention} {props.attention === 1 ? "request" : "requests"}
               </button>
             )}
             {props.usage.length > 0 && <UsageCard reports={props.usage} />}

@@ -688,7 +688,7 @@ export function Composer({
     ? disabledReason || "This agent can't receive messages right now."
     : answers.length
       ? "Anything else to add"
-      : hint || "Message the agent, tag @files, or use /commands and /skills";
+      : hint || "Message the agent, use @files or /skills";
 
   return (
     <div className="composer-shell">
