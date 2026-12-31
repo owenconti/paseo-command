@@ -225,6 +225,8 @@ export class FakeDaemon {
   down = false;
   /** The handshake's feature flags. */
   features: Record<string, boolean> = {
+    backgroundWorkspaces: true,
+    directorySync: true,
     browserHost: true,
     agentForkContext: true,
     agentForkContextCursor: true,

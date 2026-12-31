@@ -2,6 +2,9 @@
  * WebSocket SDK. There is no daemon worker in this disposable copy, and
  * neither the user's Paseo home nor a development server is involved. */
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
 import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -15,6 +18,49 @@ const root = mkdtempSync(join(tmpdir(), "kf tests "));
 const resources = join(root, "Contents", "Resources");
 const data = join(root, "data");
 const socket = join(root, "owner.sock");
+// Run the shipping server on its own port with the already prepared fake
+// home. The first API read must reach the daemon without manual setup.
+async function checkServer() {
+  assert.ok(existsSync(join(data, "daemon/config.json")));
+  const service = spawn(join(resources, "node/node"), [join(resources, "server/server.mjs")], {
+    env: {
+      HOME: root, PATH: "/usr/bin:/bin", KITEFORD_TEST_ROOT: root, PASEO_COMMAND_DATA: data,
+      PASEO_NATIVE_PORT: "0", PASEO_NATIVE_HEADLESS: "1", PASEO_NATIVE_UI: join(resources, "ui"),
+      PASEO_COMMAND_PR_LABELS: "off", PASEO_COMMAND_AGY_USAGE: "off", PASEO_COMMAND_AUTOMATIC_NAMES: "off",
+    },
+    cwd: root, stdio: ["ignore", "pipe", "inherit"], timeout: 25000,
+  });
+  const exited = once(service, "exit");
+  try {
+    let origin = "";
+    for await (const line of createInterface({ input: service.stdout })) {
+      if (!line.startsWith("{")) continue;
+      const info = JSON.parse(line);
+      if (info.event === "ready") { origin = info.origin; break; }
+    }
+    assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.ok(!["4310", "4321"].includes(new URL(origin).port));
+    const read = async (path: string) => {
+      const response = await fetch(origin + path, { signal: AbortSignal.timeout(9000) });
+      const value = await response.json();
+      assert.ok(response.ok, path + " " + JSON.stringify(value));
+      return value;
+    };
+    const html = await (await fetch(origin)).text();
+    assert.match(html, /kiteford-runtime/);
+    assert.match(html, /Kiteford/);
+    assert.equal((await read("/__native/health")).pid, service.pid);
+    assert.equal((await read("/api/status")).connectedDaemon, "reachable");
+    assert.equal((await read("/__native/runtime")).managed, true);
+    assert.equal((await read("/api/projects"))[0]?.name, "Sample project");
+    assert.deepEqual(await read("/api/agents"), []);
+  } finally {
+    service.kill("SIGTERM");
+    const [code] = await exited;
+    assert.equal(code, 0);
+  }
+}
+
 let launching = false;
 try {
   assert.ok(Buffer.byteLength(socket) <= 103, "Use a shorter temporary directory for Unix sockets.");
@@ -63,6 +109,11 @@ try {
   const second = new BundledDaemon(data, cli);
   assert.equal(await second.start(), socket);
   second.close();
+  for (const part of ["ui", "server"]) cpSync(join(res, part), join(resources, part), clone);
+  await checkServer();
+  writeFileSync(join(root, "legacy"), "omit background workspaces");
+  await checkServer();
+  console.log("The packaged server read projects through the SDK with and without background workspace support.");
   assert.match(readFileSync(join(root, "launches"), "utf8"), /^\d+\n$/);
   console.log("The bundled CLI started the fake supervisor once, reused its home and connected the SDK over private IPC.");
 } finally {

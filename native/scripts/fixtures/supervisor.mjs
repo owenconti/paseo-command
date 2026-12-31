@@ -36,13 +36,33 @@ try {
   ipc.listen(endpoint);
   await once(ipc, "listening");
   chmodSync(endpoint, 0o600);
+  let subscription = 0;
+  const pageInfo = { nextCursor: null, prevCursor: null, hasMore: false, totalCount: 0 };
+  const project = { projectId: "prj_example", projectDisplayName: "Sample project", projectRootPath: root, projectKind: "git" };
   sockets.on("connection", client => {
+    const modern = !existsSync(join(root, "legacy"));
+    const sync = modern ? {
+      sync: { generation: "fixture", headSeq: 1, mode: "snapshot", removals: [] },
+    } : {};
     const send = message => client.send(JSON.stringify({ type: "session", message }));
     client.on("message", raw => {
       const frame = JSON.parse(raw.toString());
       if (frame.type === "hello") {
         send({ type: "status", payload: {
-          status: "server_info", version, serverId, hostname: "fixture", features: { daemonStatusRpc: true },
+          status: "server_info", version, serverId, hostname: "fixture",
+          features: { daemonStatusRpc: true, workspaceMultiplicity: true, ownedSubscriptions: true,
+            ...(modern ? { backgroundWorkspaces: true, directorySync: true } : {}) },
+        } });
+      } else if (frame.message?.type === "project.list.request") {
+        send({ type: "project.list.response", payload: { requestId: frame.message.requestId, projects: [project], ...sync } });
+      } else if (["fetch_agents_request", "fetch_workspaces_request"].includes(frame.message?.type)) {
+        const { type, requestId, subscribe, includeBackground, filter } = frame.message;
+        if (type === "fetch_agents_request") {
+          assert.equal(!!(includeBackground || filter?.includeBackground), modern);
+        }
+        send({ type: type.replace("_request", "_response"), payload: {
+          requestId, entries: [], pageInfo, ...sync,
+          ...(subscribe ? { subscriptionId: "sub-" + (++subscription) } : {}),
         } });
       } else if (frame.message?.type === "daemon.get_status.request") {
         send({ type: "daemon.get_status.response", payload: {

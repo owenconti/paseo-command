@@ -87,6 +87,12 @@ export interface DirectoryUpdate {
   seq?: number;
 }
 
+/** The SDK rejects a background query locally if the selected daemon
+ * predates that capability. Ask older hosts for their ordinary directory. */
+export function backgroundScope(client: Pick<LiveClient, "fetchAgents" | "supportsBackgroundWorkspaces">) {
+  return client.supportsBackgroundWorkspaces?.() === false ? {} : { includeBackground: true };
+}
+
 /** A subscription the SDK owns: a snapshot, then updates. */
 export interface Observation<T> {
   readonly ready: Promise<unknown>;
@@ -111,6 +117,7 @@ export interface ConnectionStatus {
  * at runtime: older daemons and test fakes lack some of them.
  */
 export interface LiveClient {
+  supportsBackgroundWorkspaces?(): boolean;
   subscribeConnectionStatus?(
     listener: (status: ConnectionStatus) => void,
   ): () => void;
@@ -130,7 +137,7 @@ export interface LiveClient {
     agentId: string,
     handler: (message: unknown) => void,
   ): TimelineSubscription;
-  getLastServerInfoMessage?(): { serverId?: string } | null;
+  getLastServerInfoMessage?(): { serverId?: string; features?: { directorySync?: boolean } } | null;
   /** This app as a browser host for the daemon's `browser_*` agent tools (server/browserHost.ts). */
   registerBrowserHost?(registration: { hostKind: string; supportedCommands: string[] }): Observation<unknown>;
   sendBrowserAutomationExecuteResponse?(response: unknown): void;

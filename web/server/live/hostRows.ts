@@ -7,6 +7,7 @@ import {
   projectRow,
   workspaceRow,
 } from "../rows";
+import { backgroundScope } from "./client";
 import type {
   AgentEntry,
   AgentRecord,
@@ -309,13 +310,13 @@ export const agentItems = (entries: AgentEntry[] | undefined) =>
 
 /** Only unarchived agents, including background agents, page by page. */
 export async function unarchivedAgents(
-  client: Pick<LiveClient, "fetchAgents">,
+  client: Pick<LiveClient, "fetchAgents" | "supportsBackgroundWorkspaces">,
 ) {
   const out: AgentEntry[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 100; page++) {
     const r = await client.fetchAgents({
-      filter: { includeArchived: false, includeBackground: true },
+      filter: { includeArchived: false, ...backgroundScope(client) },
       sort: [{ key: "created_at", direction: "desc" }],
       page: { limit: 200, ...(cursor ? { cursor } : {}) },
     });
