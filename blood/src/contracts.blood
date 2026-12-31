@@ -6,6 +6,7 @@ namespace kiteford.contracts
 @derive(std.JsonSchema)
 priv struct Requests {
     kf_activity: kiteford.activity.Feed
+    kf_answers: kiteford.questions.Message
     kf_api_catalog: u64
     kf_affected: kiteford.commands.Change
     kf_agent_operation: kiteford.commands.Agent
@@ -44,8 +45,10 @@ priv struct Requests {
     kf_overlay_holes: kiteford.terminal.Stage
     kf_pages: kiteford.application.Capabilities
     kf_patch: kiteford.live.Patch
+    kf_permission: kiteford.questions.Decision
     kf_provider_choice: kiteford.dispatch.Choice
     kf_provider_setup: kiteford.providers.Catalog
+    kf_question_card: kiteford.questions.Sheet
     kf_queue_claim: kiteford.delivery.Request
     kf_queue_next: kiteford.delivery.Pass
     kf_rank: kiteford.palette.Search

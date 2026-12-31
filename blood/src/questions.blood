@@ -1,0 +1,197 @@
+namespace kiteford.questions
+
+// Question cards send picked labels in the order the agent presented
+// them. Free text replaces a radio choice or augments checkbox choices.
+@derive(std.Json, std.JsonSchema)
+pub struct Question {
+    options: Vec<str>
+    multiple: bool
+    other: bool
+    empty: bool
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Field {
+    selected: Vec<u64> = []
+    text: str = ""
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Edit {
+    kind: str
+    row: u64
+    option: u64 = 0
+    text: str = ""
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Sheet {
+    questions: Vec<Question>
+    fields: Vec<Field> = []
+    edit: Option<Edit> = .None
+}
+
+@derive(std.Json)
+pub struct Model {
+    fields: Vec<Field> = []
+    values: Vec<str> = []
+    complete: bool = true
+}
+
+priv fn update(q: Question, mut f: Field, e: Edit) {
+    if e.kind == "text" && q.other {
+        f.text = e.text.clone()
+        if !q.multiple && !f.text.is_empty() { f.selected = [] }
+    } else if e.kind == "pick" && e.option < q.options.len() {
+        if !q.multiple {
+            f.text = ""
+            f.selected = [e.option]
+        } else if f.selected.contains(e.option) {
+            f.selected.retain { n => n != e.option }
+        } else { f.selected.push(e.option) }
+    }
+}
+
+pub fn apply(input: Sheet) -> Model {
+    let result = Model {}
+    for i in 0..input.questions.len() {
+        let q = input.questions[i]
+        let field = if i < input.fields.len() { input.fields[i].clone() } else { Field {} }
+        if input.edit is .Some(e) { if e.row == i { update(q, mut field, e) } }
+        let labels: Vec<str> = []
+        let ordered: Vec<u64> = []
+        for j in 0..q.options.len() {
+            if field.selected.contains(j) {
+                ordered.push(j)
+                labels.push(q.options[j].clone())
+                if !q.multiple { break }
+            }
+        }
+        if q.other && !field.text.trim().is_empty() {
+            if !q.multiple { labels = []; ordered = [] }
+            labels.push(field.text.trim())
+        }
+        field.selected = ordered
+        if labels.is_empty() && !(q.empty && q.options.is_empty()) { result.complete = false }
+        result.values.push(std.text.join(labels, ", "))
+        result.fields.push(move field)
+    }
+    result
+}
+
+@export("kf_question_card")
+pub fn card(input: [u8], mut output: [u8]) -> i32 {
+    let sheet = kiteford.read<Sheet>(input) ?? { return 0 }
+    kiteford.reply(apply(sheet), mut output)
+}
+
+// A second decision on the server uses the daemon's fresh action list.
+// Original tool input and answer bodies stay with the SDK host.
+@derive(std.Json, std.JsonSchema)
+pub struct Action { id: str, behavior: str = "" }
+@derive(std.Json, std.JsonSchema)
+pub struct Answer { key: str, length: i64 }
+@derive(std.Json, std.JsonSchema)
+pub struct Decision {
+    behavior: str
+    actions: Vec<Action> = []
+    action: str = ""
+    chosen: bool = false
+    validAction: bool = true
+    headers: Vec<str> = []
+    answered: bool = false
+    object: bool = false
+    answers: Vec<Answer> = []
+}
+
+pub fn response(d: Decision) -> str {
+    if d.behavior != "allow" && d.behavior != "deny" { return "Invalid decision" }
+    if d.chosen {
+        if !d.validAction { return "Unknown action" }
+        let .Some(a) = d.actions.find({ a => a.id == d.action }) else { return "Unknown action" }
+        if !a.behavior.is_empty() && a.behavior != d.behavior { return "The selected action changed. Review it again." }
+    }
+    if d.behavior == "deny" { return "deny" }
+    if !d.answered { return "allow" }
+    if d.headers.is_empty() { return "This request has no questions" }
+    if !d.object { return "Invalid answers" }
+    for answer in d.answers {
+        if !d.headers.contains(answer.key) || answer.length < 0 || answer.length > 10000 {
+            return "Invalid answers"
+        }
+    }
+    "answer"
+}
+
+@export("kf_permission")
+pub fn permission(input: [u8], mut output: [u8]) -> i32 {
+    let data = kiteford.read<Decision>(input) ?? { return 0 }
+    kiteford.reply(response(data), mut output)
+}
+
+// Agent prose can also carry questions. Inline answers are quoted into
+// the outgoing Markdown, without any unanswered placeholders.
+@derive(std.Json, std.JsonSchema)
+pub struct Pair { question: str, answer: str }
+@derive(std.Json, std.JsonSchema)
+pub struct Message { pairs: Vec<Pair>, text: str }
+
+pub fn draft(message: Message) -> str {
+    let parts: Vec<str> = []
+    for p in message.pairs {
+        let answer = p.answer.trim()
+        if answer.is_empty() { continue }
+        let quote = ""
+        let text = p.question.trim()
+        for raw in text.split("\n") {
+            let line = raw.trim_end()
+            quote.push(">")
+            if !line.is_empty() { quote.push(" "); quote.push(line) }
+            quote.push("\n")
+        }
+        quote.push(answer)
+        parts.push(move quote)
+    }
+    let extra = message.text.trim()
+    if !extra.is_empty() { parts.push(extra.clone()) }
+    std.text.join(parts, "\n\n")
+}
+
+@export("kf_answers")
+pub fn answers(input: [u8], mut output: [u8]) -> i32 {
+    let message = kiteford.read<Message>(input) ?? { return 0 }
+    kiteford.reply(draft(message), mut output)
+}
+
+test "one radio, multiple boxes and an optional text-only question" {
+    let form = Sheet {
+        questions: [
+            Question { options: ["Red", "Blue"], multiple: false, other: true, empty: false },
+            Question { options: ["A", "B", "C"], multiple: true, other: true, empty: false },
+            Question { options: [], multiple: false, other: true, empty: true }
+        ],
+        fields: [Field { selected: [1] }, Field { selected: [2, 0], text: "  D " }]
+    }
+    let result = apply(form)
+    assert result.complete && result.values[0] == "Blue" && result.values[1] == "A, C, D" && result.values[2].is_empty()
+    form.edit = .Some(Edit { kind: "text", row: 0, text: " Teal " })
+    assert apply(form).values[0] == "Teal" && apply(form).fields[0].selected.is_empty()
+    form.edit = .Some(Edit { kind: "pick", row: 1, option: 2 })
+    assert apply(form).values[1] == "A, D"
+}
+
+test "the daemon's current action and question identities control delivery" {
+    let data = Decision { behavior: "allow", chosen: true, action: "one", actions: [Action { id: "one", behavior: "deny" }] }
+    assert response(data) != "allow"
+    data.behavior = "deny"
+    assert response(data) == "deny"
+    data.behavior = "allow"
+    data.chosen = false
+    data.answered = true
+    data.object = true
+    data.headers = ["A"]
+    data.answers = [Answer { key: "B", length: 1 }]
+    assert response(data) == "Invalid answers"
+    data.answers[0].key = "A"
+    assert response(data) == "answer"
+}

@@ -73,3 +73,46 @@ test("the question card collapses and expands", async () => {
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("radio choices and custom text replace each other, checkbox answers keep their original order", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const q = { ...permission, questions: [
+    permission.questions[0],
+    { ...permission.questions[0], header: "Platforms", multiSelect: true, question: "Where?",
+      options: [{ label: "Mac" }, { label: "Phone" }] },
+    { ...permission.questions[0], header: "Note", options: [], allowEmpty: true, question: "Anything else?" },
+  ] };
+  const submitted: Record<string, unknown>[] = [];
+  await mockApi(page, {
+    agents: () => [agentRow("a1", "running", "Asking agent")],
+    permissions: () => [{ ...q, agentId: "a1" }],
+    detail: id => detailOf(id, "running", { PendingPermissions: [q] }),
+    timeline: () => ({ items: [] }),
+    accept: (path, body) => {
+      if (path.endsWith("/respond")) submitted.push(body as Record<string, unknown>);
+      return true;
+    },
+  });
+  await page.goto(app.url + "?agent=a1");
+  const card = page.locator(".session-footer .question-card");
+  const submit = card.getByRole("button", { name: "Submit answers" });
+  await submit.waitFor();
+  assert.equal(await submit.isEnabled(), false);
+  const pick = card.getByRole("radio", { name: "Group 1 only" });
+  await pick.click();
+  await card.getByRole("textbox").first().fill("Alternative");
+  assert.equal(await pick.getAttribute("aria-checked"), "false");
+  await pick.click();
+  assert.equal(await card.getByRole("textbox").first().inputValue(), "");
+  await card.getByRole("checkbox", { name: "Phone" }).click();
+  await card.getByRole("checkbox", { name: "Mac" }).click();
+  await card.getByRole("textbox").nth(1).fill(" Tablet ");
+  assert.equal(await submit.isEnabled(), true);
+  assert.equal(submitted.length, 0);
+  await submit.click();
+  await page.getByText("Answer sent", { exact: true }).first().waitFor();
+  assert.equal(submitted.length, 1);
+  assert.deepEqual(submitted[0].answers, { Scope: "Group 1 only", Platforms: "Mac, Phone, Tablet", Note: "" });
+});

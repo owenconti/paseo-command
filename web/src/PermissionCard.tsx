@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { questionCard } from "../.blood/engine";
+import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -40,11 +41,35 @@ export function PermissionCard({
   imageHost?: string;
   onRespond: (decision: PermissionDecision) => void;
 }) {
-  const questions = p.questions || [];
-  const [picked, setPicked] = useState<Set<number>[]>(() =>
-    questions.map(() => new Set()),
-  );
-  const [other, setOther] = useState<string[]>(() => questions.map(() => ""));
+  type Model = { fields: { selected: number[]; text: string }[]; values: string[]; complete: boolean };
+  type Change = { kind: "pick"; row: number; option: number } | { kind: "text"; row: number; text: string };
+  const questions = p.questions ?? [];
+  const sheet = useMemo(() => {
+    const rows = (p.questions ?? []).map(q => ({
+      options: q.options.map(o => o.label), multiple: !!q.multiSelect, other: !!q.allowOther, empty: !!q.allowEmpty,
+    }));
+    return {
+      key: JSON.stringify([p.id, p.questions]), rows,
+      initial: rows.length ? questionCard<Model>({ questions: rows }) : { fields: [], values: [], complete: false },
+    };
+  }, [p.id, p.questions]);
+  // A refreshed action with different choices must not inherit the previous
+  // answer merely because the daemon reused an ID.
+  const [draft, setDraft] = useState<{ key: string; model: Model }>();
+  const model = draft?.key === sheet.key ? draft.model : sheet.initial;
+  const edit = (change: Change) => setDraft(previous => ({
+    key: sheet.key,
+    model: questionCard<Model>({
+      questions: sheet.rows,
+      fields: previous?.key === sheet.key ? previous.model.fields : [],
+      edit: change,
+    }),
+  }));
+  const complete = model.complete;
+  const submit = () => {
+    if (busy || !p.id || !complete) return;
+    onRespond({ behavior: "allow", answers: Object.fromEntries(questions.map((q, i) => [q.header, model.values[i]])) });
+  };
   const [collapsed, setCollapsedState] = useState(() => !!p.id && folded.has(p.id));
   const setCollapsed = (next: boolean) => {
     if (p.id) {
@@ -65,35 +90,6 @@ export function PermissionCard({
       }),
     );
   }, [paletteToggle, questions.length, p.id]);
-  const answered = (i: number) =>
-    picked[i]?.size > 0 ||
-    (questions[i].allowOther && other[i].trim().length > 0) ||
-    (questions[i].allowEmpty && questions[i].options.length === 0);
-  const complete = questions.every((_, i) => answered(i));
-  const answers = () => {
-    const out: Record<string, string> = {};
-    questions.forEach((q, i) => {
-      const labels = [...picked[i]]
-        .sort((a, b) => a - b)
-        .map((n) => q.options[n].label);
-      const typed = other[i].trim();
-      if (q.allowOther && typed)
-        out[q.header] = q.multiSelect ? [...labels, typed].join(", ") : typed;
-      else if (labels.length) out[q.header] = labels.join(", ");
-      else if (q.allowEmpty && !q.options.length) out[q.header] = "";
-    });
-    return out;
-  };
-  const toggle = (qi: number, oi: number) =>
-    setPicked((all) =>
-      all.map((set, i) => {
-        if (i !== qi) return set;
-        const next = new Set(questions[qi].multiSelect ? set : []);
-        if (set.has(oi) && questions[qi].multiSelect) next.delete(oi);
-        else next.add(oi);
-        return next;
-      }),
-    );
 
   if (questions.length)
     return (
@@ -132,7 +128,7 @@ export function PermissionCard({
               role={q.multiSelect ? "group" : "radiogroup"}
             >
               {q.options.map((o, oi) => {
-                const on = picked[qi]?.has(oi);
+                const on = model.fields[qi].selected.includes(oi);
                 return (
                   <button
                     aria-description={o.description}
@@ -142,13 +138,7 @@ export function PermissionCard({
                     aria-checked={on}
                     className={on ? "on" : ""}
                     disabled={busy}
-                    onClick={() => {
-                      toggle(qi, oi);
-                      if (!q.multiSelect)
-                        setOther((all) =>
-                          all.map((v, i) => (i === qi ? "" : v)),
-                        );
-                    }}
+                    onClick={() => edit({ kind: "pick", row: qi, option: oi })}
                   >
                     <span className={`tick ${q.multiSelect ? "square" : ""}`}>
                       {on && <Check size={11} />}
@@ -165,25 +155,18 @@ export function PermissionCard({
               <input
                 {...plainText}
                 className="question-other"
-                value={other[qi]}
+                value={model.fields[qi].text}
                 disabled={busy}
                 placeholder={
                   q.options.length
                     ? "Other — type your own answer"
                     : "Type your answer"
                 }
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setOther((all) => all.map((v, i) => (i === qi ? value : v)));
-                  if (value && !q.multiSelect)
-                    setPicked((all) =>
-                      all.map((set, i) => (i === qi ? new Set() : set)),
-                    );
-                }}
+                onChange={e => edit({ kind: "text", row: qi, text: e.target.value })}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && complete) {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && complete) {
                     e.preventDefault();
-                    onRespond({ behavior: "allow", answers: answers() });
+                    submit();
                   }
                 }}
               />
@@ -198,8 +181,8 @@ export function PermissionCard({
                 : "Answer every question first"
             }
             className="approve"
-            disabled={busy || !complete}
-            onClick={() => onRespond({ behavior: "allow", answers: answers() })}
+            disabled={busy || !p.id || !complete}
+            onClick={submit}
           >
             {busy ? (
               <LoaderCircle size={13} className="spinning" />

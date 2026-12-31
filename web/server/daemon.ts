@@ -1,4 +1,4 @@
-import { backoff } from "../.blood/engine";
+import { backoff, permission } from "../.blood/engine";
 import { publishedPage, shownInFiles, type FilesPlace } from "./visual";
 import { createHostClient } from "@getpaseo/client/node";
 import { redactText } from "./redact";
@@ -673,45 +673,29 @@ export function permissionResponse(raw: unknown, input: unknown) {
     actionId?: unknown;
     answers?: unknown;
   };
-  const decision = body.behavior;
-  if (decision !== "allow" && decision !== "deny")
-    throw new Error("Invalid decision");
-  const actionId =
-    body.actionId === undefined
-      ? undefined
-      : typeof body.actionId === "string" &&
-          ((request?.actions || []) as (PermissionAction | null)[]).some(
-            (a) => a?.id === body.actionId,
-          )
-        ? body.actionId
-        : (() => {
-            throw new Error("Unknown action");
-          })();
-  if (decision === "deny")
-    return {
-      behavior: "deny" as const,
-      message: "Denied by user",
-      ...(actionId ? { selectedActionId: actionId } : {}),
-    };
-  if (body.answers === undefined)
-    return {
-      behavior: "allow" as const,
-      ...(actionId ? { selectedActionId: actionId } : {}),
-    };
-  const questions = parseQuestions(request?.input);
-  if (!questions) throw new Error("This request has no questions");
+  const actionId = typeof body.actionId === "string" ? body.actionId : "";
+  const actions = Array.isArray(request?.actions) ? request.actions as (PermissionAction | null)[] : [];
   const answers = body.answers;
-  if (!answers || typeof answers !== "object" || Array.isArray(answers))
-    throw new Error("Invalid answers");
-  const headers = new Set(questions.map((q) => q.header));
-  for (const [key, value] of Object.entries(answers))
-    if (!headers.has(key) || typeof value !== "string" || value.length > 10000)
-      throw new Error("Invalid answers");
-  return {
+  const object = !!answers && typeof answers === "object" && !Array.isArray(answers);
+  const decision = permission<string>({
+    behavior: typeof body.behavior === "string" ? body.behavior : "",
+    chosen: body.actionId !== undefined, validAction: typeof body.actionId === "string", action: actionId,
+    actions: actions.flatMap(a => typeof a?.id === "string" ? [{
+      id: a.id, behavior: a.behavior === "allow" || a.behavior === "deny" ? a.behavior : "",
+    }] : []),
+    headers: answers === undefined ? [] : parseQuestions(request?.input)?.map(q => q.header) ?? [],
+    answered: answers !== undefined, object,
+    answers: object ? Object.entries(answers).map(([key, v]) => ({ key, length: typeof v === "string" ? v.length : -1 })) : [],
+  });
+  const selected = actionId ? { selectedActionId: actionId } : {};
+  if (decision === "deny") return { behavior: "deny" as const, message: "Denied by user", ...selected };
+  if (decision === "allow") return { behavior: "allow" as const, ...selected };
+  if (decision === "answer") return {
     behavior: "allow" as const,
     updatedInput: { ...(request?.input || {}), answers },
-    ...(actionId ? { selectedActionId: actionId } : {}),
+    ...selected,
   };
+  throw new Error(decision);
 }
 
 // ── Bounded history ────────────────────────────────────────────────────────
