@@ -1,4 +1,4 @@
-# Paseo Command — development
+# Kiteford — development
 
 ## User requirements
 
@@ -7,11 +7,19 @@
 - Do not sign in to Phaser AE, reconnect an online project, reinstall its skill, or start its room streamer.
 - The Phaser AE account was disconnected and its installed skill removed at the user’s request.
 - The cached Phaser prototype and engine were removed at the user’s request. Do not restore them.
-- The current SpriteKit app lives in this checkout. The original app is preserved read only in ignored `archive/legacy-app/` where available. Preserve the inherited React UI.
+- The current Kiteford app lives in this checkout. The original app is preserved read only in ignored `archive/legacy-app/` where available. Preserve the inherited React UI.
 - Public history was sanitized. Never merge or push branches or tags from the old private repository (`paseo-cc-ui`); review and cherry-pick needed changes onto current `main`. Keep all recovery bundles and local archives private. Use a GitHub noreply commit email and run `npm run public:check -- --history` before pushing.
 - When you need to ask the user a question, use the ask-question tool (`AskUserQuestion`) rather than asking in plain text.
 - Anything you ask the user to review, such as a plan, description or summary, must be in your visible reply,
   never only in your reasoning: the user does not see your thoughts.
+
+## Kiteford and Blood
+
+Kiteford is the product name. The GitHub repo, checkout, bundle identifiers, user data folders, updater ZIP, terminal lookup name and existing Paseo labels retain their compatibility names. The release DMG installs `Kiteford.app`. The Dev build still lives at `native/build/Paseo Command Dev.app`.
+
+The shared Blood program in `blood/src/` runs at macOS startup, in the React UI and in the Node server and CLI. See [blood/README.md](blood/README.md) for compiler requirements and the host boundary. `npm run blood:build` generates both the Wasm module and typed request bindings. The application build invokes it automatically.
+
+The app includes a pinned Paseo CLI and daemon in `Contents/Resources/daemon`. `web/server/runtime.ts` coordinates discovery using the Blood startup plan. Only a private standalone installation can start its daemon or opt into the bundled plugins in Settings. Existing installations use their own daemon and plugins. Test mutations against fake daemons only.
 
 ## Checkout and worktrees
 
@@ -28,7 +36,7 @@
 
 ## Product and references
 
-Paseo Command visualizes hosts, projects, workspaces and agents from the Paseo daemon.
+Kiteford shows hosts, projects, workspaces and agents from the Paseo daemon.
 The React app and official SDK API are in `web/`; the macOS app (`native/`, the React app in a WKWebView) adds the
 top bar, the workspace's terminal beside an agent's conversation and the agent's browser. In the map's place is Crew (below): Command's
 crew list and the open conversation, which the page draws itself, in a plain browser too (the Crew map, its full-width map of robots, was
@@ -92,10 +100,11 @@ Report the commit, whether the push succeeded, whether the build succeeded, and 
   `npm run app:dev -- --port 4311` or `npm run app:start -- --port 4311`.
 - `npm run app:stop`, `app:restart`, `app:refresh`, `app:status`: manage that detached preview.
   Restart preserves its port; refresh restarts it only when the server's own code changed. See `RUNNING.md`.
-- `npm run app:build`: layout tests, then type-checks and bundles the app to `web/dist/`.
+- `npm run app:build`: compiles Blood, then type-checks and bundles the app to `web/dist/`.
 - `npm run app:bundle-server`: esbuild-bundles `web/server/native.ts` into `web/dist-server/server.mjs` and `web/server/headless.ts`
   (headless mode's `paseo-command`) into `headless.mjs` (both ignored) for the app bundle.
 - `npm run app:update`: `app:build`, `app:bundle-server` and `native:build`, after merging to `main` (see above), as a build check.
+- `npm run native:smoke`: the isolated, background Dev copy in a worktree against an in-memory fake network. It checks startup, Files, the terminal and Settings. Build the workspace first with `npm run app:update`.
 - `npm run native:test`: the native and bundle checks (`native/scripts/test-native.mjs`, `test-bundle.mjs`).
   Tests of code using SwiftTerm (`TerminalFontTests.swift`) are compiled with `swiftc` against `native/.build/release`'s SwiftTerm (built first if missing).
 - `npm run release:setup`: once, by the user: checks for a "Developer ID Application" certificate in the login keychain (explains

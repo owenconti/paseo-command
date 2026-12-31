@@ -1,43 +1,33 @@
-# Running Paseo Command in a browser
+# Run Kiteford in a browser
 
-The macOS app runs its own server (see [README.md](README.md)); this page is for the browser-only
-preview served from a checkout, on port 4310 (stop it first if the released app is running, as they share the port).
-Run these commands from your own Terminal, in this repository. The preview runs
-as a detached process with its output written to a log, so closing Terminal or
-archiving an agent does not stop it. It serves the built app and its API.
-It does not automatically start again after reboot.
+The Mac app includes a server. If you have the release app running on this Mac, open [the local interface](http://127.0.0.1:4310/). The Dev app uses [port 4321](http://127.0.0.1:4321/). Native terminal, browser and capture controls belong to the Mac app.
+
+## Preview a checkout
+
+A browser preview needs the [build tools](README.md#build-from-source). The checkout uses a running Paseo daemon selected by your CLI or an explicit `PASEO_COMMAND_DAEMON` loopback address. The app-private daemon belongs to the packaged Mac build.
+
+For a sample fleet that cannot reach a daemon, use the mock server.
+
+```sh
+npm --prefix web ci
+npm run app:build
+npm run native:mock -- --fleet dungeon --talk --port 4331
+```
+
+Open [the sample workspace](http://127.0.0.1:4331/). Stop it with Control-C. For a Vite development server with the local API, run `npm run app:dev -- --port 4311`. Changes to Blood source require `npm run blood:build`.
+
+## Detached preview
+
+From a terminal in this checkout, run the following commands to keep serving the compiled UI after closing the terminal.
 
 ```sh
 npm run app:build
-npm run app:start
+npm run app:start -- --port 4311
+npm run app:status
 ```
 
-The app binds to **127.0.0.1:4310**, accessible on this machine only.
-Open http://127.0.0.1:4310. `app:start` prints the local URL, process ID and
-log path; `npm run app:status` prints them again. The dev server uses the same
-binding. The API and WebSockets reject external Host headers, nonlocal clients
-and cross-origin browser requests. The app has no login or network authentication;
-do not expose it through a proxy, tunnel, port forward or shared hosting.
+The preview prints its URL, process ID and log path. Open [port 4311](http://127.0.0.1:4311/). It only binds to loopback. It has no network login. Keep it off shared hosting, proxies, tunnels and port forwards. To access the release app from another device, use its own **Settings → Tailscale** controls.
 
-When upgrading from an older build that listened on every interface, run `npm run app:restart` to apply the new binding.
-Building an update alone does not change a running server.
+`npm run app:build` replaces the browser assets without restarting the server. Reload the browser to see the new interface. Run `npm run app:refresh` to pick up changes to server code, the Blood engine, the Vite configuration or dependencies. The launcher keeps its saved port and leaves unrelated processes alone. `npm run app:stop` stops its own preview.
 
-An existing unmanaged server on the port is left alone; stop it from its original
-terminal before switching to this launcher.
-
-## Updating and stopping
-
-After pulling or changing the code, run:
-
-```sh
-npm run app:build
-```
-
-This rebuilds `web/dist/` without restarting the server, so open pages stay connected; the server
-serves each new build as it is. Run `npm run app:refresh` yourself to restart the server only when its own code
-(`web/server/`, the Vite config, dependencies or this launcher) changed since it started, then refresh the page.
-Restart and refresh preserve the launcher's saved port.
-Use `npm run app:stop` to stop this launcher's server.
-
-An alternate port is available with `npm run app:start -- --port 4311` or
-`npm run app:restart -- --port 4311`.
+A detached preview does not start again after reboot. For the packaged per-user service on a Mac, see [Headless mode](README.md#headless-mode).
