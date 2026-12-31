@@ -10,6 +10,7 @@ priv struct Requests {
     kf_agent_operation: kiteford.commands.Agent
     kf_ancestry: Vec<kiteford.ancestry.Entry>
     kf_base_text: kiteford.files.Reverse
+    kf_blocks: Vec<kiteford.transcript.Entry>
     kf_bot_roster: kiteford.bots.Roster
     kf_checkouts: kiteford.projects.Directory
     kf_checks: Vec<str>
@@ -19,6 +20,7 @@ priv struct Requests {
     kf_dispatch: kiteford.dispatch.Registry
     kf_draft: kiteford.dispatch.Draft
     kf_epoch: kiteford.history.Epoch
+    kf_event_body: str
     kf_extensions: kiteford.extensions.Snapshot
     kf_file_action: kiteford.files.Buffer
     kf_geometry: Vec<kiteford.layout.Cut>
@@ -29,6 +31,7 @@ priv struct Requests {
     kf_inbox: Vec<kiteford.crew.Task>
     kf_language: str
     kf_layout: kiteford.layout.Request
+    kf_log_entries: kiteford.logs.Log
     kf_move_guard: kiteford.hosts.Source
     kf_move_host: kiteford.hosts.Reorder
     kf_move_reason: kiteford.hosts.Move
@@ -46,6 +49,7 @@ priv struct Requests {
     kf_rank: kiteford.palette.Search
     kf_rank_hosts: Vec<kiteford.hosts.Destination>
     kf_read_changes: kiteford.live.Read
+    kf_report: str
     kf_restore_tiles: kiteford.layout.Saved
     kf_retention: kiteford.attention.Retention
     kf_review: kiteford.review.Pull
@@ -60,6 +64,7 @@ priv struct Requests {
     kf_snapshot_policy: kiteford.live.Snapshot
     kf_startup: kiteford.desktop.Start
     kf_tab_menu: kiteford.layout.TabSelection
+    kf_transcript: Vec<kiteford.transcript.Row>
     kf_visible_order: kiteford.navigation.Order
     kf_workspace_source: kiteford.dispatch.Workspace
 }
