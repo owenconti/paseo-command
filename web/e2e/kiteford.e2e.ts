@@ -134,9 +134,7 @@ test("an app-managed daemon offers individual, reviewed plugins with current pal
   });
   const statusCommand = "'/Applications/Kiteford.app/Contents/Resources/bin/kiteford' cli status --json";
   await page.addInitScript(() => {
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (v: string) => {
-      document.documentElement.dataset.copied = v;
-    } } });
+    Clipboard.prototype.writeText = async text => { document.documentElement.dataset.copied = text; };
   });
   await page.route("**/__native/runtime", route =>
     route.fulfill({ json: { phase: "running", managed: true, retry: true, command: statusCommand } }));
