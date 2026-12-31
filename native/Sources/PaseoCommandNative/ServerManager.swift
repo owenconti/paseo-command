@@ -30,17 +30,12 @@ final class ServerManager {
     /// `health` is the reply's body, nil when nothing answered.
     static func classify(health: Data?) -> PortOwner {
         guard let health else { return .free }
-        struct Probe: Encodable { let own: Int32; let body: String }
-        struct Owner: Decodable { let kind: String; let pid, owner: Int32; let version: String }
-        guard health.count <= 65536, let body = String(data: health, encoding: .utf8),
-              let answer = try? BloodEngine.query("kf_server_owner", Probe(own: getpid(), body: body), as: Owner.self)
-        else { return .foreign }
-        switch answer.kind {
-        case "ours": return .ours(pid: answer.pid)
-        case "other": return .otherHelper(pid: answer.pid, ownerPid: answer.owner)
-        case "headless": return .headless(pid: answer.pid, version: answer.version)
-        default: return .foreign
-        }
+        guard let json = (try? JSONSerialization.jsonObject(with: health)) as? [String: Any],
+              json["ready"] as? Bool == true,
+              let pid = (json["pid"] as? NSNumber)?.int32Value else { return .foreign }
+        if json["headless"] as? Bool == true { return .headless(pid: pid, version: json["version"] as? String ?? "") }
+        guard let owner = (json["ownerPid"] as? NSNumber)?.int32Value else { return .foreign }
+        return owner == getpid() ? .ours(pid: pid) : .otherHelper(pid: pid, ownerPid: owner)
     }
 
     /// Whether a bundled server holding the port is about to let it go: its app has
@@ -123,7 +118,7 @@ final class ServerManager {
         case .headless(_, let version):
             return restartHeadless(port, from: version)
         case .otherHelper(_, let ownerPid) where !waited:
-            return .failure(Failure(errorDescription: "Port \(port) is used by another copy of Kiteford (process \(ownerPid)). Quit it and reopen \(AppFlavor.name)."))
+            return .failure(Failure(errorDescription: "Port \(port) is used by another copy of Paseo Command (process \(ownerPid)). Quit it and reopen \(AppFlavor.name)."))
         case .foreign:
             if let old = OldInstall.find(port: port), let handedOver = handOver(from: old) {
                 if case .failure = handedOver { return handedOver }
@@ -154,7 +149,7 @@ final class ServerManager {
             if case .headless(_, let now) = Self.classify(health: Self.health(port)), now == AppFlavor.version { return .success(()) }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        return .failure(Failure(errorDescription: "Port \(port) is used by Kiteford’s headless service (version \(version)), which didn't restart as \(AppFlavor.version). Run “kiteford restart” in Terminal, or “kiteford uninstall” to stop it."))
+        return .failure(Failure(errorDescription: "Port \(port) is used by Paseo Command's headless service (version \(version)), which didn't restart as \(AppFlavor.version). Run “paseo-command restart” in Terminal, or “paseo-command uninstall” to stop it."))
     }
 
     /// With the user's yes, stop the old checkout server and copy its data in;

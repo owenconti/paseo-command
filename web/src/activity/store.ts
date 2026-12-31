@@ -1,4 +1,3 @@
-import { activity, activityAction } from "../../.blood/engine";
 /**
  * The page's Activity feed: asked for every 30 s while the Activity view shows
  * and the page isn't hidden, else once a minute (the mode bar's unread count
@@ -43,27 +42,28 @@ const emit = (next: Partial<ActivityState>) => {
 };
 
 /** Whether an item can go back to unread (GitHub can't). */
-export const canUnread = (item: Pick<ActivityItem, "source">) => activityAction({ action: 1, github: item.source === "github", unread: false });
+export const canUnread = (item: Pick<ActivityItem, "source">) => item.source !== "github";
 
 /** The server's feed with these writes applied: read, unread (where it can be) and done (gone). */
 export function applyWrites(
   feed: ActivityFeed,
   writes: Iterable<{ name: ActivityWriteName; keys: Set<string> }>,
 ): ActivityFeed {
-  const changes = Array.from(writes, ({ name, keys }) => ({ name, keys: [...keys] }));
-  if (!changes.length) return feed;
-  const view = activity<{ states: number[]; github: number; linear: number }>({
-    items: feed.items.map(item => ({ key: item.key, unread: item.unread, github: item.source === "github" })),
-    writes: changes,
-  });
-  const items = feed.items.flatMap((item, i) => {
-    if (view.states[i] === -1) return [];
-    const unread = view.states[i] === 1;
-    return [item.unread === unread ? item : { ...item, unread }];
-  });
+  let items = feed.items;
+  for (const w of writes) {
+    if (w.name === "done") items = items.filter((i) => !w.keys.has(i.key));
+    else
+      items = items.map((i) =>
+        w.keys.has(i.key) && (w.name === "read" || canUnread(i)) ? { ...i, unread: w.name === "unread" } : i,
+      );
+  }
+  if (items === feed.items) return feed;
   return {
-    ...feed, items,
-    sources: feed.sources.map(s => s.enabled && s.ok ? { ...s, unread: view[s.source] } : s),
+    ...feed,
+    items,
+    sources: feed.sources.map((s) =>
+      s.enabled && s.ok ? { ...s, unread: items.filter((i) => i.source === s.source && i.unread).length } : s,
+    ),
   };
 }
 
@@ -102,8 +102,9 @@ export function loadActivity(fresh = false): Promise<void> {
 /** Marks these items read, unread or done: at once here, then on the server; false when any failed. */
 export async function writeItems(name: ActivityWriteName, keys: string[]): Promise<boolean> {
   const items = (state.feed?.items ?? []).filter((i) => keys.includes(i.key));
-  const action = ["read", "unread", "done"].indexOf(name);
-  const wanted = items.filter(i => activityAction({ action, github: i.source === "github", unread: i.unread }));
+  const wanted = items.filter((i) =>
+    name === "read" ? i.unread : name === "unread" ? !i.unread && canUnread(i) : true,
+  );
   if (!wanted.length) return true;
   const id = ++serial;
   pending.set(id, { name, keys: new Set(wanted.map((i) => i.key)) });

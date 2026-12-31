@@ -1,10 +1,9 @@
-import { runAppCommand } from "../appCommands";
 /** Command's crew list. The Bots stay pinned above grouped workspaces. Each workspace owns its
  * medallions and actions, and each agent owns the SideTree of forks and subagents below it. */
 import { layoutPixels } from "../appZoom";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { PanelsTopLeft, Archive, Folder, GitBranch, Pencil, Check, ChevronDown, Eye, EyeOff, Palette, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
+import { Archive, Folder, GitBranch, Pencil, Check, ChevronDown, Eye, EyeOff, Palette, PanelLeftClose, Plus, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
 import { STATE_NAMES, modelName } from "../model/fleet";
 import { ResizeEdge } from "../ResizeEdge";
 import { shortAgo } from "../activity/rows";
@@ -76,8 +75,6 @@ type Props = {
   hide: () => void;
   /** Open the New agent canvas from the sidebar's compose button. */
   onNewAgent?: () => void;
-  onOverview: () => void;
-  overview: boolean;
   /** Its cards' keys in the order shown (folded groups left out), or null as it goes. */
   onOrder?: (keys: string[] | null) => void;
 };
@@ -237,7 +234,7 @@ export function CrewSide(props: Props) {
   }, [tucked, q]);
   const visibleBots = botTiles.map((t) => t.bot);
   const botsShut = !q && collapsed.includes(BOTS);
-  const groups = useMemo(() => groupItems(visibleItems, group, sort, then), [visibleItems, group, sort, then]);
+  const groups = groupItems(visibleItems, group, sort, then);
   // A group folded (at either level), unless a search shows what's inside.
   const shut = (g: SideGroupOf<SideWorkspace>) => !q && !!g.label && collapsed.includes(g.key);
   // Its order as shown (folded groups left out), for J/K and ↑/↓ in main (`sideOrder.ts`).
@@ -547,17 +544,6 @@ export function CrewSide(props: Props) {
           <PanelLeftClose size={14} aria-hidden="true" />
         </button>
       </div>
-      {!q && (
-        <div className="crew-side-shortcuts">
-          <button type="button" className="crew-side-overview" onClick={props.onOverview} aria-current={props.overview ? "page" : undefined}>
-            <PanelsTopLeft size={15} aria-hidden="true" />Overview
-          </button>
-          <button type="button" className="crew-side-palette" data-tip="Search commands (⌘K)"
-            aria-label="Open command palette" aria-keyshortcuts="Meta+K" onClick={() => runAppCommand("command-palette")}>
-            <kbd>⌘K</kbd>
-          </button>
-        </div>
-      )}
       <div className="crew-side-list" ref={list}>
         {(!q || visibleBots.length > 0) && (allBots.length > 0 || props.onAddBot || props.addBotUnavailable) && (
           <section className="crew-side-group crew-side-bots" aria-label="Bots">
@@ -616,7 +602,7 @@ export function CrewSide(props: Props) {
               <p className="crew-side-bots-empty">Every bot is hidden. They come back here while they work or need you.</p>
             )}
             {!botsShut && !allBots.length && (
-              <p className="crew-side-bots-empty">Add a bot to coordinate work on a project.</p>
+              <p className="crew-side-bots-empty">A bot watches over a project: ask it about the sessions, or have it dispatch work.</p>
             )}
           </section>
         )}

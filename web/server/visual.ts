@@ -1,6 +1,6 @@
 /**
- * The optional visual-replies plugin in web/extensions/visual-replies, or
- * a compatible external plugin, gives agents on the daemon an
+ * Visual replies published with a tool: the visual-replies Paseo plugin
+ * (github.com/owenconti/paseo-cc-plugins) gives every agent on its daemon an
  * `html_render` tool, keeps each page it is given on that machine, and answers
  * the call with the page's id. The timeline marks such a call (`publishedPage`),
  * and the chat reads the page from the plugin over RPC when it draws it

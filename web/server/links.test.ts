@@ -464,16 +464,3 @@ test("merge conflicts are read from Paseo and GitHub; unknown stays unknown", ()
   assert.equal(github("MERGEABLE")?.conflicts, false);
   assert.equal(github("UNKNOWN")?.conflicts, undefined);
 });
-
-test("independent checks with the same long prefix cannot hide a failure in the shortened label", () => {
-  const name = "build and integration tests ".repeat(6);
-  const result = ciFromRollup([
-    { name: name + "Linux", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://ci.example/linux" },
-    { name: name + "Mac", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://ci.example/mac" },
-  ]);
-  assert.equal(result?.state, "failing");
-  assert.deepEqual(result?.checks.map(c => [c.status, c.url]), [
-    ["failure", "https://ci.example/linux"], ["success", "https://ci.example/mac"],
-  ]);
-  assert.equal(result?.checks[0].name.length, 120);
-});

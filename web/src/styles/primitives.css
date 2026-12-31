@@ -546,22 +546,6 @@
   height: var(--control-sm);
   font-size: var(--fs-xs);
 }
-@media (max-width: 540px) {
-  .command-app > .connection-error {
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: flex-end;
-    margin-inline: var(--space-3);
-  }
-  .command-app > .connection-error > div {
-    flex-basis: calc(100% - 26px);
-  }
-  .command-app > .connection-error .secondary {
-    min-height: 36px;
-    max-width: 100%;
-    height: auto;
-  }
-}
 /* A title renamed in place (InlineName): the pencil sits after the name,
    and the field replaces the heading's text at the same size and height. */
 .inline-name {

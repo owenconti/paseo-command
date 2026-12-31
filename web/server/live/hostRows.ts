@@ -1,4 +1,3 @@
-import { ancestry } from "../../.blood/engine";
 /** Shaping one host's SDK records into the rows the browser shows. */
 import {
   agentRow,
@@ -7,7 +6,6 @@ import {
   projectRow,
   workspaceRow,
 } from "../rows";
-import { backgroundScope } from "./client";
 import type {
   AgentEntry,
   AgentRecord,
@@ -42,21 +40,6 @@ const label = (agent: AgentRecord | null | undefined, name: string) => {
   const v = agent?.labels?.[name];
   return typeof v === "string" ? v.trim() : "";
 };
-/** The displayed forest and the archive planner must agree on ownership.
- * A child requested directly can serve as the root of its own archive scope. */
-export function agentForest(snapshot: AgentEntry[], serverId?: string, anchor?: string) {
-  return ancestry<{
-    roots: number[];
-    entries: { listed: boolean; child: boolean; working: boolean; sole: boolean; owner: number; depth: number }[];
-    hidden: string[];
-  }>(snapshot.map(({ agent }) => ({
-    id: agent.id,
-    parent: agent.id !== anchor && childAgent(agent, serverId) ? label(agent, "paseo.parent-agent-id") : "",
-    workspace: String(agent.workspaceId ?? ""), orchestrated: !!label(agent, ORCHESTRATED_LABEL),
-    status: String(agent.status ?? ""), created: atOf(agent.createdAt),
-  })));
-}
-
 /** A parent label can outlive its agent, or name one on another host. */
 function liveParent(
   agent: AgentRecord,
@@ -66,6 +49,29 @@ function liveParent(
   if (!childAgent(agent, serverId)) return undefined;
   const parent = byId.get(label(agent, "paseo.parent-agent-id"))?.agent;
   return parent?.id === agent.id ? undefined : parent;
+}
+
+/** A cycle has no ancestor to list. Break it at a stable id in this snapshot
+ * only, so its other members and their descendants still nest normally. */
+function breakParentCycles(byId: Map<string, AgentEntry>, serverId?: string) {
+  const checked = new Set<string>();
+  for (const { agent } of byId.values()) {
+    if (checked.has(agent.id) || !childAgent(agent, serverId)) continue;
+    const path = new Set<string>();
+    let at: AgentRecord | undefined = agent;
+    while (at && !checked.has(at.id)) {
+      path.add(at.id);
+      checked.add(at.id);
+      at = liveParent(at, byId, serverId);
+    }
+    if (!at || !path.has(at.id)) continue;
+    const ids = [...path];
+    const id = ids.slice(ids.indexOf(at.id)).sort()[0];
+    const entry = byId.get(id)!;
+    const labels = { ...entry.agent.labels };
+    delete labels["paseo.parent-agent-id"];
+    byId.set(id, { ...entry, agent: { ...entry.agent, labels } });
+  }
 }
 
 /** Only a live local parent can own a subagent. With one, only unmarked
@@ -186,9 +192,20 @@ export function hostRows(input: {
   for (const [id, e] of byId)
     if (label(e.agent, FORK_LABEL) || backgroundHelperAgent(e.agent))
       byId.delete(id);
-  const snapshot = [...byId.values()];
-  const tree = agentForest(snapshot, input.serverId);
-  const entries = tree.roots.map(i => snapshot[i]);
+  breakParentCycles(byId, input.serverId);
+  const entries = [...byId.values()].filter((e) =>
+    rootAgent(e.agent, byId, input.serverId),
+  );
+  // Agents with a subagent (at any depth) running, as the Paseo app shows them working.
+  const busy = new Set<string>();
+  for (const e of byId.values()) {
+    if (!/running|starting/.test(String(e.agent.status))) continue;
+    let parent = liveParent(e.agent, byId, input.serverId);
+    while (parent && !busy.has(parent.id)) {
+      busy.add(parent.id);
+      parent = liveParent(parent, byId, input.serverId);
+    }
+  }
   // Each listed agent's subagents, as the Paseo app's subagent dropdown
   // lists them (running and finished, until archived): its own provider
   // subagents, plus hidden daemon subagents (and theirs) whose nearest listed
@@ -214,10 +231,13 @@ export function hostRows(input: {
           : row,
       );
   for (const id of listed) add(id, provider(id));
-  for (const [i, e] of snapshot.entries()) {
-    const placement = tree.entries[i];
-    if (placement.listed) continue;
-    const owner = snapshot[placement.owner].agent.id;
+  for (const e of byId.values()) {
+    if (listed.has(e.agent.id)) continue;
+    let ancestor = liveParent(e.agent, byId, input.serverId);
+    while (ancestor && !listed.has(ancestor.id))
+      ancestor = liveParent(ancestor, byId, input.serverId);
+    if (!ancestor) continue;
+    const owner = ancestor.id;
     const direct = label(e.agent, "paseo.parent-agent-id");
     const detail = [
       e.agent.provider,
@@ -250,20 +270,36 @@ export function hostRows(input: {
       ...provider(e.agent.id, e.agent.id),
     ]);
   }
-  const agents = tree.roots.map(index => {
-    const e = snapshot[index];
-    const placement = tree.entries[index];
+  // Unarchived agents only: running, then idle, newest first.
+  const rank = (e: AgentEntry) =>
+    e.agent.status === "running" ? 0 : e.agent.status === "idle" ? 1 : 2;
+  entries.sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      atOf(b.agent.createdAt) - atOf(a.agent.createdAt) ||
+      String(a.agent.id).localeCompare(String(b.agent.id)),
+  );
+  // As the Paseo app names a chat: its workspace's title. Only for an agent
+  // alone there, so agents sharing a workspace stay told apart.
+  const shared = new Map<string, number>();
+  for (const e of entries)
+    if (e.agent.workspaceId)
+      shared.set(
+        e.agent.workspaceId,
+        (shared.get(e.agent.workspaceId) ?? 0) + 1,
+      );
+  const agents = entries.map((e) => {
     const row = agentRow(e.agent, e.project);
     const projectId = placeAgent(row, e.project, projects, workspaces);
     const ws =
-      placement.sole
+      shared.get(row.workspaceId ?? "") === 1
         ? input.workspaces.find((w) => w?.id === row.workspaceId)
         : undefined;
     const title = typeof ws?.title === "string" ? ws.title.trim() : "";
-    const child = placement.child;
+    const child = Boolean(liveParent(e.agent, byId, input.serverId));
     const subagents = live.get(row.id);
     const subagentsRunning =
-      placement.working || Boolean(subagents?.some(runningSubagent));
+      busy.has(row.id) || Boolean(subagents?.some(runningSubagent));
     const unread = unreadAgent(e.agent, child, subagentsRunning);
     const handoffBot = handedOff(e.agent);
     return {
@@ -282,7 +318,18 @@ export function hostRows(input: {
   });
   // An orchestrated run's worktrees hold only its subagents: they're the
   // parent's, so their workspaces aren't cards of their own.
-  const subagentOnly = new Set(tree.hidden);
+  const held = new Set(entries.map((e) => String(e.agent.workspaceId ?? "")));
+  const subagentOnly = new Set(
+    [...byId.values()]
+      .filter(
+        (e) =>
+          !listed.has(e.agent.id) &&
+          label(e.agent, ORCHESTRATED_LABEL) &&
+          e.agent.workspaceId &&
+          !held.has(String(e.agent.workspaceId)),
+      )
+      .map((e) => String(e.agent.workspaceId)),
+  );
   return {
     agents,
     projects,
@@ -310,13 +357,13 @@ export const agentItems = (entries: AgentEntry[] | undefined) =>
 
 /** Only unarchived agents, including background agents, page by page. */
 export async function unarchivedAgents(
-  client: Pick<LiveClient, "fetchAgents" | "supportsBackgroundWorkspaces">,
+  client: Pick<LiveClient, "fetchAgents">,
 ) {
   const out: AgentEntry[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 100; page++) {
     const r = await client.fetchAgents({
-      filter: { includeArchived: false, ...backgroundScope(client) },
+      filter: { includeArchived: false, includeBackground: true },
       sort: [{ key: "created_at", direction: "desc" }],
       page: { limit: 200, ...(cursor ? { cursor } : {}) },
     });

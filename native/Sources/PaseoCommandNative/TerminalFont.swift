@@ -4,7 +4,7 @@ import SwiftTerm
 
 /// The terminals' font (Settings → Terminal; ⌘+ / ⌘− / ⌘0 the size), the panel's and the Files page's
 /// editors' alike, kept in the app's preferences. `family` "" is the system's monospace.
-struct TerminalFontSettings: Equatable, Codable {
+struct TerminalFontSettings: Equatable {
     var family: String
     var size: CGFloat
     /// SwiftTerm's `lineSpacing`: the cell's height as a multiple of the font's line.
@@ -50,23 +50,13 @@ struct TerminalFontSettings: Equatable, Codable {
     /// The page's change (`terminalFont`'s `set`): only the values it names, each clamped (a line height that
     /// can't work changes nothing); a family that isn't installed is the system's monospace.
     func applying(_ change: [String: Any], families: [String]) -> TerminalFontSettings {
-        struct Patch: Encodable {
-            let family: String?
-            let size, lineHeight, letterSpacing: Double?
-        }
-        struct Edit: Encodable {
-            let font: TerminalFontSettings
-            let change: Patch
-            let families: [String]
-        }
-        func number(_ key: String) -> Double? {
-            guard let v = (change[key] as? NSNumber)?.doubleValue, v.isFinite else { return nil }
-            return v
-        }
-        let patch = Patch(family: change["family"] as? String, size: number("size"),
-                          lineHeight: number("lineHeight"), letterSpacing: number("letterSpacing"))
-        let request = Edit(font: self, change: patch, families: patch.family == nil ? [] : families)
-        return (try? BloodEngine.query("kf_terminal_font", request, as: Self.self)) ?? self
+        var next = self
+        if let family = change["family"] as? String { next.family = families.contains(family) ? family : "" }
+        let number = { (key: String) in (change[key] as? NSNumber).map { CGFloat($0.doubleValue) }.flatMap { $0.isFinite ? $0 : nil } }
+        if let v = number("size") { next.size = Self.clamp(v, Self.sizes) }
+        if let v = number("lineHeight"), Self.usableLineHeight(v) { next.lineHeight = v }
+        if let v = number("letterSpacing") { next.letterSpacing = Self.clamp(v, Self.letterSpacings) }
+        return next
     }
 
     /// For the page and checks.

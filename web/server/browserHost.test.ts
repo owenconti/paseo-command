@@ -60,7 +60,7 @@ test("nothing is registered until the app's socket is open, and nothing after it
   await registered(a, "local", "srv_remote");
   assert.equal(local.browserHosts().length, 1);
   assert.equal(remote.browserHosts().length, 1);
-  assert.deepEqual(local.browserHosts()[0]!.query, { hostKind: "Kiteford", supportedCommands: COMMANDS });
+  assert.deepEqual(local.browserHosts()[0]!.query, { hostKind: "Paseo Command", supportedCommands: COMMANDS });
   await a.close();
   await until(() => !local.browserHosts().length && !remote.browserHosts().length, 5000, "released");
   assert.equal(browserHostState().connected, false);
@@ -107,7 +107,7 @@ test("the app says which commands it runs; the daemon refuses the rest itself", 
   assert.deepEqual(local.browserHosts()[0]!.query.supportedCommands, ["list_tabs", "new_tab"]);
   const refused = await local.browserExecute({ command: "snapshot", args: { browserId: "x" } });
   assert.equal(refused.error.code, "browser_unsupported");
-  assert.match(refused.error.message, /Kiteford/);
+  assert.match(refused.error.message, /Paseo Command/);
   assert.equal(a.requests().length, 0);
   await a.close();
 });

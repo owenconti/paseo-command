@@ -1,4 +1,3 @@
-import { visibleOrder } from "../../.blood/engine";
 /**
  * The crew list's order as it shows (CrewSide.tsx: its groups and sort, folded groups left out), as agent ids, while
  * it shows; null otherwise. J/K, ↑/↓ and ‹ › in main walk it then, so the next agent is the card below (the user's
@@ -31,6 +30,8 @@ export function useSideOrder() {
 /** The agents in the list's order (those it names), else (none of them known) the roster as it is. */
 export function inSideOrder<T extends { id: string }>(roster: T[], ids: string[] | null): T[] {
   if (!ids) return roster;
-  const indices = visibleOrder<number[]>({ roster: roster.map(a => a.id), shown: ids });
-  return indices.map(i => roster[i]);
+  if (!ids.length) return []; // A filtered or completely folded list has no next agent.
+  const byId = new Map(roster.map((a) => [a.id, a]));
+  const shown = ids.flatMap((id) => byId.get(id) ?? []);
+  return shown.length ? shown : roster;
 }

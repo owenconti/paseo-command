@@ -536,7 +536,7 @@ test("The PR view's controls: one height, one row, nothing wrapping, and Merge i
     await page.goto(app.url);
     await openPr(page, 42);
     const view = page.locator(".github-view");
-    await view.getByRole("button", { name: "Open linked workspace" }).waitFor();
+    await view.getByRole("button", { name: "Open Paseo agent" }).waitFor();
     await shoot("pr-blocked");
 
     // The header's actions: one row, one height, none wrapping.
@@ -547,7 +547,7 @@ test("The PR view's controls: one height, one row, nothing wrapping, and Merge i
         .map((b) => ({ name: b.getAttribute("aria-label") ?? b.textContent!.trim(), top: Math.round(b.getBoundingClientRect().top), height: Math.round(b.getBoundingClientRect().height), wraps: b.scrollWidth > b.clientWidth + 1 || getComputedStyle(b).whiteSpace !== "nowrap" })),
     );
     const names = boxes.map((b) => b.name);
-    for (const n of ["Open linked workspace", "Review", "Auto-merge", "Choose how it merges", "More actions for this pull request"]) assert.ok(names.includes(n), `${n} in ${names}`);
+    for (const n of ["Open Paseo agent", "Review", "Auto-merge", "Choose how it merges", "More actions for this pull request"]) assert.ok(names.includes(n), `${n} in ${names}`);
     assert.equal(new Set(boxes.map((b) => b.height)).size, 1, JSON.stringify(boxes));
     assert.equal(new Set(boxes.map((b) => b.top)).size, 1, JSON.stringify(boxes));
     assert.deepEqual(boxes.filter((b) => b.wraps), []);

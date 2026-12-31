@@ -1,10 +1,9 @@
-import { pages } from "../.blood/engine";
 import { useEffect, useState } from "react";
 import { closeSettings } from "./settingsStore";
 import { openAppLink } from "./appLinks";
 import { askAppMode, configureAppIntegrations, macApp, postAppMenu } from "./worldBridge";
 import { useIntegrations } from "./integrationSettings";
-import { type Integrations } from "./integrations";
+import { activityEnabled, type Integrations } from "./integrations";
 
 /** What stands in the map's place in the macOS app (its mode bar's tabs):
  * Command (its crew list with the Bots above the sessions, and the open conversation), or what the page draws itself: GitHub (pull requests), Activity (GitHub and
@@ -19,17 +18,12 @@ const TABS = ["command", "github", "activity"] as const;
 const MODES: AppMode[] = [...TABS, "settings"];
 
 /** The page's tabs whose integration is on. */
-function applicationPages(i: Integrations, requested: AppMode = "command") {
-  return pages<{ tabs: AppMode[]; current: AppMode }>({ github: !!i.github, linear: !!i.linear, requested });
-}
+export const appTabs = (i: Integrations) => ({ github: i.github, activity: activityEnabled(i) });
 
-export const appTabs = (i: Integrations) => {
-  const { tabs } = applicationPages(i);
-  return { github: tabs.includes("github"), activity: tabs.includes("activity") };
-};
-
+/** The mode bar's tabs shown, in its order: ⌘` steps through them, ⌘1…⌘3 pick one. */
 export function shownModes(i: Integrations): AppMode[] {
-  return applicationPages(i).tabs;
+  const tabs = appTabs(i);
+  return TABS.filter((mode) => mode === "command" || tabs[mode]);
 }
 
 /** A tab's ⌘ key, by its place among those shown (macOS app only). */
@@ -73,5 +67,6 @@ export function useAppMode(): AppMode {
       window.removeEventListener("paseo:link", link);
     };
   }, []);
-  return applicationPages(integrations, mode).current;
+  const tabs = appTabs(integrations);
+  return mode === "github" || mode === "activity" ? (tabs[mode] ? mode : "command") : mode;
 }

@@ -17,7 +17,7 @@ for (const [path, row] of Object.entries(json('web/package-lock.json').packages)
     .filter(file => file.isFile() && isNotice(file.name))
     .map(file => ({ file: file.name, text: read(join(dir, file.name)) }));
   if (pkg.name.startsWith('@getpaseo/'))
-    texts = [{ file: 'upstream LICENSE (v0.23.2)', text: read('licenses/paseo.txt') }];
+    texts = [{ file: 'upstream LICENSE (v0.13.2)', text: read('licenses/paseo.txt') }];
   if (!texts.length && pkg.name.startsWith('@esbuild/'))
     texts = [{ file: 'esbuild/LICENSE.md', text: read('web/node_modules/esbuild/LICENSE.md') }];
   if (!texts.length && pkg.name.startsWith('@rollup/'))
@@ -38,6 +38,9 @@ for (const pin of json('native/Package.resolved').pins) {
   const texts = readdirSync(dir, { withFileTypes: true })
     .filter(file => file.isFile() && isNotice(file.name))
     .map(file => ({ file: file.name, text: read(join(dir, file.name)) }));
+  // fastdom and strictdom distribute their MIT text in README.md rather than a separate LICENSE.
+  if (!texts.length && ['fastdom', 'strictdom'].includes(pkg.name))
+    texts = [{ file: 'README.md (License)', text: read(join(dir, 'README.md')).split('## License')[1].trim() }];
   if (!texts.length) throw new Error(`No license text for ${pin.identity}`);
   entries.push({ name: `${pin.identity} ${pin.state.version}`, license: ['swiftterm', 'sparkle'].includes(pin.identity) ? 'MIT' : 'Apache-2.0', texts });
 }
@@ -45,12 +48,6 @@ for (const file of readdirSync('web/src/themes/fonts').filter(file => file.endsW
   entries.push({ name: basename(file, '-OFL.txt'), license: 'OFL-1.1', texts: [{ file, text: read(join('web/src/themes/fonts', file)) }] });
 // The terminal's icon fallback, Nerd Fonts' symbols-only font (native/fonts, release v3.5.1).
 entries.push({ name: 'Symbols Nerd Font Mono 3.5.1', license: 'MIT', texts: [{ file: 'LICENSE (ryanoasis/nerd-fonts)', text: read('licenses/nerd-fonts-symbols.txt') }] });
-// The WebAssembly core statically links the pinned compiler's standard library.
-const blood = read('blood/package.blood').match(/toolchain:\s*"([^"]+)"/)[1];
-entries.push({ name: 'Blood ' + blood, license: 'MIT', texts: [
-  { file: 'LICENSE', text: read('licenses/blood/LICENSE') },
-  { file: 'UNICODE-LICENSE.txt', text: read('licenses/blood/UNICODE-LICENSE.txt') },
-] });
 // The Node runtime bundled in the app (native/node-version.json).
 entries.push({ name: `node ${json('native/node-version.json').version}`, license: 'MIT', texts: [{ file: 'LICENSE', text: read('licenses/node.txt') }] });
 
@@ -59,19 +56,14 @@ const header = `# Third-party notices
 
 These components keep their own licenses. The project's MIT license does not
 replace them. This inventory includes installed web runtime dependencies, resolved
-Swift packages, the Blood standard library, Node and fonts for this build platform.
-The signed Mac bundle also contains the standalone daemon in Resources/daemon.
-Its notices.json lists package versions, sources and license files shipped there.
-Supplemental texts for the OpenCode SDK, sherpa-onnx and Microsoft ONNX Runtime
-are in licenses/runtime/ and Resources/daemon/licenses/ in the app.
-The complete Blood toolchain notices are in licenses/blood/ and Resources/blood/. Optional binaries for
+Swift packages, the bundled Node runtime, and bundled fonts for this build platform. Optional binaries for
 other platforms and development-only packages are not bundled in this inventory;
 their distributions supply their own notices.
 
 Regenerate with \`node scripts/third-party-notices.mjs\` after installing dependencies
-and building the native target. Some npm packages omit the full license text. The
-Apache-2.0 license is retained from the matching upstream v0.23.2 release:
-https://github.com/getpaseo/paseo/blob/v0.23.2/LICENSE (also \`licenses/paseo.txt\`).
+and building the native target. Paseo's npm packages omit license metadata; the
+Apache-2.0 license is retained from the matching upstream v0.13.2 release:
+https://github.com/getpaseo/paseo/blob/v0.13.2/LICENSE (also \`licenses/paseo.txt\`).
 
 The app uses provider names and marks to identify integrations. These remain the
 property of their owners; no endorsement or trademark permission is implied.

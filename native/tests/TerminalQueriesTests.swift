@@ -63,17 +63,6 @@ assert(TerminalQueryFilter.isReply(bytes("\(esc)[?65;1c")[...]) && TerminalQuery
 assert(TerminalQueryFilter.isReply(bytes("\(esc)[4;100;200t")[...]) && TerminalQueryFilter.isReply(bytes("\(esc)P>|SwiftTerm\(st)")[...]))
 for key in ["a", "\(esc)[A", "\(esc)OP", "\(esc)[<0;3;4M", "\r", "\(esc)[200~paste"] { assert(!TerminalQueryFilter.isReply(bytes(key)[...]), key.debugDescription) }
 
-// A query that starts in replay belongs to that replay, even when its
-// final byte comes after the daemon switches the connection to live.
-do {
-    var f = TerminalQueryFilter()
-    assert(f.filter(bytes("\(esc)[>"), replay: true).bytes.isEmpty)
-    let live = f.filter(bytes("c\(esc)[>c"), replay: false)
-    assert(live.queries == [0] && live.removed == 1 && live.bytes == bytes("\(esc)[>c"))
-    let arbitrary: [UInt8] = [0, 0xff, 27, 91, 99, 0x80, 27, 91, 65]
-    assert(f.filter(arbitrary, replay: false).bytes == [0, 0xff, 0x80, 27, 91, 65])
-}
-
 // ── With SwiftTerm: what it would send back ──
 final class Probe: NSObject, TerminalViewDelegate {
     let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 640, height: 240))

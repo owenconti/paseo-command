@@ -119,37 +119,3 @@ describe("the live connection's quiet check", () => {
     assert.ok(d.sinceMessage >= 0 && d.sinceMessage < 1000);
   }));
 });
-
-import { applyPatch, applyRead, applyReset, emptyFleet, rowsOf } from "./live";
-
-describe("Blood live view", () => {
-  it("fences stale reads, including a registry that cannot yet drop a host", () => {
-    const state = emptyFleet();
-    applyReset(state, {
-      data: { agents: { local: [agent("a", "working")], remote: [{ ...agent("b", "working"), host: "remote" }] },
-        hosts: { "": [{ serverId: "remote" }] } },
-      revs: { agents: { local: 9, remote: 4 }, hosts: { "": 30 } },
-    });
-    assert.equal(applyRead(state, "agents", [agent("a", "old")], { local: 8, "*": 29 }), false);
-    assert.equal(rowsOf(state, "agents").length, 2);
-    assert.equal(rowsOf(state, "agents")[0].state, "working");
-    assert.equal(applyRead(state, "agents", [], { local: 11, "*": 30 }), true);
-    assert.equal(rowsOf(state, "agents").length, 0);
-    assert.equal(state.groups.agents.has("remote"), false);
-  });
-
-  it("preserves row identity and prevents duplicate remove/upsert and order entries", () => {
-    const state = emptyFleet();
-    const original = agent("original", "running");
-    applyReset(state, { data: { agents: { local: [original, agent("a", "working")] } } });
-    const change = { resource: "agents", host: "local", rev: 5, remove: ["a"],
-      upsert: [agent("a", "idle"), agent("a", "new")] };
-    assert.ok(applyPatch(state, change));
-    assert.deepEqual(rowsOf(state, "agents").map(a => a.id), ["original", "a"]);
-    assert.strictEqual(rowsOf(state, "agents")[0], original);
-    assert.equal(rowsOf(state, "agents")[1].state, "new");
-    assert.ok(!applyPatch(state, { ...change, rev: 4, order: ["a"] }));
-    assert.ok(applyPatch(state, { ...change, rev: 6, order: ["a", "gone", "original", "a"] }));
-    assert.deepEqual(rowsOf(state, "agents").map(a => a.id), ["a", "original"]);
-  });
-});

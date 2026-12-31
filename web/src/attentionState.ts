@@ -1,4 +1,3 @@
-import { notification, preferTurn, retention } from "../.blood/engine";
 /**
  * Pure pieces of the attention state that every open tab shares.
  *
@@ -63,7 +62,7 @@ export function mergeFinished(a: Finished, b: Finished): Finished {
   for (const [id, c] of Object.entries(b)) {
     const cur = a[id];
     const better =
-      !cur || preferTurn(c.turn, c.at, cur.turn, cur.at);
+      !cur || c.turn > cur.turn || (c.turn === cur.turn && c.at < cur.at);
     if (!better) continue;
     out ??= { ...a };
     out[id] = c;
@@ -137,17 +136,30 @@ export function prune(
   limits = LIMITS,
 ): AttentionState {
   const { finished, seen } = state;
-  const ids = [...new Set([...Object.keys(finished), ...Object.keys(seen)])];
-  const kept = retention<{ index: number; missing?: number }[]>({
-    now, cap: limits.cap, age: limits.maxAge, absence: limits.missingAge,
-    entries: ids.map(id => ({
-      latest: Math.max(finished[id]?.at ?? -Infinity, finished[id]?.turn ?? -Infinity, seen[id] ?? -Infinity),
-      missing: state.missing[id], present: live ? Number(live.has(id)) : -1,
-    })),
-  });
-  const keep = new Set(kept.map(row => ids[row.index]));
-  const missing: Missing = Object.fromEntries(kept.flatMap(row =>
-    row.missing === undefined ? [] : [[ids[row.index], row.missing]]));
+  const ids = new Set([...Object.keys(finished), ...Object.keys(seen)]);
+  const missing: Missing = {};
+  for (const id of ids) {
+    const since = state.missing[id];
+    if (live) {
+      if (!live.has(id)) missing[id] = since ?? now;
+    } else if (since !== undefined) missing[id] = since;
+  }
+  const latest = (id: string) =>
+    Math.max(
+      finished[id]?.at ?? -Infinity,
+      finished[id]?.turn ?? -Infinity,
+      seen[id] ?? -Infinity,
+    );
+  const keep = new Set(
+    [...ids]
+      .filter((id) => now - latest(id) <= limits.maxAge)
+      .filter(
+        (id) =>
+          missing[id] === undefined || now - missing[id] <= limits.missingAge,
+      )
+      .sort((a, b) => latest(b) - latest(a))
+      .slice(0, limits.cap),
+  );
   const pick = <T>(map: Record<string, T>): Record<string, T> =>
     Object.keys(map).every((id) => keep.has(id))
       ? map
@@ -386,18 +398,23 @@ export class Notifier {
    * other tabs can learn of the delivery.
    */
   private decide(ev: AttentionEvent): boolean | null {
-    if (this.stopped) return null;
-    // These facts can change while a tab waits for the lock. Sample them
-    // together immediately before recording and delivering its event.
-    const decision = notification<"skip" | "record" | "notify">({
-      delivered: this.delivered(ev.key), relevant: this.deps.relevant(ev),
-      acknowledged: this.deps.acknowledged(ev), watched: this.watched(ev.agentId),
-      ledger: this.ledgerOk, earlier: ev.turn !== undefined && ev.turn < (this.deps.startedAt ?? -Infinity),
-    });
-    if (decision === "skip") return null;
+    if (this.stopped || this.delivered(ev.key)) return null;
+    // Waiting for the lock doesn't extend relevance: check against now.
+    if (!this.deps.relevant(ev)) return null;
+    if (!this.confirmable(ev)) return null;
     const told = this.record(ev.key);
-    if (decision === "notify") this.deps.deliver(ev);
+    if (!this.deps.acknowledged(ev) && !this.watched(ev.agentId))
+      this.deps.deliver(ev);
     return told;
+  }
+
+  /**
+   * Whether this tab can rule out an earlier delivery of the event: always,
+   * unless the ledger is failing and the completion's turn predates the tab.
+   */
+  private confirmable(ev: AttentionEvent) {
+    if (this.ledgerOk || ev.turn === undefined) return true;
+    return ev.turn >= (this.deps.startedAt ?? -Infinity);
   }
 
   private delivered(key: string) {

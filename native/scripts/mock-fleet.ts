@@ -208,8 +208,7 @@ const server = createServer((req, res) => {
     res.statusCode = status;
     return res.end(JSON.stringify(body));
   }
-  const pathname = url.pathname === "/landing/" ? "/landing/index.html" : url.pathname;
-  let file = normalize(join(dist, decodeURIComponent(pathname)));
+  let file = normalize(join(dist, decodeURIComponent(url.pathname)));
   if (!file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory()) file = join(dist, "index.html");
   res.setHeader("content-type", TYPES[extname(file)] ?? "application/octet-stream");
   createReadStream(file).pipe(res);

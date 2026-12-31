@@ -1,4 +1,3 @@
-import { baseText as reverse } from "../../.blood/engine";
 import type { DiffFile } from "../github/types";
 
 /**
@@ -9,26 +8,29 @@ import type { DiffFile } from "../github/types";
  * binary) can't be rebuilt.
  */
 export function baseText(current: string, file: Pick<DiffFile, "isNew" | "isDeleted" | "hunks" | "status" | "additions" | "deletions">): string | null {
-  // Intern by exact string identity. No source text goes into the model
-  // and no hash comparison can confuse a stale hunk for a current one.
-  const ids = new Map<string, number>();
-  const values: string[] = [];
-  const id = (text: string) => {
-    const existing = ids.get(text);
-    if (existing !== undefined) return existing;
-    const next = values.push(text) - 1;
-    ids.set(text, next);
-    return next;
-  };
-  const restored = reverse<number[] | null>({
-    current: current.split("\n").map(id),
-    added: file.isNew,
-    changed: !!(file.additions || file.deletions),
-    unavailable: !!file.status && file.status !== "ok",
-    hunks: file.hunks.map(h => ({
-      start: h.newStart, count: h.newCount,
-      lines: h.lines.map(line => ({ kind: line.type, id: id(line.content) })),
-    })),
-  });
-  return restored && restored.map(i => values[i]).join("\n");
+  if (file.isNew) return "";
+  if (file.status && file.status !== "ok") return null;
+  if (!file.hunks.length) return file.additions || file.deletions ? null : current;
+  const lines = current.split("\n");
+  const out: string[] = [];
+  let at = 0;
+  const hunks = [...file.hunks].sort((a, b) => a.newStart - b.newStart);
+  for (const h of hunks) {
+    // A hunk adding nothing to the new side names the line before its place.
+    const start = h.newCount === 0 ? h.newStart : h.newStart - 1;
+    if (start < at || start > lines.length) return null;
+    while (at < start) out.push(lines[at++]);
+    for (const line of h.lines) {
+      if (line.type === "header") continue;
+      if (line.type === "remove") {
+        out.push(line.content);
+        continue;
+      }
+      if (at >= lines.length || lines[at] !== line.content) return null;
+      if (line.type === "context") out.push(line.content);
+      at++;
+    }
+  }
+  while (at < lines.length) out.push(lines[at++]);
+  return out.join("\n");
 }

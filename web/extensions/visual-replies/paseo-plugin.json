@@ -1,6 +1,0 @@
-{
-  "id": "visual-replies",
-  "name": "Kiteford visual replies",
-  "description": "Show interactive pages and point to files and changes inside an agent’s workspace.",
-  "requirements": { "paseo": ">=0.23.2" }
-}

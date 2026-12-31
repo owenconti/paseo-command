@@ -57,7 +57,7 @@ test("only the release app offers access over Tailscale", async () => {
   process.env.PASEO_COMMAND_FLAVOR = "dev";
   fakeTailscale();
   assert.equal(tailnetStatus().available, false);
-  await assert.rejects(setTailnet(true), /Only the installed Kiteford/);
+  await assert.rejects(setTailnet(true), /Only the installed Paseo Command/);
   assert.deepEqual(calls, []);
 });
 

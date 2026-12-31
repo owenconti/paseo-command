@@ -1,4 +1,3 @@
-import { contract, parseName } from "./engine/contracts";
 import { useSyncExternalStore } from "react";
 import { api, errorMessage } from "./api";
 import { sameHost } from "./types";
@@ -16,7 +15,7 @@ import { soundEvent } from "./soundCues";
  */
 
 /** The longest name the server accepts (the daemon's agent title limit). */
-export const MAX_NAME = contract.maxName;
+export const MAX_NAME = 200;
 
 export type RenameKind = "agent" | "workspace" | "project" | "fork";
 type Override = { name: string; saved: boolean; at: number };
@@ -42,7 +41,7 @@ const subscribe = (l: () => void) => {
 const keyOf = (kind: RenameKind, key: string) => `${kind}|${key}`;
 
 /** A name as the server will store it: trimmed, inner whitespace collapsed. */
-export const cleanName = (name: string) => parseName(name).name;
+export const cleanName = (name: string) => name.replace(/\s+/g, " ").trim();
 
 /** The renames shown now; re-renders when one starts, settles or is
  *  rolled back, or a "Rename…" is asked for. */
@@ -212,8 +211,7 @@ export async function rename(
   if (!clean) return false;
   const k = keyOf(target.kind, target.key);
   const previous = overrides.get(k);
-  const attempt = { name: clean, saved: false, at: Date.now() };
-  overrides.set(k, attempt);
+  overrides.set(k, { name: clean, saved: false, at: Date.now() });
   changed();
   try {
     const result = await api<{ name?: string }>(
@@ -221,7 +219,7 @@ export async function rename(
       { name: clean, ...(target.host ? { host: target.host } : {}) },
     );
     // A later rename of the same thing takes over.
-    if (overrides.get(k) === attempt)
+    if (overrides.get(k)?.name === clean)
       overrides.set(k, {
         name: result?.name || clean,
         saved: true,
@@ -230,11 +228,10 @@ export async function rename(
     changed();
     return true;
   } catch (error) {
-    // The same name can be chosen again after an intervening edit.
-    // Only the exact outstanding request may roll back that edit.
-    if (overrides.get(k) !== attempt) return false;
-    if (previous?.saved) overrides.set(k, previous);
-    else overrides.delete(k);
+    if (overrides.get(k)?.name === clean) {
+      if (previous?.saved) overrides.set(k, previous);
+      else overrides.delete(k);
+    }
     changed();
     // A rename that works is quiet (the new name shows); one refused fails audibly.
     soundEvent("actionFailed");

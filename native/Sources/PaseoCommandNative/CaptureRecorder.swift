@@ -234,25 +234,23 @@ final class CaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         microphone?.stop()
         if let stream { try? await stream.stopCapture() }
         stream = nil
-        // Drain the frame queue before finishing. No new samples are admitted
-        // once stopped is set, so the writer now belongs to this task alone.
-        let recording = queue.sync { () -> (AVAssetWriter, Double)? in
-            guard !stopped else { return nil }
-            stopped = true
-            guard let writer, let input, writer.status == .writing, let firstFrame else {
-                if writer?.status == .writing { writer?.cancelWriting() }
-                return nil
+        return await withCheckedContinuation { (done: CheckedContinuation<Double?, Never>) in
+            queue.async {
+                self.stopped = true
+                guard let writer = self.writer, let input = self.input, writer.status == .writing, let first = self.firstFrame else {
+                    if self.writer?.status == .writing { self.writer?.cancelWriting() }
+                    return done.resume(returning: nil)
+                }
+                // The file lasts until now, though the screen may not have changed since its last frame.
+                let now = CMClockGetTime(CMClockGetHostTimeClock())
+                input.markAsFinished()
+                self.audio?.markAsFinished()
+                writer.endSession(atSourceTime: now)
+                writer.finishWriting {
+                    done.resume(returning: writer.status == .completed ? now.seconds - first : nil)
+                }
             }
-            let now = CMClockGetTime(CMClockGetHostTimeClock())
-            input.markAsFinished()
-            audio?.markAsFinished()
-            writer.endSession(atSourceTime: now)
-            self.writer = nil
-            return (writer, now.seconds - firstFrame)
         }
-        guard let (writer, duration) = recording else { return nil }
-        await writer.finishWriting()
-        return writer.status == .completed ? duration : nil
     }
 
     /// Stops without keeping anything.

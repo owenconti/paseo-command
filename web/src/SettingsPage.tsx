@@ -1,7 +1,5 @@
-import { ProviderSetup, type ProviderCatalog } from "./ProviderSetup";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, Bot, ChevronDown, FileCode2, Globe, Network, Plug, Server, SquareTerminal, Volume2, X } from "lucide-react";
-import { LocalDaemonSettings } from "./LocalDaemonSettings";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Bell, Bot, ChevronDown, FileCode2, Globe, Network, Plug, SquareTerminal, Volume2, X } from "lucide-react";
 import { remotePage, setTailnetOn, useTailnet } from "./tailnetStore";
 import { copyText } from "./nativePlatform";
 import { setBrowserFollows, setBrowserTools, useBrowserFollows, useBrowserTools } from "./browser/settings";
@@ -37,7 +35,6 @@ const SECTIONS = [
   { id: "new-agent", label: "New agent", icon: <Bot size={14} aria-hidden="true" /> },
   { id: "files", label: "Files", icon: <FileCode2 size={14} aria-hidden="true" /> },
   { id: "terminal", label: "Terminal", icon: <SquareTerminal size={14} aria-hidden="true" /> },
-  { id: "runtime", label: "Local daemon", icon: <Server size={14} aria-hidden="true" /> },
   { id: "tailscale", label: "Tailscale", icon: <Network size={14} aria-hidden="true" /> },
 ] as const;
 type Section = (typeof SECTIONS)[number]["id"];
@@ -57,15 +54,9 @@ const SIDEBAR = { default: 220, min: 180, max: 360 };
  * beside it under its own heading.
  */
 export function SettingsPage({
-  localDaemon = false,
-  copyDaemonStatus,
-  localProviders,
   notifications,
   onNotifications,
 }: {
-  localDaemon?: boolean;
-  copyDaemonStatus?: () => void;
-  localProviders: ProviderCatalog;
   notifications: string;
   onNotifications: () => void;
 }) {
@@ -83,7 +74,6 @@ export function SettingsPage({
   const sections = SECTIONS.filter(
     (s) =>
       (s.id !== "notifications" || notifications !== "unsupported") &&
-      (s.id !== "runtime" || localDaemon) &&
       (s.id !== "tailscale" || !!tailnet.status?.available),
   );
   const [section, setSectionState] = useState<Section>(() => {
@@ -108,15 +98,18 @@ export function SettingsPage({
   // page: on its section in the sidebar, or on the asked integration's key editor.
   useEffect(() => {
     // A section of its own (not an integration's key).
-    const sectionId = SECTIONS.find(s => s.id === request.target)?.id;
-    if (sectionId) setSection(sectionId);
+    const terminal =
+      request.target === "terminal" || request.target === "browser" || request.target === "files" || request.target === "tailscale"
+        ? request.target
+        : null;
+    if (terminal) setSection(terminal);
     else if (request.target) setSectionState("integrations");
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
     // The page may still be appearing. (Timers, not animation frames: a hidden native window draws none.)
     const attempt = () => {
-      const target = sectionId
-        ? page.current?.querySelector<HTMLElement>(`[data-section="${sectionId}"]`)
+      const target = terminal
+        ? page.current?.querySelector<HTMLElement>(`[data-section="${terminal}"]`)
         : request.target
         ? page.current?.querySelector<HTMLElement>(
             `[data-integration="${request.target}"] input[type=password], [data-integration="${request.target}"] .api-key-actions button`,
@@ -141,17 +134,6 @@ export function SettingsPage({
     return () => window.removeEventListener("keydown", key);
   }, []);
   const shown = sections.find((s) => s.id === section) ?? sections[0]!;
-  // On phones the sections are a horizontal strip. Keep the current one
-  // visible when arriving from the palette and when rotating the screen.
-  useLayoutEffect(() => {
-    const compact = window.matchMedia("(max-width: 720px)");
-    const reveal = () => {
-      if (compact.matches) first.current?.scrollIntoView({ block: "nearest", inline: "center" });
-    };
-    reveal();
-    compact.addEventListener("change", reveal);
-    return () => compact.removeEventListener("change", reveal);
-  }, [shown.id]);
   const percent = Math.round(settings.volume * 100);
   const musicStatus = !music.enabled
     ? "Streams laut.fm's lofi station"
@@ -228,7 +210,7 @@ export function SettingsPage({
             <span className="page-head-name">{shown.label}</span>
           </h2>
         </header>
-        <div className="settings-page-body" key={shown.id}>
+        <div className="settings-page-body">
           {shown.id === "sound" && (
             <SettingsGroup>
               <SwitchRow
@@ -305,35 +287,18 @@ export function SettingsPage({
               {macApp() ? <TerminalSettings /> : null}
             </SettingsGroup>
           )}
-          {shown.id === "runtime" && (
-            <>
-              {copyDaemonStatus && (
-                <SettingsGroup>
-                  <div className="settings-row presets-setting">
-                    <span className="settings-row-text">
-                      <b>Command line</b>
-                      <small>Check the private daemon’s status in Terminal with the included CLI.</small>
-                    </span>
-                    <button className="secondary" onClick={copyDaemonStatus}>Copy status command</button>
-                  </div>
-                </SettingsGroup>
-              )}
-              <LocalDaemonSettings />
-            </>
-          )}
           {shown.id === "tailscale" && (
-            <SettingsGroup note="Open Kiteford from your phone or another computer on your tailnet. The app has no login of its own: only your own Tailscale login is let in, over HTTPS, and only while this Mac's Kiteford runs. The terminal and the agent's browser stay the Mac app's.">
+            <SettingsGroup note="Open Paseo Command from your phone or another computer on your tailnet. The app has no login of its own: only your own Tailscale login is let in, over HTTPS, and only while this Mac's Paseo Command runs. The terminal and the agent's browser stay the Mac app's.">
               <TailscaleSettings />
             </SettingsGroup>
           )}
           {shown.id === "new-agent" && (
             <SettingsGroup>
-              <ProviderSetup catalog={localProviders} settings />
               <PresetsSetting />
               <div className="settings-row presets-setting profiles-setting">
                 <span className="settings-row-text">
                   <b>Agent profiles</b>
-                  <small>Save the provider, model, reasoning effort and mode for a new agent.</small>
+                  <small>Paseo’s named launch settings: provider, model, thinking and mode</small>
                 </span>
                 <button className="secondary" onClick={() => openProfileEditor()}>
                   Edit profiles…
@@ -580,13 +545,13 @@ function BoardBrowserSettings() {
     <>
       <SwitchRow
         title="Agents’ browser tools open tabs here"
-        description={`Each agent can open and control tabs beside its conversation. Press B to show its browser. Enable browser tools on the daemon first. Tabs use a separate login store. Remote agents cannot open this Mac’s local addresses.${state ? ` ${state}` : ""}`}
+        description={`Each agent has a browser of its own beside its conversation on Crew (B, or Browser above its message box). With this on, Paseo’s browser tools (browser_new_tab, browser_snapshot, browser_click…) open and drive tabs in the calling agent’s browser, instead of the Paseo app’s. The daemon’s browser tools must be on. Its pages keep logins of their own, apart from your browser’s; an agent on another host can’t open this Mac’s own addresses.${state ? ` ${state}` : ""}`}
         checked={tools}
         onChange={setBrowserTools}
       />
       <SwitchRow
         title="Show the browser when its agent opens a tab"
-        description="Show new tabs beside the open conversation. Turn this off to see a count on the Browser button instead."
+        description="While an agent's conversation is open on Crew, a tab it opens shows beside it at once. Off, its Browser button counts it."
         checked={follows}
         onChange={setBrowserFollows}
       />
@@ -594,7 +559,7 @@ function BoardBrowserSettings() {
   );
 }
 
-/** Settings → Tailscale: Kiteford served on your tailnet, for your own login only. */
+/** Settings → Tailscale: Paseo Command served on your tailnet, for your own login only. */
 function TailscaleSettings() {
   const { status, busy } = useTailnet();
   const [copied, setCopied] = useState(false);
@@ -610,7 +575,7 @@ function TailscaleSettings() {
   return (
     <>
       <SwitchRow
-        title="Open Kiteford on your tailnet"
+        title="Open Paseo Command on your tailnet"
         description={description}
         live
         checked={status.enabled}

@@ -5,7 +5,6 @@
  * the app answers each, and ⌘+ / ⌘− / ⌘0 in a terminal, with `paseo:terminal-font`. In a browser there is none.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { lineHeight, terminalFont } from "../.blood/engine";
 import { askAppTerminalFont, macApp, postAppTerminalFont } from "./worldBridge";
 
 export type TerminalFontValues = { family: string; size: number; lineHeight: number; letterSpacing: number };
@@ -19,26 +18,13 @@ export type TerminalFont = TerminalFontValues & {
 let font: TerminalFont | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
-let revision = -1;
 let listening = false;
 function listen() {
   if (listening || typeof window === "undefined") return;
   listening = true;
   window.addEventListener("paseo:terminal-font", (event) => {
-    const detail = (event as CustomEvent).detail as (Partial<TerminalFont> & { revision?: number }) | null;
+    const detail = (event as CustomEvent).detail as Partial<TerminalFont> | null;
     if (!detail || typeof detail.size !== "number") return;
-    if (typeof detail.revision === "number") {
-      if (detail.revision <= revision) {
-        // The inventory requested on mount may have arrived late. Take only
-        // the inventory, never an older zoom or slider position.
-        if (font && detail.families && !font.families.length) {
-          font = { ...font, families: detail.families };
-          emit();
-        }
-        return;
-      }
-      revision = detail.revision;
-    }
     // A change's answer leaves the families out; the ones asked for stay.
     font = { ...(font ?? { families: [] }), ...detail } as TerminalFont;
     emit();
@@ -62,12 +48,7 @@ export function useTerminalFont(): TerminalFont | null {
 /** Change some of the values; the app clamps them (refusing a line height that can't work), applies them to every terminal and answers. */
 export function setTerminalFont(change: Partial<TerminalFontValues>) {
   if (font) {
-    const { family, size, lineHeight, letterSpacing } = font;
-    const next = terminalFont<TerminalFontValues>({
-      font: { family, size, lineHeight, letterSpacing }, change,
-      families: change.family === undefined ? [] : font.families,
-    });
-    font = { ...font, ...next };
+    font = { ...font, ...change };
     emit();
   }
   postAppTerminalFont(change);
@@ -81,10 +62,9 @@ export function parseLineHeight(text: string, max: number): { value: number } | 
   const typed = text.trim();
   if (!typed) return { problem: "Type a line height, such as 1.2." };
   const value = Number(typed);
-  const problem = lineHeight(value, max);
-  if (problem === 1) return { problem: `“${typed}” isn’t a number.` };
-  if (problem === 2) return { problem: "A line height must be more than 0." };
-  if (problem === 3) return { problem: `At most ${max}: the terminal’s lines can’t be any taller.` };
+  if (!Number.isFinite(value)) return { problem: `“${typed}” isn’t a number.` };
+  if (value <= 0) return { problem: "A line height must be more than 0." };
+  if (value > max) return { problem: `At most ${max}: the terminal’s lines can’t be any taller.` };
   return { value };
 }
 

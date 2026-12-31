@@ -163,37 +163,3 @@ test("a send the daemon's gone connection refuses closes the terminal's socket, 
   // The server is still up.
   assert.equal((await get("terminals?workspace=wks_app")).status, 200);
 });
-
-test("chunked replay stays inside one pair of markers before live output", async () => {
-  const made = await post("terminals/create", { workspace: "wks_app" });
-  const id = made.data.terminal.id;
-  const terminal = local.terminals.get(id)!;
-  terminal.printed = "12345678";
-  terminal.replayChunk = 2;
-  const relay = await attach(id);
-  await until(() => relay.frames.includes("{live}"), 3000, "all replay chunks");
-  assert.deepEqual(relay.frames, ["{replay}", "12", "34", "56", "78", "{live}"]);
-  local.print(id, "live");
-  await until(() => relay.text().endsWith("live"), 3000, "live terminal");
-  for (const receive of terminal.watchers) receive({ type: "exit", terminalId: id });
-  await until(() => relay.closed() !== null, 3000, "exited");
-  assert.equal(relay.closed(), "The terminal ended");
-  await post("terminals/kill", { id });
-});
-
-test("a prompt split across output chunks still retires earlier terminal query answers", async () => {
-  const made = await post("terminals/create", { workspace: "wks_app" });
-  const id = made.data.terminal.id;
-  const relay = await attach(id);
-  await until(() => relay.frames.includes("{live}"), 3000, "initial screen");
-  local.print(id, "\x1b[>q");
-  local.print(id, "\x1b]63");
-  local.print(id, "3;D\x07");
-  await until(() => relay.text().endsWith("3;D\x07"), 3000, "split marker");
-  relay.ws.send(JSON.stringify({ type: "input", data: "old reply", reply: 1 }));
-  relay.ws.send(JSON.stringify({ type: "input", data: "a key" }));
-  const inputs = () => local.terminals.get(id)!.input.filter(m => m.type === "input").map(m => m.data);
-  await until(() => inputs().includes("a key"), 3000, "ordinary input");
-  assert.deepEqual(inputs(), ["a key"]);
-  await post("terminals/kill", { id });
-});

@@ -31,48 +31,189 @@ struct TerminalQueryFilter {
         var removed = 0
     }
 
-    /// Byte 0 carries the historical flag for an incomplete query, then its
-    /// bytes. Blood consumes this prefix and the next frame together.
-    private var pending = Data([0])
+    private enum State { case ground, escape, csi, osc, oscEscape, dcs, dcsEscape, pass, passEscape }
+    private var state = State.ground
+    /// The sequence being read, ESC first, until it is known to be a query or not.
+    private var pending: [UInt8] = []
+    private static let esc: UInt8 = 0x1b, bel: UInt8 = 0x07, st: UInt8 = 0x5c
 
-    mutating func reset() { pending = Data([0]) }
-
+    /// Reads one chunk, carrying an unfinished sequence over to the next.
     mutating func filter(_ chunk: [UInt8], replay: Bool) -> Output {
-        if pending.count == 1 && !chunk.contains(0x1b) { return Output(bytes: chunk) }
-        pending[0] |= replay ? 1 : 0
-        pending.append(contentsOf: chunk)
-        guard let data = try? BloodEngine.shared.get().bytes("kn_vt_filter", pending, capacity: pending.count * 3 + 16),
-              data.count >= 12, data[3] == 1 else { return failed() }
-        // The 12-byte header comes before any partial sequence, the query
-        // and prompt offsets, and finally exactly what SwiftTerm should draw.
-        let carry = Int(data[1]) + (Int(data[2]) << 8)
-        func word(_ offset: Int) -> Int {
-            data.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self))) }
-        }
-        let events = word(8)
-        let start = 12 + carry
-        let text = start + 4 * events
-        guard carry <= 516, data.count >= text else { return failed() }
-        pending = Data([data[0]])
-        pending.append(data[12..<start])
-        var result = Output(bytes: Array(data[text...]), removed: word(4))
-        for i in 0..<events {
-            let event = word(start + 4 * i)
-            if event & 1 == 1 { result.prompts.append(event >> 1) }
-            else { result.queries.append(event >> 1) }
-        }
-        return result
+        var out = Output()
+        out.bytes.reserveCapacity(chunk.count)
+        for byte in chunk { step(byte, replay: replay, &out) }
+        return out
     }
 
-    private mutating func failed() -> Output {
-        // Never feed a raw replay through on a protocol error.
-        reset()
-        return Output(bytes: Array("\r\n[Kiteford couldn’t read this terminal frame.]\r\n".utf8))
+    /// Starts afresh (a new replay): an unfinished sequence goes.
+    mutating func reset() {
+        state = .ground
+        pending = []
     }
 
+    private mutating func flush(_ out: inout Output) {
+        out.bytes += pending
+        pending = []
+    }
+
+    private mutating func step(_ byte: UInt8, replay: Bool, _ out: inout Output) {
+        switch state {
+        case .ground:
+            if byte == Self.esc { pending = [byte]; state = .escape } else { out.bytes.append(byte) }
+        case .escape:
+            pending.append(byte)
+            switch byte {
+            case 0x5b: state = .csi // [
+            case 0x5d: state = .osc // ]
+            case 0x50: state = .dcs // P
+            case Self.esc: pending.removeLast(); flush(&out); pending = [byte]
+            default: flush(&out); state = .ground
+            }
+        case .csi:
+            if (0x20...0x3f).contains(byte) && pending.count < 48 {
+                pending.append(byte)
+            } else if (0x40...0x7e).contains(byte) {
+                pending.append(byte)
+                finish(Self.csiQuery(Array(pending.dropFirst(2))), replay: replay, &out)
+                state = .ground
+            } else {
+                flush(&out)
+                state = .ground
+                step(byte, replay: replay, &out)
+            }
+        case .osc:
+            if byte == Self.bel {
+                let body = Array(pending.dropFirst(2))
+                pending.append(byte)
+                finish(Self.oscQuery(body), replay: replay, &out)
+                state = .ground
+            } else if byte == Self.esc {
+                state = .oscEscape
+            } else {
+                pending.append(byte)
+                let body = pending.dropFirst(2)
+                if Self.isPrompt(body) {
+                    out.prompts.append(out.bytes.count)
+                    flush(&out)
+                    state = .pass
+                } else if !Self.mayBeOscQuery(body) {
+                    flush(&out)
+                    state = .pass
+                }
+            }
+        case .oscEscape:
+            if byte == Self.st {
+                let body = Array(pending.dropFirst(2))
+                pending += [Self.esc, byte]
+                finish(Self.oscQuery(body), replay: replay, &out)
+                state = .ground
+            } else {
+                // An ESC inside the string ends it and starts what follows.
+                flush(&out)
+                state = .ground
+                step(Self.esc, replay: replay, &out)
+                step(byte, replay: replay, &out)
+            }
+        case .dcs:
+            if byte == Self.esc {
+                state = .dcsEscape
+            } else {
+                pending.append(byte)
+                if !Self.mayBeDcsQuery(pending.dropFirst(2)) { flush(&out); state = .pass }
+            }
+        case .dcsEscape:
+            if byte == Self.st {
+                pending += [Self.esc, byte]
+                finish(.answeredHere, replay: replay, &out)
+                state = .ground
+            } else {
+                flush(&out)
+                state = .ground
+                step(Self.esc, replay: replay, &out)
+                step(byte, replay: replay, &out)
+            }
+        case .pass:
+            // The rest of a string that isn't a query: as it comes, to its end.
+            if byte == Self.bel { out.bytes.append(byte); state = .ground }
+            else if byte == Self.esc { state = .passEscape }
+            else { out.bytes.append(byte) }
+        case .passEscape:
+            out.bytes.append(Self.esc)
+            if byte == Self.st { out.bytes.append(byte); state = .ground }
+            else { out.bytes.removeLast(); state = .ground; step(Self.esc, replay: replay, &out); step(byte, replay: replay, &out) }
+        }
+    }
+
+    /// Who answers a sequence: no one (it isn't a query), the daemon, or SwiftTerm.
+    enum Answer: Equatable { case none, daemon, answeredHere }
+
+    private mutating func finish(_ answer: Answer, replay: Bool, _ out: inout Output) {
+        if answer == .daemon || (answer == .answeredHere && replay) {
+            pending = []
+            out.removed += 1
+        } else {
+            if answer == .answeredHere { out.queries.append(out.bytes.count) }
+            flush(&out)
+        }
+    }
+
+    /// A CSI sequence's parameters, intermediates and final byte (after `ESC [`).
+    static func csiQuery(_ body: [UInt8]) -> Answer {
+        guard let final = body.last.map({ Character(UnicodeScalar($0)) }) else { return .none }
+        let text = String(decoding: body.dropLast(), as: UTF8.self)
+        let prefix = text.first.flatMap { "<=>?".contains($0) ? $0 : nil }
+        let params = prefix == nil ? text : String(text.dropFirst())
+        switch (prefix, params, final) {
+        case (nil, "", "c"), (nil, "0", "c"): return .daemon // DA1
+        case (nil, "5", "n"), (nil, "6", "n"), ("?", "6", "n"): return .daemon // status, cursor position
+        case ("?", _, "u"): return .daemon // kitty keyboard flags
+        case (nil, _, "c"), (">", _, "c"), ("=", _, "c"): return .answeredHere // DA2, DA3
+        case (nil, _, "n"), ("?", _, "n"): return .answeredHere // other device status reports
+        case (">", _, "q"): return .answeredHere // XTVERSION
+        case (nil, _, "p"), ("?", _, "p"): return params.hasSuffix("$") ? .answeredHere : .none // DECRQM
+        case (nil, _, "t"):
+            // Window reports (state, position, sizes, labels); the rest of `t` are actions.
+            let first = Int(params.split(separator: ";", omittingEmptySubsequences: false).first ?? "") ?? 0
+            return [11, 13, 14, 15, 16, 18, 19, 20, 21].contains(first) ? .answeredHere : .none
+        default: return .none
+        }
+    }
+
+    /// An OSC string's body (after `ESC ]`, before its terminator).
+    static func oscQuery(_ body: [UInt8]) -> Answer {
+        let fields = String(decoding: body, as: UTF8.self).split(separator: ";", omittingEmptySubsequences: false)
+        guard let code = Int(fields.first ?? ""), fields.dropFirst().contains("?") else { return .none }
+        if [10, 11, 12].contains(code) && fields.count == 2 { return .daemon }
+        return [4, 5, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 52].contains(code) ? .answeredHere : .none
+    }
+
+    /// Whether an OSC body read so far could still be a query (digits, `;`, `?`, and `c`/`p`/`s` for OSC 52's selections).
+    private static func mayBeOscQuery(_ body: ArraySlice<UInt8>) -> Bool {
+        body.count <= 64 && body.allSatisfy { (0x30...0x39).contains($0) || [0x3b, 0x3f, 0x63, 0x70, 0x73].contains($0) }
+    }
+
+    /// Whether a DCS body read so far could still be XTGETTCAP (`+q` and hex names) or DECRQSS (`$q` and a short setting).
+    private static func mayBeDcsQuery(_ body: ArraySlice<UInt8>) -> Bool {
+        let bytes = Array(body)
+        guard body.count <= 512 else { return false }
+        guard let first = bytes.first else { return true }
+        guard first == 0x2b || first == 0x24 else { return false }
+        guard bytes.count > 1 else { return true }
+        guard bytes[1] == 0x71 else { return false }
+        return first == 0x24 ? bytes.count <= 8 : true
+    }
+
+    /// A shell-integration prompt mark: the command before it has finished.
+    private static func isPrompt(_ body: ArraySlice<UInt8>) -> Bool {
+        let text = String(decoding: body, as: UTF8.self)
+        return text == "633;A" || text == "633;D" || text == "133;A" || text == "133;D"
+    }
+
+    /// Whether bytes SwiftTerm sent look like an answer to a query rather than a
+    /// key (an arrow's `ESC [ A`, a mouse report's `ESC [ <`).
     static func isReply(_ bytes: ArraySlice<UInt8>) -> Bool {
-        guard bytes.first == 0x1b else { return false }
-        return (try? BloodEngine.shared.get().bytes("kn_vt_reply", Data(bytes), capacity: 1).first) == 1
+        let text = String(decoding: bytes, as: UTF8.self)
+        return text.range(of: #"^\x1b(\[[?>=]|\[[0-9;]*(\$y|[Rnt])$|\]|P|_)"#, options: .regularExpression) != nil
     }
 }
 

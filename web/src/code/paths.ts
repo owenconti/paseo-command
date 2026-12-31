@@ -1,21 +1,68 @@
-import { language } from "../../.blood/engine";
 /**
  * The Files tab's names for files: a workspace path (relative, `/`-separated, as `/api/files` takes it) and the
  * `file://` URI a language server knows it by, and which language and server group a file is.
  */
 
 /** A server group of the `language-servers` plugin (its `SERVER_GROUPS`). */
-export type ServerGroup = "typescript" | "php" | "python" | "go" | "rust" | "css" | "html" | "json" | "yaml" | "lua" | "ruby" | "swift" | "vue" | "blood";
+export type ServerGroup = "typescript" | "php" | "python" | "go" | "rust" | "css" | "html" | "json" | "yaml" | "lua" | "ruby" | "swift" | "vue";
 
 /** A file's language: CodeMirror's name for it (`@codemirror/language-data`), and the LSP id and server group, when one serves it. */
 export type FileLanguage = { name: string; lsp?: { id: string; group: ServerGroup } };
 
-/** Identify the filename, without disclosing the workspace path. */
+const BY_EXT: Record<string, { name: string; id?: string; group?: ServerGroup }> = {
+  ts: { name: "TypeScript", id: "typescript", group: "typescript" },
+  mts: { name: "TypeScript", id: "typescript", group: "typescript" },
+  cts: { name: "TypeScript", id: "typescript", group: "typescript" },
+  tsx: { name: "TSX", id: "typescriptreact", group: "typescript" },
+  js: { name: "JavaScript", id: "javascript", group: "typescript" },
+  mjs: { name: "JavaScript", id: "javascript", group: "typescript" },
+  cjs: { name: "JavaScript", id: "javascript", group: "typescript" },
+  jsx: { name: "JSX", id: "javascriptreact", group: "typescript" },
+  php: { name: "PHP", id: "php", group: "php" },
+  py: { name: "Python", id: "python", group: "python" },
+  pyi: { name: "Python", id: "python", group: "python" },
+  go: { name: "Go", id: "go", group: "go" },
+  rs: { name: "Rust", id: "rust", group: "rust" },
+  css: { name: "CSS", id: "css", group: "css" },
+  scss: { name: "SCSS", id: "scss", group: "css" },
+  less: { name: "LESS", id: "less", group: "css" },
+  html: { name: "HTML", id: "html", group: "html" },
+  htm: { name: "HTML", id: "html", group: "html" },
+  json: { name: "JSON", id: "json", group: "json" },
+  jsonc: { name: "JSON", id: "jsonc", group: "json" },
+  yaml: { name: "YAML", id: "yaml", group: "yaml" },
+  yml: { name: "YAML", id: "yaml", group: "yaml" },
+  lua: { name: "Lua", id: "lua", group: "lua" },
+  rb: { name: "Ruby", id: "ruby", group: "ruby" },
+  swift: { name: "Swift", id: "swift", group: "swift" },
+  vue: { name: "Vue", id: "vue", group: "vue" },
+  md: { name: "Markdown" },
+  markdown: { name: "Markdown" },
+  sh: { name: "Shell" },
+  bash: { name: "Shell" },
+  zsh: { name: "Shell" },
+  sql: { name: "SQL" },
+  xml: { name: "XML" },
+  svg: { name: "XML" },
+  toml: { name: "TOML" },
+  java: { name: "Java" },
+  kt: { name: "Kotlin" },
+  c: { name: "C" },
+  h: { name: "C" },
+  cpp: { name: "C++" },
+  hpp: { name: "C++" },
+  m: { name: "Objective-C" },
+  dockerfile: { name: "Dockerfile" },
+};
+const BY_NAME: Record<string, string> = { Dockerfile: "dockerfile", Makefile: "", Gemfile: "rb", Rakefile: "rb", ".zshrc": "zsh", ".bashrc": "bash" };
+
+/** The language of a file, by its name (`.blade.php` is PHP; unknown names are plain text). */
 export function languageOf(path: string): FileLanguage | null {
-  const { name, id, group } = language<{ name: string; id?: string; group?: ServerGroup }>(
-    path.slice(path.lastIndexOf("/") + 1),
-  );
-  return name ? { name, ...(id && group ? { lsp: { id, group } } : {}) } : null;
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const ext = name in BY_NAME ? BY_NAME[name] : name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+  const known = ext ? BY_EXT[ext] : undefined;
+  if (!known) return null;
+  return { name: known.name, ...(known.id && known.group ? { lsp: { id: known.id, group: known.group } } : {}) };
 }
 
 /** A path segment as a URI encodes it (as `vscode-uri` does, which most servers use: `@` too). */

@@ -1,6 +1,3 @@
-import { openSettings } from "./settingsStore";
-import { draft as prepareDraft } from "../.blood/engine";
-import kite from "./brand/kite.svg";
 import { soundEvent } from "./soundCues";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -162,6 +159,16 @@ export const providerModes = (provider: string) => {
   const seen = readStore<Mode[]>(`modes:${provider}`, []);
   return seen.length ? seen : (KNOWN_MODES[provider] ?? []);
 };
+/** New dispatches run without permission prompts: the provider's bypass mode
+ * (Claude "Bypass", Codex "Full Access"), or its default when it has none. */
+export function bypassMode(provider: string) {
+  const modes = providerModes(provider);
+  return (
+    modes.find((m) => /^(bypassPermissions|full-access|bypass)$/i.test(m.id))?.id ??
+    modes.find((m) => /bypass|full access/i.test(m.label))?.id ??
+    ""
+  );
+}
 
 /** A compact picker in the composer's row, as the agent's own controls are. */
 function Pick({
@@ -437,7 +444,7 @@ export function NewAgent({
     setProvider(p.provider);
     setModel(p.model);
     setThinking(p.thinking);
-    setMode(p.mode || "");
+    setMode(p.mode || bypassMode(p.provider));
   };
   // The last launch's profile comes back, unless a cleared agent's settings
   // were carried over; one on another host or since removed is dropped.
@@ -463,8 +470,7 @@ export function NewAgent({
           : readStore<Prefs>("dispatch", {}).byProvider?.[provider] || {};
     setModel(r.model || "");
     setThinking(r.thinking || "");
-    // An empty choice asks the provider to use its own permission policy.
-    setMode(r.mode || "");
+    setMode(r.mode || bypassMode(provider));
     if (profile && profile.provider !== provider) setProfile(null);
     setModels([]);
     if (!provider) return;
@@ -493,7 +499,7 @@ export function NewAgent({
     profile.provider === provider &&
     profile.model === model &&
     profile.thinking === thinking &&
-    (profile.mode || "") === mode
+    (profile.mode || bypassMode(provider)) === mode
       ? profile
       : null;
 
@@ -558,17 +564,15 @@ export function NewAgent({
     setError("");
     const body: Record<string, unknown> = {
       prompt: message.text.trim(),
-      ...prepareDraft<Record<string, unknown>>({
-        form: {
-          projectId: project?.projectId,
-          workspaceId: project ? undefined : workspace?.workspaceId,
-          provider, model, thinking, mode, host, bot: initial.bot,
-          branch, base, pr: prChosen?.number, prHead: prChosen?.head,
-        },
-        modes: modes.map(m => m.id), thinking: thinkingOptions,
-        worktree: isolation === "worktree", suggested,
-      }),
+      provider: provider || undefined,
+      ...(project
+        ? { projectId: project.projectId }
+        : { workspaceId: workspace?.workspaceId }),
     };
+    if (model) body.model = model;
+    if (thinking && thinkingOptions.includes(thinking)) body.thinking = thinking;
+    if (mode && (!modes.length || modes.some((m) => m.id === mode)))
+      body.mode = mode;
     if (applied && Object.keys(applied.features).length)
       body.features = applied.features;
     if (message.images.length) {
@@ -581,6 +585,15 @@ export function NewAgent({
       body.messageId = sent.messageId;
       body.images = sent.images;
     }
+    if (prChosen) {
+      body.pr = prChosen.number;
+      if (prChosen.head) body.prHead = prChosen.head;
+    } else if (project && isolation === "worktree") {
+      body.branch = branch.trim() || suggested;
+      if (base.trim()) body.base = base.trim();
+    }
+    if (host) body.host = host;
+    if (initial.bot) body.bot = initial.bot;
     try {
       // Daemon versions name the new agent differently.
       const result = await api<{
@@ -778,22 +791,10 @@ export function NewAgent({
       <div className="new-agent-stage">
         <DotMatrixBackdrop />
         <div className="new-agent-center">
-          {!initial.brief && !embedded && (
-            <h3 className="dispatch-heading">
-              <img alt="" src={kite} width="27" height="27" />
-              <span>{workspace || project ? <>Work in <strong>{placeText(workspace?.name || project?.name, "this project")}</strong></> : "Start a new task"}</span>
-            </h3>
-          )}
           {initial.brief && (
             <div className="new-agent-brief-head">
               <h3>Review the brief</h3>
               <p>Edit the reply below and send it to start a separate session.</p>
-            </div>
-          )}
-          {!host && online && !available.length && providers.length > 0 && !providers.some(p => p.status === "loading") && (
-            <div className="provider-nudge">
-              <span>No local provider is ready yet.</span>
-              <button type="button" className="secondary" onClick={() => openSettings("new-agent")}>Provider setup…</button>
             </div>
           )}
           {error && (
@@ -805,7 +806,6 @@ export function NewAgent({
             <Composer
               inputId={active ? "composer" : `composer-draft-${draftId ?? "bg"}`}
               draft={{ source, host, controls }}
-              placeholder="Describe a task, mention @files or use /commands"
               draftOwner={
                 draftId
                   ? `tile-draft:${draftId}`

@@ -254,8 +254,6 @@ async function main(original, tmp) {
   const bundle = spawnSync('sh', ['native/scripts/bundle.sh', '--release', ...(unsigned ? ['--unsigned'] : [])], { cwd: root, stdio: 'inherit' });
   if (bundle.status !== 0) throw new Error('The release build failed (see above). If it asks for it, run npm run release:setup first.');
   const app = join(releaseDir, 'Paseo Command.app');
-  // Catch a broken standalone install before submitting anything to Apple.
-  out(process.execPath, ['native/scripts/test-bundle.mjs', '--release'], { stdio: 'inherit' });
 
   const assess = (path) => {
     const result = spawnSync('spctl', ['--assess', '--type', 'execute', '-vv', path], { encoding: 'utf8' });
@@ -298,10 +296,8 @@ async function main(original, tmp) {
   );
 
   step('Making the disk image');
-  const dmg = join(releaseDir, `Kiteford-${version}.dmg`);
-  // Keep the old updater zip name and root app for installed headless clients.
-  // New installs from the DMG show the current name.
-  makeDmg(app, dmg, 'Kiteford', 'Kiteford.app');
+  const dmg = join(releaseDir, `Paseo-Command-${version}.dmg`);
+  makeDmg(app, dmg);
   if (!unsigned) {
     out('codesign', ['--force', '--sign', identity.name, '--timestamp', dmg]);
     notarize(dmg, 'the disk image');
@@ -341,14 +337,14 @@ async function main(original, tmp) {
   if (bumped) git('push', 'origin', 'main');
   else console.log(`package.json already says ${version}: nothing to commit or push.`);
   const appcast = join(releaseDir, 'appcast.xml');
-  const create = ['release', 'create', `v${version}`, '--target', sha, '--title', `Kiteford ${version}`, '--notes-file', notesPath, zip, dmg, appcast];
+  const create = ['release', 'create', `v${version}`, '--target', sha, '--title', `Paseo Command ${version}`, '--notes-file', notesPath, zip, dmg, appcast];
   try {
     out('gh', create, { stdio: 'inherit' });
   } catch {
     const kept = join(releaseDir, `release-notes-${version}.md`);
     writeFileSync(kept, notes);
     const state = bumped ? `Release v${version} is committed and main is pushed (${sha})` : `Nothing was committed or pushed (main is at ${sha})`;
-    throw new Error(`${state}, but creating the GitHub release failed. Finish by hand:\n  gh release create v${version} --target ${sha} --title "Kiteford ${version}" --notes-file ${kept} ${zip} ${dmg} ${appcast}`);
+    throw new Error(`${state}, but creating the GitHub release failed. Finish by hand:\n  gh release create v${version} --target ${sha} --title "Paseo Command ${version}" --notes-file ${kept} ${zip} ${dmg} ${appcast}`);
   }
   console.log(`\nReleased v${version} at ${sha}.`);
 }

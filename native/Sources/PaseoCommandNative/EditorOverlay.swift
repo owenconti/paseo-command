@@ -38,12 +38,9 @@ final class EditorOverlay: EditorStage {
         // showing the same terminal sizes it to its own pane): while one shows here, its size goes again every 2 s. The
         // same size changes nothing for the program in it.
         reclaim = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            // This timer belongs to the main run loop.
-            MainActor.assumeIsolated {
-                guard let self, !self.isHiddenOrHasHiddenAncestor, self.window?.isVisible == true,
-                      let id = self.shown, let s = self.sessions[id] else { return }
-                s.reclaimSize()
-            }
+            guard let self, !self.isHiddenOrHasHiddenAncestor, self.window?.isVisible == true,
+                  let id = self.shown, let s = self.sessions[id] else { return }
+            s.reclaimSize()
         }
         // A click in the editor gives it the keyboard (SwiftTerm takes it), and is the page's `use`.
         clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in

@@ -1,7 +1,6 @@
 import type { WorkspaceCleanup } from "../../src/types";
 import { HQ_LABEL, SUMMARY_LABEL } from "../agentPrompt";
 import { TUNING } from "../fleet";
-import { backgroundScope } from "../live/client";
 import { archivedAgent, childAgent, serverIdOf } from "../live";
 import { redactText } from "../redact";
 import { hostKey, timed, type DaemonClient, type Remote } from "./hosts";
@@ -37,7 +36,7 @@ async function hasSessions(client: DaemonClient, workspaceId: string, cwd: strin
   const serverId = serverIdOf(client);
   for (let page = 0; page < 100; page++) {
     const result = await client.fetchAgents({
-      filter: { includeArchived: false, ...backgroundScope(client), includeInternal: true },
+      filter: { includeArchived: false, includeBackground: true, includeInternal: true },
       sort: [{ key: "created_at", direction: "asc" }],
       page: { limit: 200, cursor },
     });

@@ -18,9 +18,7 @@ assert(BundleHome.replacement(for: main, isRelease: false, mainCheckout: "/Users
 
 // releaseReplacementPrefersApplications, then Launch Services' whole copies.
 let release = URL(fileURLWithPath: "/Volumes/Old/Paseo Command.app")
-let apps = URL(fileURLWithPath: "/Applications/Kiteford.app"), home = URL(fileURLWithPath: "/Users/example/Applications/Kiteford.app")
-let previous = URL(fileURLWithPath: "/Applications/Paseo Command.app")
-assert(BundleHome.replacement(for: release, isRelease: true, mainCheckout: nil, registered: [], home: "/Users/example", whole: { $0 == previous }) == previous)
+let apps = URL(fileURLWithPath: "/Applications/Paseo Command.app"), home = URL(fileURLWithPath: "/Users/example/Applications/Paseo Command.app")
 let elsewhere = URL(fileURLWithPath: "/Users/example/Desktop/Paseo Command.app")
 assert(BundleHome.replacement(for: release, isRelease: true, mainCheckout: nil, registered: [elsewhere], home: "/Users/example", whole: { _ in true }) == apps)
 assert(BundleHome.replacement(for: release, isRelease: true, mainCheckout: nil, registered: [elsewhere], home: "/Users/example", whole: { $0 != apps }) == home)

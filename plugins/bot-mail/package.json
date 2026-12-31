@@ -14,13 +14,9 @@
     "test": "../../web/node_modules/.bin/tsx --test tests/*.test.ts"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.23.2",
+    "@getpaseo/plugin": "0.23.0",
     "@types/node": "22.20.8",
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
-  },
-  "overrides": {
-    "i18next": "26.3.4",
-    "ws": "8.23.4"
   }
 }

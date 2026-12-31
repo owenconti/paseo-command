@@ -13,7 +13,6 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
     let editors: EditorOverlay
     /// The terminals' font (Settings → Terminal; ⌘+, ⌘−, ⌘0 its size), kept across launches.
     private(set) var terminalFont = TerminalFontSettings()
-    private var fontRevision = 0
     /// The browser attached to each agent, over the box the page draws for it beside its conversation (`BoardBrowser.swift`).
     let boardBrowser: BoardBrowser
     /// Over the page, the window's (not the page's sibling): where your editor and the agent's browser
@@ -461,7 +460,7 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
         let other = BundleHome.replacement()
         Log.line("bundle gone: \(gone.app.path); another copy: \(other?.path ?? "none")")
         let elsewhere = other.map { "Open the one at \($0.path)." } ?? (AppFlavor.isRelease
-            ? "Download Kiteford again from github.com/owenconti/paseo-command/releases into /Applications."
+            ? "Download Paseo Command again from github.com/owenconti/paseo-command/releases into /Applications."
             : "Build one with npm run app:update in the main checkout and open its native/build/\(AppFlavor.name).app.")
         if !canStay { failure("This copy of \(AppFlavor.name) is gone", "\(Self.html(gone.localizedDescription)) \(Self.html(elsewhere))") }
         splash.hide()
@@ -716,8 +715,10 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
 
     /// Your editor's text size (⌘+, ⌘−, ⌘0 while it has the keyboard).
     func zoomTerminals(_ step: CGFloat) {
-        let size = step == 0 ? TerminalFontSettings.defaultSize : terminalFont.size + step
-        setTerminalFont(terminalFont.applying(["size": size], families: []))
+        var next = terminalFont
+        next.size = step == 0 ? TerminalFontSettings.defaultSize
+            : min(TerminalFontSettings.sizes.upperBound, max(TerminalFontSettings.sizes.lowerBound, terminalFont.size + step))
+        setTerminalFont(next)
     }
 
     /// The terminals' font (Settings → Terminal), kept and applied to your editor at once.
@@ -730,10 +731,7 @@ final class WorldWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKN
 
     /// Tell the page the terminals' font (`paseo:terminal-font`), with the installed monospaced families when asked.
     func sendTerminalFont(families: Bool = false) {
-        // A slider reply may reach the page after a newer terminal shortcut.
-        fontRevision += 1
         var message = terminalFont.json
-        message["revision"] = fontRevision
         message["defaults"] = TerminalFontSettings.standard.json
         message["ranges"] = ["size": [TerminalFontSettings.sizes.lowerBound, TerminalFontSettings.sizes.upperBound],
                              "lineHeight": [0, TerminalFontSettings.maxLineHeight],

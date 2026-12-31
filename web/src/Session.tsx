@@ -1,4 +1,3 @@
-import { bundled } from "./engine/runtime";
 import { layoutPixels } from "./appZoom";
 import { InlineMail, ProposedMail, useBotMail, type Row as MailRow } from "./BotMail";
 import { MoveEvent, useMoveContext, type MoveRequest } from "./MoveThread";
@@ -134,7 +133,7 @@ import type { Asks } from "./asks/types";
 type Confirm = "archive" | "fresh" | null;
 
 /** A chat file link: a workspace file opens in Files at its line; another local
- * path reveals in Finder on the Mac. Remote and browser links stay in the workspace. */
+ * path reveals in Finder. Remote paths and plain browsers explain the limitation. */
 export function openFileLink(e: React.MouseEvent, workspace: Workspace | undefined, onNotice: (message: string) => void): boolean {
   const link = (e.target as Element).closest?.("a[data-file-path]");
   if (!(link instanceof HTMLAnchorElement)) return false;
@@ -146,6 +145,10 @@ export function openFileLink(e: React.MouseEvent, workspace: Workspace | undefin
     if (workspace?.host || link.dataset.fileHost) onNotice("This path is on the agent’s remote host; Finder can only show local files.");
     else if (!macApp()) onNotice("Showing files in Finder is available in the macOS app.");
     else postAppReveal(path);
+    return true;
+  }
+  if (!macApp()) {
+    onNotice("The Files tab, where files open, is the macOS app’s.");
     return true;
   }
   if (!workspace) return true;
@@ -436,7 +439,7 @@ export function SessionView({
       }),
       onOwnedAppCommand("agent-open-paseo", () => {
         const { command, busy } = palette.current;
-        if (!bundled && !busy) void command("open", {}, "Opened in Paseo");
+        if (!busy) void command("open", {}, "Opened in Paseo");
       }),
       onOwnedAppCommand("agent-archive", () => {
         const { running, archived, busy, online, askConfirm } = palette.current;
@@ -725,7 +728,7 @@ export function SessionView({
               <MonitorUp size={14}/>
             </button>}
             <CopyButton value={daemonAgentId(agent)} label="Copy agent ID" />
-            {!bundled && <button
+            <button
               className="icon-btn"
               data-tip="Open in Paseo"
               aria-label="Open in Paseo"
@@ -733,7 +736,7 @@ export function SessionView({
               onClick={() => void command("open", {}, "Opened in Paseo")}
             >
               <ExternalLink size={14} />
-            </button>}
+            </button>
             {hq && <HQMenu hq={hq} />}
             {!archived && !agent.hq && (
               <button

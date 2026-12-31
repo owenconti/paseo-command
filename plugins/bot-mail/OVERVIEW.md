@@ -4,7 +4,7 @@ Ask another project bot a question without interrupting its current conversation
 
 ## Set up
 
-Use an always-on Paseo daemon running version 0.23.0 or later with Node 22.13 or newer. The daemon must be connected to the hosts running your bots. Choose that daemon in Kiteford under **Bot inbox → Delivery settings**. Install the plugin where originating bots need the question tool. Bot-initiated questions are stored on their originating daemon. Choose that daemon in Command to review them.
+Use an always-on Paseo daemon running version 0.23.0 or later with Node 22.13 or newer. The daemon must be connected to the hosts running your bots. Choose that daemon in Paseo Command under **Bot inbox → Delivery settings**. Install the plugin where originating bots need the question tool. Bot-initiated questions are stored on their originating daemon. Choose that daemon in Command to review them.
 
 ## Data and permissions
 

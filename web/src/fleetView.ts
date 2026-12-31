@@ -1,4 +1,3 @@
-import * as engine from "../.blood/engine";
 import { projectKey, workspaceKey } from "./workspaces";
 import { hostText, placeText } from "./names";
 import type { Agent, Host, Project, Workspace } from "./types";
@@ -87,12 +86,25 @@ export function unreadAgents(
 ) {
   const out = new Set<string>();
   for (const a of agents) {
-    if (engine.unread({
-      child: !!a.child, viewing: a.id === viewing, archived: isArchived(a), failed: isFailed(a.status),
-      working: isWorking(a), daemon: typeof a.unread === "boolean" ? Number(a.unread) : -1,
-      cleared: Object.hasOwn(cleared, a.id) && cleared[a.id] === (a.attentionTimestamp ?? null),
-      local: local.has(a.id),
-    })) out.add(a.id);
+    // A failure is its own state (Failed), whether or not it was seen.
+    if (
+      a.child ||
+      a.id === viewing ||
+      isArchived(a) ||
+      isFailed(a.status) ||
+      isWorking(a)
+    )
+      continue;
+    if (typeof a.unread === "boolean") {
+      if (
+        a.unread &&
+        !(
+          Object.hasOwn(cleared, a.id) &&
+          cleared[a.id] === (a.attentionTimestamp ?? null)
+        )
+      )
+        out.add(a.id);
+    } else if (local.has(a.id)) out.add(a.id);
   }
   return out;
 }
@@ -167,10 +179,17 @@ export function attentionRank(
   a: Agent,
   { permissionAgents, unread }: Pick<Context, "permissionAgents" | "unread">,
 ) {
-  return engine.attentionRank({
-    child: !!a.child, pending: permissionAgents.has(a.id), replied: unread.has(a.id),
-    failed: isFailed(a.status), working: isWorking(a), archived: isArchived(a),
-  });
+  return permissionAgents.has(a.id) && !a.child
+    ? 0
+    : isUnreadIn(a, unread)
+      ? 1
+      : isFailed(a.status)
+        ? 2
+        : isWorking(a)
+          ? 3
+          : isArchived(a)
+            ? 5
+            : 4;
 }
 
 const names = new Intl.Collator(undefined, {
@@ -240,7 +259,16 @@ const STATUS_GROUPS = [
   { key: "running", label: "Running", tone: "green" },
   { key: "idle", label: "Idle", tone: "slate" },
 ] as const;
-const statusGroup = (a: Agent, ctx: Context) => Math.min(4, attentionRank(a, ctx));
+const statusGroup = (a: Agent, ctx: Context) =>
+  needsAttention(a, ctx.permissionAgents)
+    ? 0
+    : isUnreadIn(a, ctx.unread)
+      ? 1
+      : isFailed(a.status)
+        ? 2
+        : isWorking(a)
+          ? 3
+          : 4;
 
 // Labels never show IDs (a host without a label has only its server ID).
 const hostName = (a: { host?: string; hostLabel?: string }) =>
@@ -424,9 +452,14 @@ export function nextNeedingYou(
   selected: string | undefined,
   rank: (a: Agent) => number,
 ): Agent | undefined {
-  const id = engine.nextAttention<string>({
-    current: selected, listed: listed.map(a => a.id),
-    requests: needing.map(a => ({ id: a.id, rank: rank(a) })),
-  });
-  return id ? listed.find(a => a.id === id) ?? needing.find(a => a.id === id) : undefined;
+  const need = new Set(needing.map((a) => a.id));
+  const seen = new Set<string>();
+  const cycle = [
+    ...listed.filter((a) => need.has(a.id)),
+    ...[...needing].sort((a, b) => rank(a) - rank(b)),
+  ].filter((a) => !seen.has(a.id) && seen.add(a.id));
+  if (!cycle.length) return undefined;
+  const at = cycle.findIndex((a) => a.id === selected);
+  const next = cycle[(at + 1) % cycle.length];
+  return next.id === selected ? undefined : next;
 }

@@ -1,4 +1,3 @@
-import { compact, currentDrawer, setDrawer, useDrawer } from "./drawer";
 /** A Bot's roster sidebar (HQRoster.tsx), attached between the crew list and the working panel while a Bot is selected:
  *  shown or tucked away (its header's ×, the Bot header's sessions pill, ⌘K) and its width, kept in localStorage. */
 import { useSyncExternalStore } from "react";
@@ -17,20 +16,15 @@ const subscribe = (l: () => void) => {
   };
 };
 
-export const botRosterHidden = () => compact() ? currentDrawer() !== "roster" : hidden;
+export const botRosterHidden = () => hidden;
 export function setBotRosterHidden(next: boolean): void {
-  if (compact()) { setDrawer(next ? "closed" : "roster"); return; }
   if (next === hidden) return;
   hidden = next;
   writeStore(HIDDEN, hidden);
   listeners.forEach((l) => l());
 }
-export const toggleBotRoster = () => setBotRosterHidden(!botRosterHidden());
-export function useBotRosterHidden() {
-  const saved = useSyncExternalStore(subscribe, () => hidden);
-  const drawer = useDrawer();
-  return drawer === "wide" ? saved : drawer !== "roster";
-}
+export const toggleBotRoster = () => setBotRosterHidden(!hidden);
+export const useBotRosterHidden = () => useSyncExternalStore(subscribe, () => hidden);
 
 /** Its width once resized (clamped), else the default. */
 export function readBotRosterWidth(): number {

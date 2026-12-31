@@ -1169,7 +1169,7 @@ test("A PR whose branch a Paseo workspace has checked out opens its most recent 
     // #13: Paseo's own link to it; one workspace, so the button opens its agent at once.
     await view.locator(".gh-row", { hasText: "Fix the shoreline" }).click();
     await view.locator(".gh-pr-title", { hasText: "Fix the shoreline" }).waitFor();
-    await view.getByRole("button", { name: "Open linked workspace" }).click();
+    await view.getByRole("button", { name: "Open Paseo agent" }).click();
     await waitFor(() => page.evaluate(() => location.search), (q) => q.includes("agent=a-done"), "Finisher selected");
     // The Command tab asked for (by the button, and as anything opened moves there in the app).
     const asked1 = await waitFor(commandAsked, (n) => n >= 1, "the map asked for");
@@ -1178,8 +1178,8 @@ test("A PR whose branch a Paseo workspace has checked out opens its most recent 
     await view.locator(".gh-nav-item", { hasText: "Review requests" }).click();
     await view.locator(".gh-row", { hasText: "Add the GitHub tab" }).click();
     await view.locator(".gh-pr-title", { hasText: "Add the GitHub tab" }).waitFor();
-    await view.getByRole("button", { name: "Open linked workspace" }).click();
-    const menu = page.getByRole("menu", { name: "Open the linked workspace in" });
+    await view.getByRole("button", { name: "Open Paseo agent" }).click();
+    const menu = page.getByRole("menu", { name: "Open the Paseo agent in" });
     assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["local · atlas · Map polish", "macmini · infra · Deploy"]);
     await menu.getByRole("menuitem", { name: "local · atlas · Map polish" }).click();
     await waitFor(() => page.evaluate(() => location.search), (q) => q.includes("agent=a-running"), "Runner selected");
@@ -1188,7 +1188,7 @@ test("A PR whose branch a Paseo workspace has checked out opens its most recent 
     // ⌘K has one entry for each.
     await page.keyboard.press("Meta+k");
     const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByRole("combobox", { name: "Search commands" }).fill("Open the linked workspace");
+    await palette.getByRole("combobox", { name: "Search commands" }).fill("Open the Paseo agent");
     await palette.getByRole("option", { name: /for this pull request in macmini · infra · Deploy/ }).click();
     await waitFor(() => page.evaluate(() => location.search), (q) => q.includes("a-offline"), "Far away selected");
 
@@ -1198,11 +1198,11 @@ test("A PR whose branch a Paseo workspace has checked out opens its most recent 
     assert.equal(await markers.count(), 0);
     await view.locator(".gh-row", { hasText: "My own change" }).click();
     await view.locator(".gh-pr-title", { hasText: "My own change" }).waitFor();
-    assert.equal(await view.getByRole("button", { name: "Open linked workspace" }).count(), 0);
+    assert.equal(await view.getByRole("button", { name: "Open Paseo agent" }).count(), 0);
     await page.keyboard.press("Meta+k");
-    await palette.getByRole("combobox", { name: "Search commands" }).fill("Open the linked workspace for this pull request");
-    await palette.locator(".palette-empty").waitFor();
-    assert.equal(await palette.getByRole("option").count(), 0);
+    await palette.getByRole("combobox", { name: "Search commands" }).fill("Open the Paseo agent");
+    await palette.getByRole("option").first().waitFor();
+    assert.equal(await palette.getByRole("option", { name: /for this pull request/ }).count(), 0);
     await page.keyboard.press("Escape");
   } finally {
     await context.close();
@@ -1645,44 +1645,4 @@ test("Open in agent opens New agent on the PR's branch, in a checkout of its rep
   } finally {
     await context.close();
   }
-});
-
-test("phone GitHub navigation preserves desktop preferences and keeps reviews, files and comments reachable", async t => {
-  const context = await newContext(browser);
-  t.after(() => context.close());
-  const page = await context.newPage();
-  await page.setViewportSize({ width: 390, height: 844 });
-  const { writes } = await setUp(page);
-  await page.goto(app.url);
-  await page.getByRole("combobox", { name: "Switch page" }).selectOption("github");
-  const view = page.locator(".github-view");
-  const list = view.locator(".gh-rows");
-  await list.waitFor();
-  assert.ok((await list.boundingBox())!.width >= 385);
-  assert.ok((await view.locator(".gh-row-title").first().boundingBox())!.width > 220);
-  const nav = view.getByRole("navigation", { name: "GitHub places" });
-  assert.ok(await nav.isHidden());
-  await view.getByRole("button", { name: "Show the GitHub sidebar" }).click();
-  await nav.getByRole("button", { name: /Review requests/ }).click();
-  await nav.waitFor({ state: "hidden" });
-  await view.locator(".gh-row").first().click();
-  await view.locator(".gh-review-anchor > button").click();
-  const panel = view.locator(".gh-review-panel");
-  const box = await panel.boundingBox();
-  assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844);
-  await view.locator(".gh-review-anchor > button").click();
-  await view.getByRole("tab", { name: /Files changed/ }).click();
-  await view.locator(".gd-file").first().waitFor();
-  await view.getByRole("button", { name: "Show the file list" }).click();
-  await view.getByRole("radio", { name: /Comments/ }).click();
-  await view.getByRole("navigation", { name: "Comments" }).waitFor();
-  await view.getByRole("radio", { name: "Files" }).click();
-  await view.locator(".gd-list-file").last().click();
-  await view.locator(".gd-list-pane").waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:github:fileList")), null);
-  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:github:sidebarHidden")), null);
-  await page.setViewportSize({ width: 1450, height: 940 });
-  await nav.waitFor();
-  await view.locator(".gd-list-pane").waitFor();
-  assert.deepEqual(writes, []);
 });

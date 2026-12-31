@@ -2,8 +2,9 @@
  * Paths to the workspace's files link themselves in an agent's conversation
  * (src/autolink.ts): in its replies (prose and inline code that is exactly a
  * path) and your messages, checked against the workspace's file list; code
- * blocks, links and missing paths stay plain. A click opens the workspace file
- * at its line, in the app or the browser. Every /api request is answered in the
+ * blocks, links and missing paths stay plain. In the macOS app a click opens
+ * the file in the Files tab beside the conversation, at its line; a browser says
+ * the tab is the app's. Every /api request is answered in the
  * browser; nothing reaches a daemon.
  */
 import { after, before, test } from "node:test";
@@ -191,23 +192,16 @@ test("file paths in the conversation link, and open in the Files tab at their li
   }
 });
 
-test("in a browser a workspace file opens at the requested line, including after a switch to phone width", async () => {
+test("in a browser a file link says the Files tab is the macOS app's", async () => {
   const context = await newContext(browser);
   const page = await context.newPage();
   await page.setViewportSize({ width: 1600, height: 1000 });
   await setUp(page, false);
   try {
     await page.goto(`${app.url}?agent=a-idle`);
-    await page.locator(".msg.assistant a.file-link").first().waitFor();
-    await page.setViewportSize({ width: 390, height: 820 });
-    await page.getByRole("link", { name: "/work/atlas/a/src/long.ts:2700" }).click();
-    await page.locator(".files-bar .files-name").getByText("long.ts", { exact: true }).waitFor();
-    await page.locator(".files-editor .cm-line").getByText("const needle = true;").waitFor();
-    assert.equal(await page.locator(".wt-pane:visible").count(), 1);
-    await page.locator(".files-editor .cm-content").focus();
-    await page.keyboard.press("Meta+Shift+g");
-    await page.getByRole("radio", { name: "Branch", checked: true }).waitFor();
-    assert.equal(await page.locator(".cm-search").count(), 0);
+    const link = page.locator(".msg.assistant a.file-link").first();
+    await link.click();
+    await page.locator(".toast[role=status]", { hasText: "The Files tab, where files open, is the macOS app’s." }).waitFor();
     assert.equal(new URL(page.url()).hash, "");
   } finally {
     await context.close();

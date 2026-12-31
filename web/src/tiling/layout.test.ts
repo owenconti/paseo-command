@@ -392,21 +392,3 @@ test("saving the first focused agent before forks load preserves the workspace t
   assert.deepEqual(allPanes(next.root)[0].tabs, tabs);
   assert.equal(activeTabInFocusedPane(next), b);
 });
-
-test("restoring a partially broken layout preserves working panes and repairs duplicate IDs", () => {
-  const bad: Record<string, unknown> = { type: "split" };
-  bad.a = bad;
-  bad.b = { type: "pane", id: "p1", tabs: [null, "agent:a", "agent:a", "draft:hello", "agent:%FF"] };
-  const fixed = parseStoredLayout({
-    root: { type: "split", id: "p1", dir: "bad", ratio: NaN, a: bad,
-      b: { type: "pane", id: "p1", tabs: ["agent:b", "agent:a"] } },
-    closed: ["draft:other", "tool:files", "tool:files", 2],
-  });
-  assert.equal(fixed?.root.type, "split");
-  assert.deepEqual(allPanes(fixed!.root).map(p => [p.id, ...p.tabs]), [
-    ["p1", "agent:a", "draft:hello"], ["p2", "agent:b"],
-  ]);
-  assert.deepEqual(fixed?.closed, ["tool:files"]);
-  assert.equal(fixed?.focusedPane, "p1");
-  assert.deepEqual(parseStoredLayout(fixed), fixed);
-});

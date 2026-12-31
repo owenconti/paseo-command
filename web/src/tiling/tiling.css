@@ -1,5 +1,5 @@
 /* Workspace tiling system (TilingWorkspace.tsx + WorkspaceBar.tsx).
-   Uses only Kiteford's theme tokens so Light, Dark, Galaxy, and Lake Country
+   Uses only Paseo Command's theme tokens so Light, Dark, Galaxy, and Lake Country
    themes stay harmonious across every pane tab bar, divider, menu, and drop zone. */
 
 body[data-tiling-drag="true"],
@@ -460,9 +460,7 @@ body[data-tiling-drag="true"] * {
 
 /* Embedded tools and sessions inside a tile fill the tile body in normal flow */
 .wt-pane-body .crew-files,
-.wt-pane-body .crew-files.beside,
-.wt-pane-body .board-browser.crew,
-.wt-pane-body .board-browser.crew.beside {
+.wt-pane-body .board-browser.crew {
   position: relative;
   inset: auto;
   top: auto;
@@ -595,10 +593,3 @@ body[data-tiling-drag="true"] * {
     transition: none;
   }
 }
-
-/* Scroll the whole workspace’s tab strip on a phone without dragging
-   the desktop’s split boundaries or moving a tab to a different pane. */
-.wt-workspace[data-compact] .wt-pane-tabs { touch-action: pan-x; overscroll-behavior-x: contain; }
-.wt-workspace[data-compact] .wt-tab { cursor: pointer; height: 34px; }
-.wt-workspace[data-compact] .wt-tab-close { width: 28px; height: 28px; margin-right: 2px; }
-.wt-workspace[data-compact] .wt-pane-add { width: 34px; height: 34px; }

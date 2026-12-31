@@ -1,4 +1,3 @@
-import { classify, snapshotState } from "./engine/fleet";
 import type { GlanceItem } from "./glance";
 export const UNITY_WORLDS = {
   galaxy: "Galaxy",
@@ -312,7 +311,7 @@ export function nativeEvents(handler: (event: NativeEvent) => void) {
 }
 /** A subagent status the worlds draw as running (as the server counts it). */
 export const subagentRunning = (status: string) =>
-  !!(classify(status) & (1 | 16));
+  /running|starting|initializing/.test(status);
 export function worldSnapshot(input: {
   revision: number;
   hosts: Host[];
@@ -404,9 +403,15 @@ export function worldSnapshot(input: {
           name: agentName(a, w?.branch),
           model: a.provider,
           status: a.status,
-          state: snapshotState(
-            permissions.has(a.id), unread.has(a.id), isFailed(a.status), isRunning(a.status) || !!a.subagentsRunning,
-          ),
+          state: permissions.has(a.id)
+            ? ("attention" as const)
+            : unread.has(a.id)
+              ? ("unread" as const)
+              : isFailed(a.status)
+                ? ("failed" as const)
+                : isRunning(a.status) || a.subagentsRunning
+                  ? ("running" as const)
+                  : ("idle" as const),
           unread: unread.has(a.id),
           stale: !!a.stale,
           ...(a.createdAt ? { created: a.createdAt } : {}),

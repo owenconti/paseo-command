@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HEADLESS, dataFolder, localCli, main, install, label, newer, plistFile, servicePlist, tailscale, uninstall, update, type Bundle } from "./headless";
+import { HEADLESS, install, label, newer, plistFile, servicePlist, tailscale, uninstall, update, type Bundle } from "./headless";
 
 const real = { ...HEADLESS };
 let home: string;
@@ -95,7 +95,7 @@ test("install loads the service in the logged-in session and waits for its serve
   assert.ok(readFileSync(plistFile(bundle), "utf8").includes(label(bundle)));
   assert.ok(ran.includes(`/bin/launchctl bootstrap gui/501 ${plistFile(bundle)}`));
   assert.match(lines[0]!, /serving on http:\/\/127\.0\.0\.1:4310/);
-  assert.match(lines.at(-1)!, /kiteford tailscale on/);
+  assert.match(lines.at(-1)!, /paseo-command tailscale on/);
 
   await uninstall(bundle);
   assert.ok(ran.includes(`/bin/launchctl bootout gui/501/${label(bundle)}`));
@@ -128,32 +128,5 @@ test("update compares versions, and takes only this repository's zip", async () 
   assert.equal(lines.at(-1), "Already up to date (0.48.0).");
   latest = { tag_name: "v0.49.0", assets: [{ name: "Paseo-Command-0.49.0.zip", browser_download_url: "https://evil.example/x.zip" }] };
   await assert.rejects(update(bundle), /has no Paseo-Command-0\.49\.0\.zip/);
-  await assert.rejects(update({ ...bundle, flavor: "dev" }), /Only the installed Kiteford/);
-});
-
-test("the bundled CLI isolates the private home and forwards arguments without shell expansion", async () => {
-  const dir = join(dataFolder(bundle), "daemon");
-  const args = ["status", "--json"];
-  const calls: string[][] = [];
-  HEADLESS.invoke = async (file, passed, env) => {
-    assert.equal(file, join(bundle.app, "Contents/Resources/bin/paseo"));
-    assert.equal(env.PASEO_HOME, dir);
-    assert.equal(env.PASEO_HOST, undefined);
-    calls.push(passed);
-    return 7;
-  };
-  assert.throws(() => localCli(bundle, args), /no private daemon/);
-  assert.equal(await localCli(bundle, ["--version"]), 7);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "config.json"), "{}");
-  assert.equal(await localCli(bundle, args), 7);
-  await localCli(bundle, ["agent", "ls", "one argument with spaces"]);
-  assert.deepEqual(calls, [["--version"], args, ["agent", "ls", "one argument with spaces"]]);
-});
-
-test("help and malformed commands never touch launchd", async () => {
-  await main(["--help"]);
-  assert.match(lines.join("\n"), /kiteford cli status --json/);
-  await assert.rejects(main(["uninstall", "--help"]), /Unknown command or option/);
-  assert.equal(ran.length, 0);
+  await assert.rejects(update({ ...bundle, flavor: "dev" }), /Only the installed Paseo Command/);
 });

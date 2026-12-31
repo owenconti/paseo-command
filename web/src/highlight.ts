@@ -1,4 +1,3 @@
-import { bloodLine } from "./engine/syntax";
 /**
  * Lightweight syntax highlighting for fenced code in agent replies: comments,
  * strings, numbers, keywords and (for diffs) added/removed lines. A single
@@ -118,23 +117,6 @@ export function languageOf(info: string | undefined) {
 }
 
 export function highlight(code: string, lang: string): Token[] {
-  if (lang === "blood" || lang === "blood-lang") {
-    const tokens: Token[] = [];
-    let continued = "";
-    for (const raw of code.split(/(?<=\n)/)) {
-      const line = raw.endsWith("\n") ? raw.slice(0, -1) : raw;
-      const result = bloodLine(line, continued);
-      continued = result.continued;
-      let at = 0;
-      for (const run of result.runs) {
-        const kind = run.kind === "type" ? "meta" : run.kind || undefined;
-        tokens.push({ text: line.slice(at, run.end), kind });
-        at = run.end;
-      }
-      if (raw.endsWith("\n")) tokens.push({ text: "\n" });
-    }
-    return tokens;
-  }
   if (lang === "diff" || lang === "patch")
     return code.split(/(?<=\n)/).map((line) => ({
       text: line,

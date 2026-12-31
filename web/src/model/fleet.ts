@@ -1,5 +1,3 @@
-import { states } from "../engine/fleet";
-import { provider, seed } from "../../.blood/engine";
 /**
  * The fleet's vocabulary, shared by Crew, the hover tips and the server (Probe, PR labels): agents' states and their
  * names, robots' colours by provider and model, and the fleet as Crew reads it (`atlasData.ts`). The maps that once
@@ -66,7 +64,16 @@ export const STATE_NAMES: Record<State, string> = {
   offline: "Offline · last known",
 };
 /** Most urgent first. */
-export { states as STATE_PRIORITY };
+export const STATE_PRIORITY: State[] = [
+  "failed",
+  "approval",
+  "question",
+  "asking",
+  "done",
+  "running",
+  "idle",
+  "offline",
+];
 /** Agent tile colours by state; idle tiles stay plain. */
 export const STATE_TILE: Partial<Record<State, number>> = {
   failed: 0xd2452f,
@@ -79,7 +86,7 @@ export const STATE_TILE: Partial<Record<State, number>> = {
 };
 /** The state a workspace's tile shows, or undefined when it has no agents. */
 export function tileState(states: State[]): State | undefined {
-  return states.find((s) => states.includes(s));
+  return STATE_PRIORITY.find((s) => states.includes(s));
 }
 export const MODEL_COLORS: Record<Model, number> = {
   orange: 0xd97757,
@@ -96,11 +103,9 @@ const PALETTE: Model[] = ["teal", "violet", "lime"];
  * Other providers keep a stable colour of their own. */
 export function modelColor(model: string): Model {
   const m = model.toLowerCase();
-  switch (provider(m)) {
-    case 1: return "orange";
-    case 2: return "white";
-    case 3: return "blue";
-  }
+  if (/claude|opus|sonnet|haiku|fable|anthropic/.test(m)) return "orange";
+  if (/gpt|codex|openai|chatgpt|astra|\bsol\b/.test(m)) return "white";
+  if (/gemini|google|antigravity/.test(m)) return "blue";
   return PALETTE[seedOf(m) % PALETTE.length]!;
 }
 /** The family a robot colour stands for, where it is one maker's. */
@@ -122,7 +127,11 @@ export function modelName(model: string): string {
 }
 
 /** A stable number for a string (FNV-1a): a provider's robot colour. */
-export const seedOf = seed;
+export const seedOf = (key: string) => {
+  let h = 2166136261;
+  for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return h >>> 0;
+};
 
 /** Robot sheet frames for each state's glow beneath a robot. */
 export const STATE_GLOW: Record<State, string> = {

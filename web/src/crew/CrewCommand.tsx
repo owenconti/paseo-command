@@ -1,4 +1,3 @@
-import { closeDrawer, useDrawer } from "./drawer";
 /** Command (in the macOS app and a browser alike): the crew list down the left (`CrewSide`: the Bots above the grouped
  * workspaces) and what is open beside it: a workspace and its agents in their tiling (`tiledWorkspace`), else the conversation,
  * New agent, a workspace or a project (`CrewDetail`, the same component the session panel shows beside the other tabs),
@@ -15,10 +14,7 @@ import { ResizeEdge } from "../ResizeEdge";
 import { placeText, sessionName } from "../names";
 import { projectKey, workspaceKey } from "../workspaces";
 import type { Agent, Selection, Workspace } from "../types";
-import { projectCrew, recent, time } from "./sideList";
-import { STATE_PRIORITY } from "../model/fleet";
-import { Overview } from "./Overview";
-import type { ProviderCatalog } from "../ProviderSetup";
+import { workspaceSummary } from "./sideList";
 import { CrewDetail } from "./CrewDetail";
 import { orderHosts, showHosts, useHostOrder } from "./hostOrder";
 import { useCrewData, type CrewFleet } from "./parts";
@@ -53,10 +49,6 @@ type Props = CrewFleet & {
   focusedFork?: { agent: string; id: string } | null;
   /** Nothing is open: a word stands in the detail's place. */
   empty: boolean;
-  connected: boolean;
-  pending: boolean;
-  localProviders: ProviderCatalog;
-  onAddProject: () => void;
   /** Add a bot (the HQ dialog) from the crew list's Bots section, else why it can't be added now. */
   onAddBot?: () => void;
   addBotUnavailable?: string;
@@ -102,38 +94,13 @@ export function CrewCommand(props: Props) {
   const sideHidden = useCrewSideHidden();
   const sideShown = !sideHidden;
   const [sideWidth, setSideWidth] = useState(readCrewSideWidth);
-  const compact = useDrawer() !== "wide";
-  const sideListW = sideShown && !compact ? sideWidth : 0;
+  const sideListW = sideShown ? sideWidth : 0;
   // A selected Bot's roster sits right of the crew list; the working panel and its tools step right of both (--crew-side
   // is their sum, so the native terminal and browser follow).
   const rosterHidden = useBotRosterHidden();
   const rosterShown = open && !!props.tiledWorkspace && !!props.botRoster && !rosterHidden;
   const [rosterWidth, setRosterWidth] = useState(readBotRosterWidth);
-  const rosterW = rosterShown && !compact ? rosterWidth : 0;
-  const overlay = compact && (sideShown || rosterShown);
-  useEffect(() => () => closeDrawer(), []);
-  useLayoutEffect(() => {
-    if (!overlay || !root.current) return;
-    // Keep keyboard navigation out of the obscured conversation without
-    // unmounting it (drafts, terminals and scroll positions must survive).
-    const behind = Array.from(root.current.children).filter((el): el is HTMLElement =>
-      el instanceof HTMLElement && !el.matches(".crew-side, .crew-bot-roster, .crew-drawer-shade") && !el.inert);
-    for (const el of behind) el.inert = true;
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
-      if (e.target instanceof HTMLInputElement && e.target.value) return;
-      if (root.current?.querySelector('[role="menu"]')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      closeDrawer();
-      document.querySelector<HTMLButtonElement>(".app-show-crew")?.focus();
-    };
-    window.addEventListener("keydown", escape, true);
-    return () => {
-      for (const el of behind) el.inert = false;
-      window.removeEventListener("keydown", escape, true);
-    };
-  }, [overlay]);
+  const rosterW = rosterShown ? rosterWidth : 0;
   const sideW = sideListW + rosterW;
   useLayoutEffect(() => {
     const frame = root.current?.parentElement;
@@ -208,47 +175,44 @@ export function CrewCommand(props: Props) {
     const projects = new Map(data.projects.map((p) => [p.key, p]));
     const workspaces = new Map(props.workspaces.map((w) => [worldKey(w.host, w.workspaceId), w]));
     const snapshots = new Map(snapshot.agents.map((a) => [a.key, a]));
-    const members = data.agents.map(a => {
-      const snap = snapshots.get(a.key);
-      const row = snap && rows.get([snap.hostId, snap.clientId ?? snap.id].join("|"));
-      const active = [row?.updatedAt, row?.lastUserMessageAt].filter((t): t is string => !!t).sort().at(-1);
-      return { row, active, prompted: row?.lastUserMessageAt ?? undefined, created: a.created };
-    });
-    const model = projectCrew(hosts.map(h => h.key), data.workspaces, data.agents.map((a, i) => ({
-      host: a.host, workspace: a.workspace, bot: !!members[i].row?.hq,
-      state: a.state, at: time(recent(members[i])),
-    })));
-    const byHost = new Map(hosts.map(h => [h.key, h]));
-    const byWorkspace = new Map(data.workspaces.map(w => [w.key, w]));
-    const makeCard = (i: number, order: number): SideCard => {
-      const a = data.agents[i];
-      const { row, active, prompted } = members[i];
-      const workspace = a.workspace ? byWorkspace.get(a.workspace) : undefined;
-      const branch = workspace && workspaces.get(workspace.key)?.branch;
-      return {
-        key: a.key, state: a.state, created: a.created, prompted, active,
-        project: a.project ? projects.get(a.project) : undefined, host: byHost.get(a.host)!, order, workspace,
-        agent: row?.title && !row.hq ? { ...a, name: sessionName(row, branch) } : a,
-        ...(row ? { ids: { client: row.id, host: row.host, daemon: daemonAgentId(row) } } : {}),
-        subagents: row?.subagents,
-      };
-    };
-    const out = model.rows.map((item, order): SideWorkspace => {
-      const w = item.workspace < 0 ? undefined : data.workspaces[item.workspace];
-      const row = w && workspaces.get(w.key);
-      const cards = item.agents.map(makeCard);
-      const first = cards[0];
-      const loose = !w && members[item.agents[0]].row;
-      return {
-        key: row ? workspaceKey(row) : "loose:" + first.key,
-        name: w?.name ?? ((loose && loose.cwd.split("/").filter(Boolean).at(-1)) || "Without a workspace"),
-        row, workspace: w, host: hosts[item.host], order, cards,
-        project: w ? (w.project ? projects.get(w.project) : undefined) : first.project,
-        created: w ? w.created : first.created, state: STATE_PRIORITY[item.state],
-        prompted: item.latest < 0 ? row?.updatedAt : recent(members[item.latest]),
-      };
-    });
-    const bots = model.bots.map(i => ({ card: makeCard(i, 0), row: members[i].row! }));
+    const out: SideWorkspace[] = [];
+    const bots: { card: SideCard; row: Agent }[] = [];
+    for (const host of hosts) {
+      const groups = new Map<string, SideWorkspace>();
+      for (const w of data.workspaces) {
+        if (w.host !== host.key) continue;
+        const row = workspaces.get(w.key)!;
+        const item: SideWorkspace = {
+          key: workspaceKey(row), name: w.name, row, workspace: w, host,
+          project: w.project ? projects.get(w.project) : undefined,
+          created: w.created, order: out.length, state: "idle", cards: [],
+        };
+        groups.set(w.key, item);
+        out.push(item);
+      }
+      for (const a of data.agents) {
+        if (a.host !== host.key) continue;
+        const snap = snapshots.get(a.key);
+        const row = snap && rows.get(`${snap.hostId}|${snap.clientId ?? snap.id}`);
+        const active = [row?.updatedAt, row?.lastUserMessageAt].filter((t): t is string => !!t).sort().at(-1);
+        const parent = a.workspace ? groups.get(a.workspace) : undefined;
+        const project = a.project ? projects.get(a.project) : undefined;
+        const card: SideCard = {
+          key: a.key, state: a.state, created: a.created, prompted: row?.lastUserMessageAt ?? undefined, active,
+          project, host, order: parent?.cards.length ?? 0, workspace: parent?.workspace,
+          agent: row?.title && !row.hq ? { ...a, name: sessionName(row, parent?.row?.branch) } : a,
+          ...(row ? { ids: { client: row.id, host: row.host, daemon: daemonAgentId(row) } } : {}),
+          subagents: row?.subagents,
+        };
+        if (row?.hq) bots.push({ card, row });
+        else if (parent) parent.cards.push(card);
+        else out.push({
+          key: `loose:${a.key}`, name: row?.cwd.split("/").filter(Boolean).at(-1) || "Without a workspace",
+          state: a.state, created: a.created, host, project, order: out.length, cards: [card],
+        });
+      }
+    }
+    for (const item of out) Object.assign(item, workspaceSummary(item.cards, item.row?.updatedAt));
     // Each Bot titled as its conversation is (`hqThreadLabel`): its project for the first unnamed thread, else
     // "Project · Bot 2", or its thread's own name with the project in its meta.
     const projectOfRow = (r: Agent) => {
@@ -294,15 +258,9 @@ export function CrewCommand(props: Props) {
       ref={root}
       className="crew-map"
       data-world="crew"
-      data-compact={compact || undefined}
-      onClick={overlay ? e => {
-        const clicked = e.target as HTMLElement;
-        if (clicked.closest(".crew-side-card, .crew-side-bot, .crew-ws-open, .crew-ws-add, .crew-side-compose, .crew-side-overview, .crew-side-palette, .hq-worker-main, .hq-roster-bot, .hq-roster-icon, .crew-tree-row:not([aria-expanded])")) closeDrawer();
-      } : undefined}
       data-open={open || undefined}
       data-tools={toolsShown || undefined}
     >
-      {overlay && <div className="crew-drawer-shade" aria-hidden="true" onClick={closeDrawer} />}
       {sideShown && (
         <CrewSide
           items={sideItems}
@@ -342,8 +300,6 @@ export function CrewCommand(props: Props) {
           resize={(w) => setSideWidth(writeCrewSideWidth(w))}
           hide={() => setCrewSideHidden(true)}
           onNewAgent={props.onNewAgent}
-          onOverview={() => props.select(null)}
-          overview={!open}
           onOrder={onSideOrder}
         />
       )}
@@ -363,9 +319,10 @@ export function CrewCommand(props: Props) {
         </aside>
       )}
       {!open && (
-        <Overview items={sideItems} bots={botItems} projects={props.projects.length} localProviders={props.localProviders}
-          connected={props.connected} pending={props.pending} add={props.onAddProject} start={props.onNewAgent}
-          open={pick} blocked={props.blocked} />
+        <div className="crew-command-empty">
+          <p>No conversation is open.</p>
+          <p>Open a workspace from the crew list, or step through agents with J and K.</p>
+        </div>
       )}
       {toolsShown && (
         <div className="crew-tool-tabs" role="tablist" aria-label="Tools">

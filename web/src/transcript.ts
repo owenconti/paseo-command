@@ -1,5 +1,3 @@
-import { blocks as projectBlocks, eventBody as event, logEntries, report, transcript } from "../.blood/engine";
-
 /**
  * `paseo logs` emits a plain-text timeline: tagged lines such as `[User] …`,
  * `[Thought] …` or `[Shell] …`, and untagged lines for assistant prose.
@@ -59,19 +57,36 @@ export type TimelineItem =
  * or prompt in between still separates replies.
  */
 export function fromTimeline(items: TimelineItem[]): Entry[] {
-  const spans = transcript<{ start: number; end: number; seq?: number }[]>(items.map(item =>
-    item.kind === "assistant" ? { reply: true, id: item.messageId, seq: item.seq } : { reply: false },
-  ));
-  return spans.map(({ start, end, seq }) => {
-    const first = items[start];
-    if (first.kind !== "assistant") return entryOf(first);
-    let text = first.text;
-    for (let i = start + 1; i < end; i++) text += (items[i] as { text: string }).text;
-    return {
-      kind: "assistant", text, ...(first.messageId ? { messageId: first.messageId } : {}),
-      ...(seq !== undefined ? { seq } : {}),
-    };
-  });
+  const entries: Entry[] = [];
+  let reply:
+    | { entry: { text: string; seq?: number }; messageId?: string }
+    | undefined;
+  for (const item of items) {
+    if (item.kind === "assistant") {
+      // Its position (`last` is the row's version, not where it stands).
+      const seq = item.seq;
+      if (
+        reply &&
+        (item.messageId === undefined || item.messageId === reply.messageId)
+      ) {
+        reply.entry.text += item.text;
+        if (seq !== undefined) reply.entry.seq = seq;
+        continue;
+      }
+      const entry: Entry = {
+        kind: "assistant",
+        text: item.text,
+        ...(item.messageId ? { messageId: item.messageId } : {}),
+        ...(seq !== undefined ? { seq } : {}),
+      };
+      entries.push(entry);
+      reply = { entry, messageId: item.messageId };
+      continue;
+    }
+    reply = undefined;
+    entries.push(entryOf(item));
+  }
+  return entries;
 }
 
 function entryOf(item: TimelineItem): Entry {
@@ -99,10 +114,106 @@ function entryOf(item: TimelineItem): Entry {
   }
 }
 
-/** Old log sources include an assistant-only view to distinguish Markdown
- * like [package] from a tagged tool. The engine reconciles both views. */
-export function parseTranscript(lines: string[], assistant: string[] = []): Entry[] {
-  return logEntries<Entry[]>({ lines, assistant });
+const TAG = /^\[([^\]\n]{1,80})\](?: (.*))?$/;
+// Notifications injected into the conversation carry their own body.
+const EVENTS = new Set(["Agent finished", "Task notification", "System"]);
+
+type Prose = Map<string, number>;
+
+/**
+ * Walk one view of the timeline. The full view has tool lines; the text view
+ * (`--filter text`) has only prompts, thoughts and replies, so any other
+ * bracketed line in it is prose (e.g. `[package]` inside a TOML block).
+ */
+function scan(lines: string[], view: "full" | "text", prose?: Prose): Entry[] {
+  const entries: Entry[] = [];
+  let absorbing: Entry | null = null;
+  let blank = false;
+  const takeProse = (line: string) => {
+    const key = line.trim();
+    // Fences and rules recur everywhere; they can't identify a reply.
+    if (/^[`~\-*_#>|=:.\s]*$/.test(key)) return false;
+    const n = prose?.get(key);
+    if (!n) return false;
+    prose!.set(key, n - 1);
+    return true;
+  };
+  const pushProse = (line: string) => {
+    absorbing = null;
+    const last = entries[entries.length - 1];
+    if (last?.kind === "assistant") last.text += `\n${line}`;
+    else if (line.trim()) entries.push({ kind: "assistant", text: line });
+  };
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, "");
+    const match = TAG.exec(line);
+    const tag = match?.[1] || "";
+    const rest = match?.[2] || "";
+    const known =
+      tag === "User" ||
+      tag === "Thought" ||
+      tag === "Thinking" ||
+      /^message received$/i.test(tag) ||
+      EVENTS.has(tag);
+    if (match && (known || (view === "full" && !takeProse(line)))) {
+      absorbing = null;
+      blank = false;
+      if (tag === "User") absorbing = { kind: "user", text: rest };
+      else if (/^message received$/i.test(tag))
+        absorbing = { kind: "user", text: "", from: rest };
+      else if (tag === "Thought" || tag === "Thinking")
+        absorbing = { kind: "thought", text: rest };
+      else if (EVENTS.has(tag))
+        absorbing = { kind: "event", label: tag, text: rest };
+      else entries.push({ kind: "tool", tool: tag, text: rest });
+      if (absorbing) entries.push(absorbing);
+      continue;
+    }
+    if (absorbing && "text" in absorbing) {
+      const current: Entry = absorbing;
+      if (!line.trim()) {
+        current.text += "\n";
+        blank = true;
+        continue;
+      }
+      // Known reply text always ends a prompt or thought. Thought paragraphs are
+      // blank-separated; the reply follows the last one without a blank line.
+      const ends =
+        (current.kind !== "event" && takeProse(line)) ||
+        (current.kind === "thought" && !blank);
+      if (ends) {
+        pushProse(line);
+        continue;
+      }
+      current.text += `\n${line}`;
+      blank = false;
+      if (current.kind === "event" && line.trim() === "</agent-response>")
+        absorbing = null;
+      continue;
+    }
+    takeProse(line);
+    pushProse(line);
+  }
+  for (const entry of entries)
+    if ("text" in entry)
+      entry.text = entry.text
+        .replace(/^\n+|\n+$/g, "")
+        .replace(/\n{3,}/g, "\n\n");
+  return entries;
+}
+
+export function parseTranscript(
+  lines: string[],
+  assistant: string[] = [],
+): Entry[] {
+  // Prompt bodies and replies are both untagged; the text view says which lines are replies.
+  const prose: Prose = new Map();
+  for (const entry of scan(assistant, "text"))
+    if (entry.kind === "assistant")
+      for (const line of entry.text.split("\n"))
+        if (line.trim())
+          prose.set(line.trim(), (prose.get(line.trim()) || 0) + 1);
+  return scan(lines, "full", prose);
 }
 
 export type Block =
@@ -129,42 +240,53 @@ export type Block =
 
 /** Fold consecutive tool calls and thoughts into one activity block. */
 export function toBlocks(entries: Entry[]): Block[] {
-  // Intern signatures locally. A streamed answer may contain megabytes of
-  // Markdown or images, but the engine only needs identity and row kind.
-  const signatures: string[] = [];
-  const indices = new Map<string, number>();
-  const source = entries.map((entry, i) => {
-    const sig = entry.kind + ":" + (entry.kind === "tool" ? entry.tool : "") + ":" + entry.text.slice(0, 80);
-    signatures.push(sig);
-    const signature = indices.get(sig) ?? i;
-    indices.set(sig, signature);
-    const base = { kind: entry.kind, signature };
-    if (entry.kind === "tool") return {
-      ...base, visual: !!entry.visual, file: !!entry.files,
-      notice: /(^|__)agent_message$/i.test(entry.tool) ? entry.detail || entry.text : undefined,
-    };
-    if (entry.kind === "event" && entry.label === "Agent finished") return { ...base, notice: entry.text };
-    return base;
+  const blocks: Block[] = [];
+  // Keys survive the tail window sliding: content plus occurrence, not position.
+  const seen = new Map<string, number>();
+  entries.forEach((entry) => {
+    const report =
+      entry.kind === "tool" && /(^|__)agent_message$/i.test(entry.tool)
+        ? agentReport(entry.detail || entry.text)
+        : entry.kind === "event" && entry.label === "Agent finished"
+          ? agentReport(entry.text)
+          : null;
+    const sig = `${entry.kind}:${"tool" in entry ? entry.tool : ""}:${entry.text.slice(0, 80)}`;
+    const n = (seen.get(sig) || 0) + 1;
+    seen.set(sig, n);
+    const key = `${sig}#${n}`;
+    if (report) blocks.push({ kind: "agent", ...report, key });
+    else if (entry.kind === "tool" && entry.visual)
+      // A published page stands on its own, not folded among the steps.
+      blocks.push({ kind: "visual", ...entry.visual, key: `visual:${entry.visual.page}` });
+    else if (entry.kind === "tool" && entry.files)
+      // A place shown in the Files tab: a link of its own, to open it again.
+      blocks.push({ kind: "files", place: entry.files, key: `files:${entry.files.call}` });
+    else if (entry.kind === "tool" || entry.kind === "thought") {
+      const last = blocks[blocks.length - 1];
+      if (last?.kind === "activity") last.steps.push(entry);
+      else blocks.push({ kind: "activity", steps: [entry], key });
+    } else if (entry.kind === "todo")
+      blocks.push({ kind: "todo", items: entry.items, key });
+    else if (entry.kind === "event")
+      blocks.push({ kind: "event", label: entry.label, text: entry.text, key });
+    else if (entry.kind === "user")
+      blocks.push({
+        kind: "user",
+        text: entry.text,
+        from: entry.from,
+        messageId: entry.messageId,
+        key,
+      });
+    else
+      blocks.push({
+        kind: "assistant",
+        text: entry.text,
+        ...(entry.messageId ? { messageId: entry.messageId } : {}),
+        ...(entry.seq !== undefined ? { seq: entry.seq } : {}),
+        key,
+      });
   });
-  type Span = { start: number; end: number; occurrence: number; kind: Block["kind"]; agent?: AgentReport };
-  return projectBlocks<Span[]>(source).map(({ start, end, occurrence, kind, agent }): Block => {
-    const entry = entries[start];
-    const key = signatures[start] + "#" + occurrence;
-    if (agent) return { kind: "agent", ...agent, key };
-    if (kind === "activity") return { kind, steps: entries.slice(start, end), key };
-    if (kind === "visual" && entry.kind === "tool" && entry.visual)
-      return { kind, ...entry.visual, key: "visual:" + entry.visual.page };
-    if (kind === "files" && entry.kind === "tool" && entry.files)
-      return { kind, place: entry.files, key: "files:" + entry.files.call };
-    if (entry.kind === "event") return { kind: "event", label: entry.label, text: entry.text, key };
-    if (entry.kind === "todo") return { kind: "todo", items: entry.items, key };
-    if (entry.kind === "user") return { kind: "user", text: entry.text, from: entry.from, messageId: entry.messageId, key };
-    if (entry.kind === "assistant") return {
-      kind: "assistant", text: entry.text, ...(entry.messageId ? { messageId: entry.messageId } : {}),
-      ...(entry.seq !== undefined ? { seq: entry.seq } : {}), key,
-    };
-    throw new Error("Unknown conversation block");
-  });
+  return blocks;
 }
 
 /** The conversation alone: the blocks without the agent's thinking and tool calls (`activity`), for the
@@ -192,10 +314,27 @@ export type AgentReport = {
  * reply inside `<agent-response>`. Null when the text isn't one.
  */
 export function agentReport(text: string): AgentReport | null {
-  return report<AgentReport | null>(text);
+  const head = /^\s*Agent (\S+)(?: \((.*)\))? ([^\n]+?)\.?\s*$/m.exec(
+    text.split("\n")[0] ?? "",
+  );
+  const inner = /<agent-response>\n?([\s\S]*?)\n?<\/agent-response>/.exec(text);
+  if (!head || !inner) return null;
+  const server = /^Server: (\S+)/m.exec(text)?.[1];
+  return {
+    agentId: head[1],
+    title: head[2] || "",
+    verb: head[3],
+    ...(server ? { server } : {}),
+    text: inner[1].trim(),
+  };
 }
 
 /** Pull the inner text out of an `<agent-response>` notification body. */
 export function eventBody(text: string) {
-  return event<{ head: string; body: string }>(text);
+  const inner = /<agent-response>\n?([\s\S]*?)\n?<\/agent-response>/.exec(text);
+  const head = text.split("\n")[0];
+  return {
+    head,
+    body: inner ? inner[1].trim() : text.split("\n").slice(1).join("\n").trim(),
+  };
 }

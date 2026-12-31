@@ -1,7 +1,7 @@
 /**
  * Language servers for the Files tab, relayed: `GET /api/lsp?workspace=&host=&group=` (upgrade) is one editor's
  * connection to one language server, run beside the workspace on its own host by that host's `language-servers`
- * Paseo plugin (web/extensions/language-servers or a compatible external implementation), so remote hosts'
+ * Paseo plugin (github.com/owenconti/paseo-cc-plugins, `plugins/language-servers`), so remote hosts'
  * workspaces get the same go to definition, usages and diagnostics as this Mac's.
  *
  * The socket's text frames are JSON:
@@ -39,7 +39,7 @@ export const LSP = {
   maxPayload: 8 * 1024 * 1024 + 1024,
 };
 
-export const SERVER_GROUPS = ["typescript", "php", "python", "go", "rust", "css", "html", "json", "yaml", "lua", "ruby", "swift", "vue", "blood"] as const;
+export const SERVER_GROUPS = ["typescript", "php", "python", "go", "rust", "css", "html", "json", "yaml", "lua", "ruby", "swift", "vue"] as const;
 
 type Invoke = (ws: Workspace, method: string, input: unknown) => Promise<unknown>;
 /** How the plugin is called; tests replace it with a fake plugin. */

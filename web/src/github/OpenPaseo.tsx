@@ -9,7 +9,7 @@ const tipOf = (m: PaseoMatch) =>
   m.agent ? `Open ${placeText(m.agent.title || m.agent.name, "its agent")} in ${m.label}` : `Open ${m.label} (it has no agent)`;
 
 /**
- * Open linked workspace, in a PR's header: shown only while a Paseo workspace has
+ * Open Paseo agent, in a PR's header: shown only while a Paseo workspace has
  * the PR's branch checked out. It opens that workspace's most recent agent
  * (the workspace without one) on the map; with several, a menu chooses
  * (host · project · workspace).
@@ -39,18 +39,18 @@ export function OpenPaseoButton({ matches, onOpen }: { matches: PaseoMatch[]; on
       <button
         ref={button}
         className="page-btn"
-        {...(only ? { "data-tip": tipOf(only) } : { "aria-haspopup": "menu" as const, "aria-expanded": open, "data-tip": `${matches.length} workspaces have this branch` })}
+        {...(only ? { "data-tip": tipOf(only) } : { "aria-haspopup": "menu" as const, "aria-expanded": open, "data-tip": `${matches.length} Paseo workspaces have this branch` })}
         onClick={() => (only ? onOpen(only) : setOpen(!open))}
       >
         <Bot size={13} aria-hidden="true" />
-        Open linked workspace
+        Open Paseo agent
         {!only && <ChevronDown size={12} aria-hidden="true" />}
       </button>
       {open && (
         <div
           ref={placeMenu}
           role="menu"
-          aria-label="Open the linked workspace in"
+          aria-label="Open the Paseo agent in"
           className="popover-menu linear-row-menu"
           onKeyDown={(e) =>
             menuKeys(e, () => {

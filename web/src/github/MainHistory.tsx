@@ -28,7 +28,6 @@ export function MainHistory({
   onExternal,
   layout,
   listShown,
-  setCompactList,
   handle,
   onState,
 }: {
@@ -39,7 +38,6 @@ export function MainHistory({
   onExternal: (url: string) => void;
   layout: DiffLayout;
   listShown: boolean;
-  setCompactList?: (shown: boolean) => void;
   handle: RefObject<DiffViewHandle | null>;
   onState: (state: HistoryState | undefined) => void;
 }) {
@@ -217,11 +215,6 @@ export function MainHistory({
             {detail.data?.parents.length && detail.data.parents.length > 1 ? (
               <p>Merge commit · {detail.data.parents.length} parents</p>
             ) : null}
-            {setCompactList && !!detail.data?.files.length && (
-              <button type="button" className="page-btn" aria-pressed={listShown} onClick={() => setCompactList(!listShown)}>
-                {listShown ? "Hide the file list" : "Show the file list"}
-              </button>
-            )}
             {detail.data?.tooLarge && (
               <p role="status">
                 This diff is too large to show in full. Open the commit on
@@ -235,7 +228,6 @@ export function MainHistory({
               files={detail.data.files}
               layout={layout}
               listShown={listShown}
-              dismissList={setCompactList ? () => setCompactList(false) : undefined}
               handle={handle}
               empty={
                 <p className="gh-history-note">

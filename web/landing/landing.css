@@ -1,69 +1,44 @@
+@import "tailwindcss" source("./");
 @import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/geist-mono/wght.css";
 
-:root {
-  --paper: #f8f7f4;
-  --ink: #1c1c1a;
-  --secondary: #5a5853;
-  --edge: #dddcd5;
-  --accent: #b34319;
-  font: 450 16px/1.55 "Geist Variable", sans-serif;
-  -webkit-font-smoothing: antialiased;
-  color: var(--ink);
-  background: var(--paper);
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --color-gold: #e3a857;
+  --color-gold-soft: #f0c27f;
+  /* Agent tile colours, as the map's legend draws them. */
+  --color-state-working: #4fc98a;
+  --color-state-approval: #f2a531;
+  --color-state-question: #3d8bf2;
+  --color-state-failed: #e2533f;
+  --color-state-done: #f3c84b;
+  --color-state-idle: #e9e9e9;
+  --color-state-offline: #8a8a80;
+  --ease-weighted: cubic-bezier(0.22, 1, 0.36, 1);
 }
-* { box-sizing: border-box; }
-body { margin: 0; }
-#root { width: min(1180px, 90%); margin: auto; }
-header, nav, .links, a, footer, summary, [role=tablist] {
-  display: flex;
-  align-items: center;
-}
-header, footer { padding-block: 23px; justify-content: space-between; }
-header { border-bottom: 1px solid var(--edge); }
-footer { border-top: 1px solid var(--edge); color: var(--secondary); }
-.wordmark { font-size: 22px; font-weight: 680; letter-spacing: -.055em; gap: 8px; }
-a { color: inherit; text-decoration: none; gap: 5px; font-size: 14px; font-weight: 550; }
-a svg { width: 1.1em; height: 1.1em; }
-a:hover, summary:hover { color: var(--accent); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-nav, .links { gap: clamp(12px, 3vw, 33px); }
-.welcome, .details {
-  display: grid;
-  grid-template-columns: 1.36fr 1fr;
-  gap: 6%;
-  padding-block: clamp(48px, 7vw, 108px);
-  align-items: end;
-}
-h1, h2, p, figure { margin: 0; }
-h1, h2 { font-weight: 590; letter-spacing: -.065em; line-height: 1.04; text-wrap: balance; }
-h1 { font-size: clamp(40px, 5.7vw, 75px); }
-h1 em { color: var(--accent); font: italic 1.04em/.97 Georgia, serif; letter-spacing: -.055em; white-space: nowrap; }
-.welcome p { max-width: 41ch; font-size: clamp(16px, 1.35vw, 20px); text-wrap: pretty; color: var(--secondary); }
-.links { margin-top: 24px; flex-wrap: wrap; }
-.launch { padding: 12px 17px; gap: 18px; background: var(--ink); color: var(--paper); border-radius: 9px; }
-.launch:hover { background: var(--accent); color: var(--paper); }
-.tour { padding: clamp(12px, 4vw, 62px); padding-top: 0; padding-bottom: 0; background: #e9e7e0; border-radius: 18px; }
-[role=tablist] { gap: clamp(10px, 3vw, 35px); padding-block: 20px; justify-content: center; }
-button { color: var(--secondary); background: transparent; border: none; padding: 4px 0; font: inherit; font-size: clamp(12px, 1.3vw, 15px); cursor: pointer; }
-button[aria-selected=true] { color: var(--ink); box-shadow: 0 2px var(--accent); }
-button:hover { color: var(--accent); }
-figure a { border-radius: 9px; box-shadow: 0 12px 35px -15px #2c251942, 0 0 0 1px #29231417; cursor: zoom-in; }
-figure img { display: block; width: 100%; height: auto; border-radius: 9px; }
-figcaption { font-size: 14px; color: var(--secondary); padding: 26px 0; text-align: center; text-wrap: balance; }
-.details { grid-template-columns: 1fr 1.65fr; align-items: start; }
-h2 { font-size: clamp(30px, 3vw, 42px); }
-details { border-bottom: 1px solid var(--edge); }
-summary { cursor: pointer; list-style: none; padding: 17px 0; font-size: 18px; font-weight: 540; letter-spacing: -.02em; justify-content: space-between; gap: 15px; }
-summary::-webkit-details-marker { display: none; }
-summary svg { flex: none; }
-details[open] svg { transform: rotate(180deg); }
-details p { padding: 0 36px 23px 0; color: var(--secondary); text-wrap: pretty; }
-@media (max-width: 740px) {
-  .welcome, .details { grid-template-columns: 1fr; gap: 24px; }
-  h1 { font-size: clamp(38px, 9vw, 60px); max-width: 14ch; }
-  .links { gap: 20px; }
-  .tour { border-radius: 12px; }
-  [role=tablist] { gap: 18px; padding-block: 14px; }
-  figcaption { font-size: 13px; padding-block: 18px; }
-  summary { font-size: 16px; }
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 96px;
+  }
+  body {
+    @apply bg-black font-sans text-neutral-300 antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
 }

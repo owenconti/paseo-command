@@ -1,6 +1,0 @@
-{
-  "id": "host-stats",
-  "name": "Kiteford host load",
-  "description": "Share aggregate CPU and memory usage with the host owner for thread moves.",
-  "requirements": { "paseo": ">=0.23.2" }
-}

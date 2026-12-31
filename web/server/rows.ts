@@ -1,4 +1,3 @@
-import { providerChoice, providerSetup } from "../.blood/engine";
 /**
  * The daemon's SDK records, shaped into the rows the browser has always
  * received (the shapes the CLI's `--json` listings used to produce), so the
@@ -187,20 +186,12 @@ export function permissionRows(agents: Loose<PaseoAgent>[]) {
 
 /** `provider ls`. */
 export function providerRows(snapshot: Loose<PaseoProviderSnapshotResult>) {
-  const entries = Array.isArray(snapshot?.entries) ? snapshot.entries : [];
-  const { ready } = providerSetup<{ ready: number[] }>({
-    providers: entries.map(p => ({
-      provider: str(p?.provider), label: str(p?.label), status: str(p?.status), enabled: p?.enabled !== false,
-    })),
-    online: true, pending: false, failed: false,
-  });
-  const available = new Set(ready);
-  return entries.map(
-    (e, i) => ({
+  return (Array.isArray(snapshot?.entries) ? snapshot.entries : []).map(
+    (e) => ({
       provider: str(e?.provider),
       label: str(e?.label) || str(e?.provider),
-      status: available.has(i) ? "available" : e?.enabled === false ? "disabled" : str(e?.status),
-      enabled: e?.enabled === false ? "Disabled" : "Enabled",
+      status: e?.status === "ready" ? "available" : str(e?.status),
+      enabled: e?.enabled ? "Enabled" : "Disabled",
       defaultMode: str(e?.defaultModeId) || "default",
       modes: (Array.isArray(e?.modes) ? e.modes : [])
         .map((m) => str(m?.label))
@@ -287,7 +278,11 @@ export function inspectOf(agent: Loose<PaseoAgent>) {
 
 /** The `--provider claude/opus` shorthand, as `paseo run` resolves it. */
 export function providerAndModel(provider: string, model?: string) {
-  const choice = providerChoice<{ provider: string; model: string; error: string }>({ provider, model });
-  if (choice.error) throw new Error(choice.error);
-  return { provider: choice.provider, model: choice.model || model };
+  const slash = provider.indexOf("/");
+  if (slash === -1) return { provider, model };
+  const p = provider.slice(0, slash),
+    m = provider.slice(slash + 1);
+  if (!p || !m) throw new Error("Invalid provider");
+  if (model && model !== m) throw new Error("Conflicting model values");
+  return { provider: p, model: m };
 }

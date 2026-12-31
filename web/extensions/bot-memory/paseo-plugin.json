@@ -1,6 +1,0 @@
-{
-  "id": "bot-memory",
-  "name": "Kiteford bot memory",
-  "description": "Keep personality and memories on this Mac, shared only with the bot’s own threads and optionally its workers.",
-  "requirements": { "paseo": ">=0.23.2" }
-}

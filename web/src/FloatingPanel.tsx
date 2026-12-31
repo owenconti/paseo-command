@@ -1,7 +1,3 @@
-import { toggleCrewSide, useCrewSideHidden } from "./crew/sideStore";
-import { closeDrawer, useDrawer } from "./crew/drawer";
-import { showMode, type AppMode } from "./appMode";
-import kite from "./brand/kite.svg";
 import { GlanceBar } from "./crew/Glance";
 import {
   useEffect,
@@ -13,9 +9,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
-  ChevronDown,
   Minus,
-  Search,
   PanelLeft,
   PanelRight,
   Settings,
@@ -23,7 +17,7 @@ import {
 import { readStore, writeStore } from "./api";
 import { ReleasesButton } from "./ReleasesButton";
 import { ShortcutsButton } from "./ShortcutsButton";
-import { onAppCommand, runAppCommand } from "./appCommands";
+import { onAppCommand } from "./appCommands";
 import { macApp, nativeEvents, onAppBar, postAppBarState, postNative } from "./worldBridge";
 import { UsageCard } from "./UsageCard";
 import type { UsageReport } from "./types";
@@ -48,8 +42,6 @@ import {
 
 type Props = {
   enabled: boolean;
-  mode: AppMode;
-  modes: readonly (readonly [AppMode, string])[];
   children: ReactNode;
   activeKey: string | null;
   activeLabel: string;
@@ -79,9 +71,6 @@ const LEGACY_STORAGE = "unity-panel";
  * the area beside it. Its inner edge resizes it; the side, width, layout and
  * collapsed state persist. */
 export function FloatingPanel(props: Props) {
-  const drawer = useDrawer();
-  const hidden = useCrewSideHidden();
-  const switcher = drawer !== "wide" && props.modes.length > 1;
   const [state, setState] = useState(() =>
     restorePanel(readStore(STORAGE, null), readStore(LEGACY_STORAGE, null)),
   );
@@ -272,48 +261,18 @@ export function FloatingPanel(props: Props) {
         </div>
       ) : (
         <header className="app-bar" aria-label="Toolbar">
-          {props.mode === "command" && (drawer !== "wide" || hidden) && (
-            <button type="button" className="panel-tool app-show-crew"
-              aria-label={hidden ? "Show the crew list" : "Close the crew list"}
-              aria-controls="crew-side" aria-expanded={!hidden} onClick={toggleCrewSide}>
-              <PanelLeft size={17} />
-            </button>
-          )}
-          {switcher ? (
-            <label className="app-page-switch">
-              <img alt="" src={kite} width="19" height="19" />
-              {props.modes.find(([id]) => id === props.mode)?.[1] ?? "Settings"}
-              <ChevronDown aria-hidden="true" size={14} />
-              <select aria-label="Switch page" value={props.mode} onChange={e => {
-                const next = props.modes.find(([id]) => id === e.target.value)?.[0];
-                if (next && next !== "settings") { closeDrawer(); showMode(next); }
-              }}>
-                {props.mode === "settings" && <option value="settings" disabled>Settings</option>}
-                {props.modes.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </select>
-            </label>
-          ) : <span className="app-bar-title"><img alt="" src={kite} width="20" height="20" />Kiteford</span>}
-          {!switcher && props.modes.length > 1 && (
-            <nav className="app-pages" aria-label="Pages">
-              {props.modes.map(([mode, title]) => mode !== "settings" && (
-                <button type="button" key={mode} aria-current={props.mode === mode ? "page" : undefined}
-                  onClick={() => showMode(mode)}>{title}</button>
-              ))}
-            </nav>
-          )}
+          <span className="app-bar-title">Paseo Command</span>
           <div className="app-bar-tools">
-            {drawer === "closed" && <button className="panel-tool" aria-label="Open command palette" aria-keyshortcuts="Meta+K"
-              onClick={() => runAppCommand("command-palette")}><Search size={16} aria-hidden="true" /></button>}
             {props.attention > 0 && (
               <button
                 className="panel-attention"
-                aria-label="Open the next approval or question"
+                aria-label={`${props.attention} approvals need attention`}
                 onClick={() => {
                   expand();
                   props.onAttention();
                 }}
               >
-                {props.attention} {props.attention === 1 ? "request" : "requests"}
+                {props.attention} need you
               </button>
             )}
             {props.usage.length > 0 && <UsageCard reports={props.usage} />}

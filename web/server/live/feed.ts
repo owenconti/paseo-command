@@ -9,7 +9,6 @@ import { errorCode, errorMessage, messageOf } from "../errors";
 import { Directory, Listing } from "../versioned";
 import {
   asUpdate,
-  backgroundScope,
   fieldOf,
   updateOf,
   within,
@@ -242,10 +241,6 @@ export class Feed {
       const client = await this.options.connect();
       if (!current()) return;
       this.client = client;
-      // Older daemons may ignore the sync option instead of rejecting it.
-      // Enter the existing arrival-ordered path before reading any pages.
-      const info = client.getLastServerInfoMessage?.();
-      if (info && info.features?.directorySync !== true) this.plain = true;
       const detach = this.options.attached?.(client);
       if (detach) this.releases.push(detach);
       const down = (why: string) => {
@@ -265,7 +260,7 @@ export class Feed {
       const mark = this.arrivals;
       const agents = client.observeAgents({
         scope: "active",
-        ...backgroundScope(client),
+        includeBackground: true,
         ...(this.plain ? {} : { sync: {} }),
       });
       const workspaces = client.observeWorkspaces(
@@ -440,7 +435,7 @@ export class Feed {
         Promise.all([
           client.fetchAgents({
             scope: "active",
-            ...backgroundScope(client),
+            includeBackground: true,
             ...this.cursor(this.active),
           }),
           client.fetchWorkspaces(this.cursor(this.workspaces)),

@@ -1,6 +1,6 @@
 {
   "id": "bot-mail",
   "name": "Bot inbox",
-  "description": "Deliver bounded questions between Kiteford bots and keep replies out of human conversations.",
+  "description": "Deliver bounded questions between Paseo Command bots and keep replies out of human conversations.",
   "requirements": { "paseo": ">=0.23.0" }
 }

@@ -1,4 +1,3 @@
-import { compact } from "../crew/drawer";
 /**
  * Per-workspace tiling layout store (localStorage-persisted, LRU-capped) plus
  * lightweight drag/layout events so native overlays (WorkspaceTerminal and
@@ -11,8 +10,6 @@ import {
   allPanes,
   closeTab,
   cycleTab,
-  cycleCompactTab,
-  leaveTool,
   defaultLayout,
   dropTab,
   findPane,
@@ -187,7 +184,7 @@ export function openWorkspaceTab(
   initialTabs?: TabId[],
 ) {
   const tool = tab === "tool:files" ? "files" : tab === "tool:terminal" ? "terminal" : tab === "tool:browser" ? "browser" : undefined;
-  updateWorkspaceLayout(wsKey, fallbackTab, (l) => openTab(l, tab, compact() ? "active" : mode), { ...(tool ? { lastTool: tool } : {}), initialTabs });
+  updateWorkspaceLayout(wsKey, fallbackTab, (l) => openTab(l, tab, mode), { ...(tool ? { lastTool: tool } : {}), initialTabs });
   // Opening/focusing a tab in a non-maximized pane restores splits so the user sees it immediately.
   const maxId = maximized[wsKey];
   if (maxId) {
@@ -228,7 +225,7 @@ export function cycleWorkspaceTab(
 ): WorkspaceLayout {
   const current = getWorkspaceLayout(wsKey, fallbackTab, initialTabs);
   const maxId = maximized[wsKey];
-  const next = compact() ? cycleCompactTab(current, delta) : cycleTab(current, delta, maxId);
+  const next = cycleTab(current, delta, maxId);
   if (next !== current) {
     const active = activeTabInFocusedPane(next);
     const tool =
@@ -251,8 +248,8 @@ export function toggleWorkspaceTool(wsKey: string, fallbackTab: TabId, tool: Too
   const tab = toolTabId(tool);
   const current = getWorkspaceLayout(wsKey, fallbackTab, initialTabs);
   const pane = findPaneWithTab(current.root, tab);
-  if (pane && pane.active === tab && (!compact() || pane.id === current.focusedPane)) {
-    updateWorkspaceLayout(wsKey, fallbackTab, (l) => compact() ? leaveTool(l, fallbackTab) : hideToolTab(l, tab), { lastTool: tool, initialTabs });
+  if (pane && pane.active === tab) {
+    updateWorkspaceLayout(wsKey, fallbackTab, (l) => hideToolTab(l, tab), { lastTool: tool, initialTabs });
   } else {
     openWorkspaceTab(wsKey, fallbackTab, tab, "tool", initialTabs);
   }
@@ -261,14 +258,13 @@ export function toggleWorkspaceTool(wsKey: string, fallbackTab: TabId, tool: Too
 /** ⌥⌘B: hides every visible tool pane (docking tool tabs back into the conversation pane), else reopens the last-used tool. */
 export function toggleWorkspaceTools(wsKey: string, fallbackTab: TabId, initialTabs?: TabId[]): ToolKind | null {
   const current = getWorkspaceLayout(wsKey, fallbackTab, initialTabs);
-  const visibleToolPanes = allPanes(current.root).filter(p =>
-    isToolTab(p.active) && (!compact() || p.id === current.focusedPane));
+  const visibleToolPanes = allPanes(current.root).filter((p) => isToolTab(p.active));
   if (visibleToolPanes.length > 0) {
     const focused = findPane(current.root, current.focusedPane);
     const activeTool =
       focused && isToolTab(focused.active) ? focused.active : visibleToolPanes[0].active;
     const kind = (activeTool.slice("tool:".length) || "files") as ToolKind;
-    updateWorkspaceLayout(wsKey, fallbackTab, (l) => compact() ? leaveTool(l, fallbackTab) : hideTools(l), { lastTool: kind, initialTabs });
+    updateWorkspaceLayout(wsKey, fallbackTab, (l) => hideTools(l), { lastTool: kind, initialTabs });
     return null;
   }
   const kind = lastWorkspaceTool(wsKey);

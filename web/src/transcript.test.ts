@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fromTimeline, toBlocks, parseTranscript, agentReport, eventBody, type TimelineItem } from "./transcript";
+import { fromTimeline, toBlocks, type TimelineItem } from "./transcript";
 
 const items: TimelineItem[] = [
   { kind: "user", id: "1", text: "Inventory", messageId: "u1", seq: 1, last: 1 },
@@ -58,37 +58,4 @@ test("an agent_message result becomes the agent's report, out of the activity", 
     server: "srv_bBKim4mfotpi",
     text: "PR CI is running.",
   });
-});
-
-test("the spoken sender, notification and markdown lines of old logs retain their roles", () => {
-  assert.deepEqual(parseTranscript([
-    "[Message received] Scout", "Review this", "[Shell] cat", "[package]", "name = café", "", "", "OK",
-    "[Agent finished] Agent a finished.", "<agent-response>", "All good.", "</agent-response>", "Done.",
-  ], ["[package]", "name = café", "OK", "Done."]), [
-    { kind: "user", from: "Scout", text: "Review this" },
-    { kind: "tool", tool: "Shell", text: "cat" },
-    { kind: "assistant", text: "[package]\nname = café\n\nOK" },
-    { kind: "event", label: "Agent finished", text: "Agent a finished.\n<agent-response>\nAll good.\n</agent-response>" },
-    { kind: "assistant", text: "Done." },
-  ]);
-  assert.deepEqual(eventBody("A notification\n  Body  "), { head: "A notification", body: "Body" });
-  assert.deepEqual(agentReport("Agent naïve (UI (mobile)) finished.\nServer: héllo\n<agent-response>你好</agent-response>"),
-    { agentId: "naïve", server: "héllo", title: "UI (mobile)", verb: "finished", text: "你好" });
-});
-
-test("streaming merges only contiguous messages and folds activity around file links and pages", () => {
-  const rows = fromTimeline([
-    { kind: "assistant", id: "a", text: "one", messageId: "m", seq: 0 },
-    { kind: "assistant", id: "b", text: "!" },
-    { kind: "assistant", id: "c", text: "two", messageId: "2" },
-    { kind: "reasoning", id: "d", text: "review" },
-    { kind: "tool", id: "e", name: "test", detail: "", summary: "ok", status: "completed" },
-    { kind: "tool", id: "f", name: "show", detail: "", summary: "", status: "completed", files: { relative: "a", path: "/a", view: "file" } },
-    { kind: "tool", id: "g", name: "page", detail: "", summary: "", status: "completed", visual: { page: "p", title: "Chart" } },
-    { kind: "tool", id: "h", name: "test", detail: "", summary: "ok", status: "completed" },
-  ]);
-  assert.deepEqual(rows[0], { kind: "assistant", text: "one!", messageId: "m", seq: 0 });
-  const blocks = toBlocks(rows);
-  assert.deepEqual(blocks.map(b => b.kind), ["assistant", "assistant", "activity", "files", "visual", "activity"]);
-  assert.deepEqual(blocks.slice(3).map(b => b.key), ["files:f", "visual:p", "tool:test:ok#2"]);
 });

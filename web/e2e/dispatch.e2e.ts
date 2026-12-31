@@ -67,7 +67,6 @@ test("images pasted or dropped into the mission are sent with the dispatch", asy
   await page.locator(".new-agent").getByRole("button", { name: "Send message" }).click();
   await waitFor(() => Promise.resolve(dispatched.length), (n) => n === 1, "the dispatch");
   assert.equal(dispatched[0].prompt, "Fix what the screenshots show");
-  assert.equal(dispatched[0].mode, undefined, "a first launch uses the provider’s default permissions");
   assert.deepEqual(dispatched[0].images, [{ data: png, mimeType: "image/png" }]);
   await context.close();
 });
@@ -385,16 +384,6 @@ test("a Paseo agent profile in the provider picker sets the agent's settings", a
           features: { fast_mode: true },
           notes: "When invoking /ship-issue",
         },
-        {
-          id: "agent_profile_review",
-          name: "Reviewer",
-          provider: "claude",
-          model: "sonnet",
-          mode: "",
-          thinking: "low",
-          features: {},
-          notes: "",
-        },
       ],
     }),
   );
@@ -454,15 +443,6 @@ test("a Paseo agent profile in the provider picker sets the agent's settings", a
   await waitFor(() => Promise.resolve(dispatched.length), (n) => n === 2, "the second dispatch");
   assert.equal(dispatched[1].model, "sonnet");
   assert.equal(dispatched[1].features, undefined);
-  // A profile can explicitly delegate permissions to the provider, even
-  // after a previous launch used a more permissive mode.
-  view = await open();
-  await view.getByLabel("Provider or profile").selectOption("profile:agent_profile_review");
-  await waitFor(shown, t => /Reviewer/.test(t) && /Default mode/.test(t), "the profile’s default permissions");
-  await view.locator("#composer").fill("Review it");
-  await view.getByRole("button", { name: "Send message" }).click();
-  await waitFor(() => Promise.resolve(dispatched.length), (n) => n === 3, "the third dispatch");
-  assert.equal(dispatched[2].mode, undefined);
   await context.close();
 });
 

@@ -42,7 +42,6 @@ import {
   findPane,
   findPaneWithTab,
   focusPane,
-  focusTab,
   MAX_RATIO,
   MIN_RATIO,
   setSplitRatio,
@@ -100,7 +99,6 @@ export function TilingWorkspace({
   items,
   layout,
   maximizedPaneId,
-  compact = false,
   onLayoutChange,
   onToggleMaximize,
   onResetLayout,
@@ -112,7 +110,6 @@ export function TilingWorkspace({
   items: WorkspaceTabItem[];
   layout: WorkspaceLayout;
   maximizedPaneId: string | null;
-  compact?: boolean;
   onLayoutChange: (next: WorkspaceLayout, activated?: boolean) => void;
   onToggleMaximize: (paneId: string | null) => void;
   onResetLayout: () => void;
@@ -131,9 +128,8 @@ export function TilingWorkspace({
   const panes = useMemo(() => allPanes(layout.root), [layout.root]);
   const geometry = useMemo(() => computeGeometry(layout.root), [layout.root]);
   const tabCount = useMemo(() => totalTabs(layout.root), [layout.root]);
-  const expanded = compact ? layout.focusedPane : maximizedPaneId;
-  const maximizedPane = expanded ? findPane(layout.root, expanded) : null;
-  const canReset = !compact && (panes.length > 1 || closedItems.length > 0);
+  const maximizedPane = maximizedPaneId ? findPane(layout.root, maximizedPaneId) : null;
+  const canReset = panes.length > 1 || closedItems.length > 0;
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef<PendingDrag | null>(null);
@@ -156,10 +152,10 @@ export function TilingWorkspace({
   useEffect(() => {
     const prev = prevFocusedRef.current;
     prevFocusedRef.current = { paneId: focusedPaneId, active: focusedPaneActive };
-    if (!compact && (prev.paneId !== focusedPaneId || prev.active === focusedPaneActive)) return;
+    if (prev.paneId !== focusedPaneId || prev.active === focusedPaneActive) return;
     const activeEl = canvasRef.current?.querySelector<HTMLElement>(".wt-pane[data-focused] .wt-tab[data-selected]");
     activeEl?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [focusedPaneId, focusedPaneActive, compact]);
+  }, [focusedPaneId, focusedPaneActive]);
 
   // Both menus float above scrolling tab strips and native browser/terminal overlays.
   useLayoutEffect(() => {
@@ -344,7 +340,7 @@ export function TilingWorkspace({
   }, [endDrag, hitTest]);
 
   const startDrag = useCallback((e: ReactPointerEvent<HTMLElement>, tabId: TabId, sourcePaneId: string | null) => {
-    if (compact || e.button !== 0 || e.ctrlKey) return;
+    if (e.button !== 0 || e.ctrlKey) return;
     // Do not start dragging when pressing the tab's close button.
     if ((e.target as HTMLElement | null)?.closest?.(".wt-tab-close")) return;
     pendingRef.current = {
@@ -354,14 +350,14 @@ export function TilingWorkspace({
       startY: e.clientY,
       pointerId: e.pointerId,
     };
-  }, [compact]);
+  }, []);
 
   const renderPane = (pane: TilePane, box: TileBox) => {
     const isFocused = layout.focusedPane === pane.id;
     const isMax = maximizedPane?.id === pane.id;
     const isHidden = !!maximizedPane && !isMax;
     const canClose = tabCount > 1;
-    const canMaximize = !compact && (panes.length > 1 || isMax);
+    const canMaximize = panes.length > 1 || isMax;
     const menuOpen = menuState?.paneId === pane.id && !menuState.tabId;
     const bodyTarget = !isHidden && drag?.target?.kind === "body" && drag.target.paneId === pane.id ? drag.target : null;
     const tabbarTarget = !isHidden && drag?.target?.kind === "tabbar" && drag.target.paneId === pane.id ? drag.target : null;
@@ -395,7 +391,7 @@ export function TilingWorkspace({
       >
         <div className="wt-pane-head">
           <div className="wt-pane-tabs" role="tablist" aria-label="Workspace tabs">
-            {(compact && !isHidden ? [...openTabs] : pane.tabs).map((tabId) => {
+            {pane.tabs.map((tabId) => {
               const meta: WorkspaceTabItem = itemMap.get(tabId) ?? { id: tabId, kind: "agent", label: tabId };
               const selected = pane.active === tabId;
               const draggingThis = drag?.tabId === tabId;
@@ -444,13 +440,9 @@ export function TilingWorkspace({
                       aria-selected={selected}
                       aria-haspopup="menu"
                       aria-expanded={menuState?.tabId === tabId}
-                      title={compact ? meta.tooltip ?? meta.label : `${meta.tooltip ?? meta.label} — drag to tile, ⌥-click to split right`}
+                      title={`${meta.tooltip ?? meta.label} — drag to tile, ⌥-click to split right`}
                       onClick={(e) => {
                         if (suppressClickRef.current) return;
-                        if (compact) {
-                          onLayoutChange(focusTab(layout, tabId), true);
-                          return;
-                        }
                         if (e.altKey && pane.tabs.length > 1) {
                           onLayoutChange(dropTab(layout, tabId, pane.id, "right"));
                           return;
@@ -480,7 +472,7 @@ export function TilingWorkspace({
                 </div>
               );
             })}
-            {empty && onNewAgent && !canReset && !closedItems.length ? (
+            {empty && onNewAgent && !canReset ? (
               <button type="button" className="wt-pane-action wt-empty-draft" onClick={(e) => onNewAgent(pane.id, e.altKey)}>
                 <Plus size={14} aria-hidden="true" /> New agent
               </button>
@@ -546,7 +538,7 @@ export function TilingWorkspace({
   const ghostY = drag ? Math.max(8, Math.min(layoutPixels(drag.y + 14), (typeof window !== "undefined" ? layoutPixels(window.innerHeight) : 800) - 36)) : 0;
 
   return (
-    <div className="wt-workspace" data-compact={compact || undefined} data-dragging={drag ? "true" : undefined}>
+    <div className="wt-workspace" data-dragging={drag ? "true" : undefined}>
       <div className="wt-canvas" ref={canvasRef}>
         {geometry.panes.map(({ pane, box }) => renderPane(pane, box))}
         {!maximizedPane &&
@@ -575,7 +567,7 @@ export function TilingWorkspace({
             if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenuState(null);
           }}
         >
-          {tabActions(layout, menuState.tabId, compact).map((action) => (
+          {tabActions(layout, menuState.tabId).map((action) => (
             <Fragment key={action.id}>
               {(action.id === "reopen" || action.id === "split-right") && <div className="wt-add-sep" role="separator" />}
               <button

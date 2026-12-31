@@ -10,7 +10,6 @@ import {
 } from "../links";
 import { archiveOnDaemon } from "./workspaceArchive";
 import { affectedKeys, type Mark } from "./commands";
-import { backgroundScope } from "../live/client";
 import { resolveHost, sdk, timed, type DaemonClient } from "./hosts";
 import { aggregate, currentWorkspaces, labelCatalog } from "./reads";
 import {
@@ -41,7 +40,7 @@ export async function archiveWorkspace(rawId: string, body: Body, mark: Mark) {
   if (workspace.isolation === "local") {
     const agents = workspace.projectId
       ? (await timed(client.fetchAgents({
-          filter: { labels: { [HQ_LABEL]: workspace.projectId }, includeArchived: false, ...backgroundScope(client) },
+          filter: { labels: { [HQ_LABEL]: workspace.projectId }, includeArchived: false, includeBackground: true },
         }), undefined, client)).entries
       : await timed(unarchivedAgents(client), undefined, client);
     if (agents.some(({ agent }) => agent.workspaceId === target && agent.labels?.[HQ_LABEL]))

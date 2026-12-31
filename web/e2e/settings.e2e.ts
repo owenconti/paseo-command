@@ -435,7 +435,7 @@ test("Settings → Tailscale serves the app on your tailnet, for your own login"
   await page.locator(".app-bar-tools").getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("region", { name: "Settings", exact: true });
   await dialog.locator('.settings-nav-item[data-section="tailscale"]').click();
-  const on = dialog.getByRole("switch", { name: /Open Kiteford on your tailnet/ });
+  const on = dialog.getByRole("switch", { name: /Open Paseo Command on your tailnet/ });
   assert.equal(await on.isChecked(), false);
   await on.click();
   await dialog.getByRole("link", { name: "https://mac.tail1.ts.net:4310" }).waitFor();

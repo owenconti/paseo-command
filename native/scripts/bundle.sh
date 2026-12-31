@@ -38,7 +38,7 @@ if [ "$flavour" = release ]; then
     # Notarization needs the hardened runtime and a secure timestamp on every signed binary.
     hardened="-o runtime --timestamp"
   fi
-  display="Kiteford"; name="Paseo Command"; id=io.github.owenconti.paseo-command; port=4310; out=release
+  name="Paseo Command"; id=io.github.owenconti.paseo-command; port=4310; out=release
 else
   # Your Developer ID when there is one, so macOS knows each rebuild as the same app and keeps what you
   # allowed it (Screen & System Audio Recording for screen captures). An ad hoc signature is the build's own
@@ -47,13 +47,11 @@ else
   hardened=
   # Builds stay offline: no secure timestamp (only notarization needs one).
   stamp=--timestamp=none
-  display="Kiteford Dev"; name="Paseo Command Dev"; id=io.github.owenconti.paseo-command.dev; port=4321; out=build
+  name="Paseo Command Dev"; id=io.github.owenconti.paseo-command.dev; port=4321; out=build
 fi
 cd "$here"
 [ -f "$root/web/dist/index.html" ] || { echo "Missing web/dist: run npm run app:build first." >&2; exit 1; }
 [ -f "$root/web/dist-server/server.mjs" ] && [ -f "$root/web/dist-server/headless.mjs" ] || { echo "Missing web/dist-server/server.mjs or headless.mjs: run npm run app:bundle-server first." >&2; exit 1; }
-node "$root/scripts/blood.mjs"
-node scripts/verify-engine.mjs
 node scripts/theme.mjs --check
 swift build -c "$config"
 bin=$(swift build -c "$config" --show-bin-path)
@@ -66,10 +64,8 @@ version=$(node -p "require('$root/package.json').version")
 build=$(git -C "$root" rev-list --count HEAD)
 buddy() { /usr/libexec/PlistBuddy -c "$1" "$plist"; }
 buddy "Set :CFBundleIdentifier $id"
-# The installed bundle ID, on-disk updater name and data directory are
-# compatibility keys. The product name in Finder, menus and alerts is Kiteford.
-buddy "Set :CFBundleName $display"
-buddy "Set :CFBundleDisplayName $display"
+buddy "Set :CFBundleName $name"
+buddy "Set :CFBundleDisplayName $name"
 buddy "Set :CFBundleShortVersionString $version"
 buddy "Set :CFBundleVersion $build"
 buddy "Add :PaseoCommandFlavor string $flavour"
@@ -89,11 +85,7 @@ else
   plutil -insert PaseoCommandMainCheckout -string "${main:-$root}" "$plist"
 fi
 cp "$here/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
-cp "$root/web/src/brand/kite.svg" "$app/Contents/Resources/kite.svg"
 cp "$here/../LICENSE" "$here/../THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
-mkdir -p "$app/Contents/Resources/blood"
-install -m 644 "$root/blood/target/engine.wasm" "$app/Contents/Resources/blood/engine.wasm"
-cp "$root/licenses/blood/"* "$app/Contents/Resources/blood/"
 # The splash's lettering: the page's own header and body fonts.
 cp "$here/../web/src/themes/fonts/paseo-barlow-600.woff2" "$here/../web/src/themes/fonts/paseo-source-sans-400.woff2" "$app/Contents/Resources/"
 # The native controls use the React panel’s body fonts too.
@@ -111,11 +103,6 @@ cp "$root/web/dist-server/headless.mjs" "$app/Contents/Resources/server/headless
 mkdir -p "$app/Contents/Resources/bin"
 cp "$here/bin/paseo-command" "$app/Contents/Resources/bin/paseo-command"
 chmod 755 "$app/Contents/Resources/bin/paseo-command"
-cp "$here/bin/paseo-command" "$app/Contents/Resources/bin/kiteford"
-chmod 755 "$app/Contents/Resources/bin/kiteford"
-cp "$here/bin/paseo" "$app/Contents/Resources/bin/paseo"
-chmod 755 "$app/Contents/Resources/bin/paseo"
-node scripts/bundle-daemon.mjs "$app/Contents/Resources/daemon" "$flavour"
 ui="$app/Contents/Resources/ui"
 if [ "$flavour" = dev ]; then
   # A running copy's page loads its panes (Files, your editor, the browser, GitHub, Activity) only when first shown,
@@ -151,15 +138,6 @@ sign() {
 # Release signing adds the hardened runtime and timestamps ($hardened, empty for dev), and the
 # entitlements that runtime needs: JIT for Node.
 sign "$app/Contents/Resources/node/node" $hardened --entitlements "$here/entitlements/node.plist"
-# The bundled CLI loads the pseudoterminal and speech libraries in the same
-# hardened Node process. Sign each one with the app's identity before sealing it.
-modules="$app/Contents/Resources/daemon/node_modules"
-pty="$modules/node-pty/prebuilds/darwin-arm64"
-speech="$modules/sherpa-onnx-darwin-arm64"
-for part in "$pty/pty.node" "$pty/spawn-helper" "$modules/@esbuild/darwin-arm64/bin/esbuild" \
-            "$speech"/*.dylib "$speech/sherpa-onnx.node"; do
-  sign "$part" $hardened
-done
 sparkle="$app/Contents/Frameworks/Sparkle.framework/Versions/B"
 sign "$sparkle/XPCServices/Installer.xpc" -o runtime ${hardened:+--timestamp}
 sign "$sparkle/XPCServices/Downloader.xpc" -o runtime ${hardened:+--timestamp} --preserve-metadata=entitlements

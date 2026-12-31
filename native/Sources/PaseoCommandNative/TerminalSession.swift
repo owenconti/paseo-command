@@ -57,38 +57,30 @@ final class TerminalSession: NSObject, TerminalViewDelegate, URLSessionWebSocket
 
     private func receive() {
         socket?.receive { [weak self] result in
-            // The URL session's delegate queue is the main queue. Feed SwiftTerm
-            // on the main actor, keeping replay markers ordered with their bytes.
-            DispatchQueue.main.async { [weak self] in
-                self?.received(result)
+            guard let self else { return }
+            switch result {
+            case .success(.data(let data)):
+                let bytes = self.answers.received([UInt8](data))
+                self.view.feed(byteArray: bytes[...])
+                self.recent = String((self.recent + String(decoding: bytes, as: UTF8.self)).suffix(4096))
+                self.receive()
+            case .success(.string(let text)):
+                // The relay marks its replay of the screen: `replay` before it, `live` after.
+                switch (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])?["type"] as? String {
+                case "replay": self.answers.beginReplay()
+                case "live":
+                    self.answers.replaying = false
+                    // Its size again once the screen is in, as the view has it now: a program the daemon kept running
+                    // (your editor, reattached) then redraws to fill it.
+                    self.sendSize()
+                default: break
+                }
+                self.receive()
+            case .success:
+                self.receive()
+            case .failure:
+                self.finish("disconnected")
             }
-        }
-    }
-
-    private func received(_ result: Result<URLSessionWebSocketTask.Message, Error>) {
-        guard !ended else { return }
-        switch result {
-        case .success(.data(let data)):
-            let bytes = self.answers.received([UInt8](data))
-            self.view.feed(byteArray: bytes[...])
-            self.recent = String((self.recent + String(decoding: bytes, as: UTF8.self)).suffix(4096))
-            self.receive()
-        case .success(.string(let text)):
-            // The relay marks its replay of the screen: `replay` before it, `live` after.
-            switch (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])?["type"] as? String {
-            case "replay": self.answers.beginReplay()
-            case "live":
-                self.answers.replaying = false
-                // Its size again once the screen is in, as the view has it now: a program the daemon kept running
-                // (your editor, reattached) then redraws to fill it.
-                self.sendSize()
-            default: break
-            }
-            self.receive()
-        case .success:
-            self.receive()
-        case .failure:
-            self.finish("disconnected")
         }
     }
 

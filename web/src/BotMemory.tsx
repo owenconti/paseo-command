@@ -7,7 +7,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Brain, Check, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { ago, errorMessage } from "./api";
-import { openSettings } from "./settingsStore";
 import {
   deleteBotMemory,
   MEMORY_CATEGORIES,
@@ -32,7 +31,6 @@ type Draft = { key?: string; title: string; category: MemoryCategory; content: s
 export function BotMemory({
   botId,
   host,
-  localDaemon,
   botName,
   hostLabel,
   revision,
@@ -41,7 +39,6 @@ export function BotMemory({
 }: {
   botId: string;
   host?: string;
-  localDaemon?: boolean;
   botName: string;
   hostLabel: string;
   /** Changes as the bot's threads start and finish turns: what they saved shows when a turn ends. */
@@ -112,12 +109,8 @@ export function BotMemory({
                 <Brain size={15} aria-hidden="true" />
                 <p>
                   The <code>bot-memory</code> plugin isn’t running on {hostLabel}, so this bot can’t save memories
-                  yet. New threads still use the personality in the bot’s settings.{" "}
-                  {localDaemon && !host ? (
-                    <button type="button" className="secondary" onClick={() => openSettings("runtime")}>
-                      Local daemon settings…
-                    </button>
-                  ) : "Install the plugin on that host to use memory."}
+                  yet. Its personality still works: it’s saved with the bot’s settings and given to new threads.
+                  Install the plugin on that host to give the bot its memory tools.
                 </p>
               </div>
             )}

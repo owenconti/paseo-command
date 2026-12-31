@@ -15,12 +15,12 @@ export function appcastXML({
   edSignature,
   notesHTML,
   minimumSystemVersion = '14.0',
-  title = `Kiteford ${version}`,
+  title = `Paseo Command ${version}`,
 }) {
   return `<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>Kiteford</title>
+    <title>Paseo Command</title>
     <item>
       <title>${escapeXML(title)}</title>
       <pubDate>${new Date(date).toUTCString().replace('GMT', '+0000')}</pubDate>

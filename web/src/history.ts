@@ -1,5 +1,3 @@
-import * as engine from "../.blood/engine";
-
 /**
  * A session's conversation as the browser holds it: one merge for every
  * source (pushed resets and updates, fallback reads, older pages), in
@@ -148,47 +146,78 @@ const seqOf = (i: HistoryItem) =>
 const lastOf = (i: HistoryItem) =>
   typeof i.last === "number" ? i.last : seqOf(i);
 
-// The guest takes sequence numbers, never the message text, document trees
-// or attachments. Apply the returned coverage and row decisions atomically.
-type Coverage = Pick<History, "ranges" | "certified" | "through" | "since" | "start"> & {
-  chain: number[];
-};
-function merge(
-  h: History, page: HistoryPage, items: HistoryItem[], complete: boolean, pushed: boolean,
-) {
-  const from = page.from ?? 0;
-  const to = page.to ?? (complete ? from : items.reduce((n, item) => Math.max(n, lastOf(item)), 0));
-  const { ranges, certified, through, since, start, chain } = h;
-  const result = engine.history<{ window: Coverage; absent: number[] }>({
-    window: { ranges, certified, through, since, start, chain: chain ?? [] },
-    page: {
-      from, to, as_of: page.asOf ?? to,
-      complete, bounded: complete || (page.from !== undefined && page.to !== undefined),
-      change: complete && page.after !== undefined, after: page.after ?? -1,
-      tail: pushed || !!(page.tail || page.staleCursor || page.changesLost),
-      older: !!page.hasOlder, positions: items.map(seqOf),
-    },
-  });
-  if (complete) {
-    const ids = new Set(items.map(item => item.id));
-    for (const [id, row] of h.rows)
-      if (!ids.has(id) && engine.removeRow(seqOf(row), lastOf(row), from, to)) drop(h, id, to);
+function cover(h: History, from: number, to: number) {
+  if (!(to >= from)) return;
+  const ranges = [...h.ranges, [from, to] as [number, number]].sort(
+    (a, b) => a[0] - b[0],
+  );
+  const out: [number, number][] = [];
+  for (const r of ranges) {
+    const last = out[out.length - 1];
+    if (last && r[0] <= last[1] + 1) last[1] = Math.max(last[1], r[1]);
+    else out.push([r[0], r[1]]);
   }
-  items.forEach((item, i) => {
-    const held = h.rows.get(item.id);
-    if (engine.offer(lastOf(item), held ? lastOf(held) : -1, h.tombstones.get(item.id) ?? -1, result.absent[i])) {
-      h.tombstones.delete(item.id);
-      h.rows.set(item.id, item);
+  h.ranges = out;
+}
+
+/** I3: raise the certification of [from, to] to `asOf`. */
+function certify(h: History, from: number, to: number, asOf: number) {
+  if (!(to >= from)) return;
+  const out: [number, number, number][] = [];
+  let next = from;
+  for (const [a, b, v] of h.certified) {
+    if (b < from || a > to) {
+      out.push([a, b, v]);
+      continue;
     }
-  });
-  const w = result.window;
-  h.ranges = w.ranges;
-  h.certified = w.certified;
-  h.through = w.through;
-  h.since = w.since;
-  h.start = w.start;
-  if (w.chain.length === 2) h.chain = [w.chain[0], w.chain[1]];
-  else if (h.chain) h.chain = undefined;
+    if (a < from) out.push([a, from - 1, v]);
+    if (next < a) out.push([next, a - 1, asOf]);
+    out.push([Math.max(a, from), Math.min(b, to), Math.max(v, asOf)]);
+    next = Math.min(b, to) + 1;
+    if (b > to) out.push([to + 1, b, v]);
+  }
+  if (next <= to) out.push([next, to, asOf]);
+  out.sort((x, y) => x[0] - y[0]);
+  const merged: [number, number, number][] = [];
+  for (const r of out) {
+    const last = merged[merged.length - 1];
+    if (last && last[2] === r[2] && last[1] + 1 === r[0]) last[1] = r[1];
+    else merged.push(r);
+  }
+  h.certified = merged;
+}
+/** I3: the newest complete answer's `to` covering position `seq` (-1: none). */
+function certifiedAt(h: History, seq: number) {
+  let lo = 0;
+  let hi = h.certified.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const [a, b, v] = h.certified[mid];
+    if (seq < a) hi = mid - 1;
+    else if (seq > b) lo = mid + 1;
+    else return v;
+  }
+  return -1;
+}
+
+/** I1 + I2 + I3: take a copy only if it is newer than what is held, dropped or certified absent. */
+function offer(h: History, item: HistoryItem) {
+  const v = lastOf(item);
+  const held = h.rows.get(item.id);
+  if (held && lastOf(held) >= v) return;
+  const dropped = h.tombstones.get(item.id);
+  if (dropped !== undefined && dropped >= v) return;
+  if (!held && v <= certifiedAt(h, seqOf(item))) return;
+  h.tombstones.delete(item.id);
+  h.rows.set(item.id, item);
+}
+/** I7: what a read at `asOf` brings is current only as of it. */
+function readAt(h: History, asOf: number) {
+  if (h.through < 0 || asOf + 1 >= h.since) return;
+  // What was known beyond stays to be joined (the newest, if both).
+  if (!h.chain && h.through > asOf) h.chain = [h.since, h.through];
+  h.through = Math.min(h.through, asOf);
+  h.since = asOf + 1;
 }
 /** I2: drop a row as of version `asOf`, unless the held copy is newer. */
 function drop(h: History, id: string, asOf: number) {
@@ -213,24 +242,70 @@ function replace(h: History, epoch: string | undefined) {
   h.start = false;
 }
 
+/** I6: every change in [from, to] is held. */
+function know(h: History, from: number, to: number) {
+  if (!(to >= from - 1)) return;
+  if (h.through < 0) {
+    h.through = to;
+    h.since = from;
+  } else if (from <= h.through + 1) h.through = Math.max(h.through, to);
+  else if (h.chain && from <= h.chain[1] + 1 && to >= h.chain[0] - 1)
+    h.chain = [Math.min(h.chain[0], from), Math.max(h.chain[1], to)];
+  // Disjoint: the newest knowledge is kept; the feed reads the rest.
+  else if (!h.chain || from > h.chain[1]) h.chain = [from, to];
+  if (h.chain && h.through >= h.chain[0] - 1) {
+    h.through = Math.max(h.through, h.chain[1]);
+    h.chain = undefined;
+  }
+}
+
 /**
  * A complete answer for its range: a pushed reset (no ticket), a fallback
  * read or a page (with the ticket it was requested with). Returns whether it
  * was applied.
  */
 export function applyComplete(h: History, page: HistoryPage, issued?: Ticket) {
-  const action = engine.epoch<0 | 1 | 2>({
-    named: page.epoch !== undefined,
-    same: page.epoch === h.epoch,
-    retired: page.epoch !== undefined && h.retired.has(page.epoch),
-    late: !!issued && issued.generation !== h.generation,
-    unavailable: !!page.unavailable, lost: !!page.changesLost,
-  });
-  if (action === 0) return false;
-  if (action === 2) replace(h, page.epoch);
-  h.unavailable = page.unavailable || undefined;
-  h.stale = !!page.stale;
-  if (!h.unavailable) merge(h, page, page.items ?? [], true, !issued);
+  const epoch = page.epoch;
+  if (epoch !== undefined && h.retired.has(epoch)) return false;
+  if (issued && issued.generation !== h.generation && epoch !== h.epoch)
+    return false;
+  if (page.unavailable) {
+    if (issued && issued.generation !== h.generation) return false;
+    // Not an epoch: what is held stays, and so does its epoch, unless the
+    // answer names a different one.
+    if (epoch !== undefined && epoch !== h.epoch) replace(h, epoch);
+    h.unavailable = page.unavailable;
+    h.stale = Boolean(page.stale);
+    return true;
+  }
+  if (epoch !== h.epoch || page.changesLost) replace(h, epoch);
+  h.unavailable = undefined;
+  h.stale = Boolean(page.stale);
+  const from = page.from ?? 0;
+  const to = page.to ?? from;
+  const items = page.items ?? [];
+  const ids = new Set(items.map((i) => i.id));
+  // I3: absence within the range, as of what the answer could see.
+  for (const [id, row] of [...h.rows])
+    if (
+      !ids.has(id) &&
+      seqOf(row) >= from &&
+      seqOf(row) <= to &&
+      lastOf(row) <= to
+    )
+      drop(h, id, to);
+  for (const i of items) offer(h, i);
+  // I7: what it brings (rows, coverage, absences) is only as of its read.
+  readAt(h, page.asOf ?? to);
+  certify(h, from, to, to);
+  cover(h, from, to);
+  // I6: tails and change pages carry every change in their range.
+  if (page.after !== undefined) know(h, page.after + 1, to);
+  else {
+    if (!issued || page.tail || page.staleCursor || page.changesLost)
+      know(h, from, to);
+    if (!page.hasOlder && h.ranges[0]?.[0] === from) h.start = true;
+  }
   return true;
 }
 
@@ -245,10 +320,13 @@ export function applyUpdate(
   if (msg.epoch !== undefined && msg.epoch !== h.epoch) return false;
   h.stale = false;
   h.unavailable = undefined;
-  const items = msg.upsert ?? [];
-  const asOf = msg.to ?? items.reduce((end, item) => Math.max(end, lastOf(item)), 0);
+  const asOf = msg.to ?? Math.max(0, ...(msg.upsert ?? []).map(lastOf));
   for (const id of msg.remove ?? []) drop(h, id, asOf);
-  merge(h, msg, items, false, true);
+  for (const i of msg.upsert ?? []) offer(h, i);
+  if (msg.from !== undefined && msg.to !== undefined) {
+    cover(h, msg.from, msg.to);
+    know(h, msg.from, msg.to);
+  }
   return true;
 }
 

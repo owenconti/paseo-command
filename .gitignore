@@ -40,7 +40,3 @@ native/release/
 
 # The Overworld preview page's bundle (rendering/overworld-preview/build.sh)
 rendering/overworld-preview/main.js
-
-# Blood compiler output and generated WebAssembly bindings
-/web/.blood/
-/blood/target/

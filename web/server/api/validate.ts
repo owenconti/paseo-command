@@ -4,13 +4,12 @@ import {
   images as validImages,
 } from "../daemon";
 import { AGENT_SYSTEM_PROMPT, HANDOFF_LABEL } from "../agentPrompt";
-import { contract, parseName } from "../../src/engine/contracts";
-import { workspaceChange, dispatch as planDispatch, token } from "../../.blood/engine";
+import { providerAndModel } from "../rows";
 
 /** A request body: a JSON object, its fields not yet validated. */
 export type Body = Record<string, unknown>;
 
-export const MAX_PROMPT = contract.maxPrompt;
+export const MAX_PROMPT = 100000;
 export function text(v: unknown, label: string, max = 12000) {
   if (typeof v !== "string" || !v.trim() || v.length > max || v.includes("\0"))
     throw new Error(`Invalid ${label}`);
@@ -18,20 +17,26 @@ export function text(v: unknown, label: string, max = 12000) {
 }
 export function id(v: unknown) {
   const s = text(v, "identifier", 100);
-  if (!(token(s) & 1))
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(s))
     throw new Error("Invalid identifier");
   return s;
 }
 /** Model, thinking option, or run mode: e.g. claude-opus-5-5, gpt-6, codex/gpt-6. */
 export function option(v: unknown, label: string) {
   const s = text(v, label, 100);
-  if (!(token(s) & 2))
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/.test(s))
     throw new Error(`Invalid ${label}`);
   return s;
 }
 function ref(v: unknown, label: string) {
   const s = text(v, label, 150);
-  if (!(token(s) & 4)) throw new Error(`Invalid ${label}`);
+  if (
+    !/^[a-zA-Z0-9][a-zA-Z0-9_./-]*$/.test(s) ||
+    s.includes("..") ||
+    s.endsWith("/") ||
+    s.endsWith(".lock")
+  )
+    throw new Error(`Invalid ${label}`);
   return s;
 }
 export const present = (v: unknown) =>
@@ -51,50 +56,88 @@ export function featureValue(v: unknown) {
   return v;
 }
 
-type Checked = { title: string; color: string; error: string };
-function checked(request: Parameters<typeof workspaceChange>[0]) {
-  const change = workspaceChange<Checked>(request);
-  if (change.error) throw new Error(change.error);
-  return change;
-}
-
-/** Check the user's confirmation against the daemon's current directory. */
+/**
+ * Validate an archive request against the daemon's current workspaces: the
+ * workspace must still be active and still be where the user saw it.
+ */
 export function workspaceArchiveCommand(
   workspaceId: string,
   body: Body,
   workspaces: { workspaceId: string; cwd: string }[],
 ) {
   const target = id(workspaceId);
-  const workspace = workspaces.find(w => w.workspaceId === target);
-  checked({
-    operation: "archive", active: !!workspace, confirmed: body.confirm === true,
-    expected: typeof body.expectedCwd === "string" ? body.expectedCwd : "", directory: workspace?.cwd,
-  });
-  return { workspaceId: target, cwd: workspace!.cwd };
+  if (body.confirm !== true)
+    throw new Error("Workspace archive requires confirmation");
+  const workspace = workspaces.find((w) => w.workspaceId === target);
+  if (!workspace)
+    throw new Error(
+      "This workspace is no longer active. Refresh and select an active workspace.",
+    );
+  if (text(body.expectedCwd, "workspace directory") !== workspace.cwd)
+    throw new Error(
+      "The workspace directory changed. Close this dialog and review the workspace again.",
+    );
+  return { workspaceId: target, cwd: workspace.cwd };
 }
 
-export const MAX_NAME = contract.maxName;
+/** The longest name an agent or workspace may be given (the daemon's
+ *  limit for an agent's title). */
+export const MAX_NAME = 200;
+/**
+ * A new agent or workspace name: trimmed, inner whitespace (newlines
+ * included) collapsed to single spaces, non-empty, at most MAX_NAME
+ * characters, without control characters.
+ */
 export function newName(v: unknown) {
   if (typeof v !== "string") throw new Error("Invalid name");
-  const result = parseName(v);
-  if (result.error) throw new Error(result.error);
-  return result.name;
+  const control = [...v].some((c) => {
+    const code = c.charCodeAt(0);
+    return (code < 32 && !"\t\n\r".includes(c)) || code === 127;
+  });
+  if (control) throw new Error("Invalid name");
+  const name = v.replace(/\s+/g, " ").trim();
+  if (!name) throw new Error("A name can't be empty");
+  if (name.length > MAX_NAME)
+    throw new Error(`A name can be at most ${MAX_NAME} characters`);
+  return name;
 }
-
+/**
+ * Validate a workspace rename against the daemon's current workspaces: the
+ * workspace must still be active.
+ */
 export function workspaceRenameCommand(
   workspaceId: string,
   body: Body,
   workspaces: { workspaceId: string }[],
 ) {
   const target = id(workspaceId);
-  const { title } = checked({
-    operation: "rename", active: workspaces.some(w => w.workspaceId === target),
-    name: typeof body.name === "string" ? body.name : null,
-  });
+  const title = newName(body.name);
+  if (!workspaces.some((w) => w.workspaceId === target))
+    throw new Error(
+      "This workspace is no longer active. Refresh and select an active workspace.",
+    );
   return { workspaceId: target, title };
 }
 
-export const LABEL_COLORS = contract.colors;
+/** Paseo's workspace label colours. */
+export const LABEL_COLORS = [
+  "violet",
+  "sky",
+  "emerald",
+  "orange",
+  "pink",
+  "indigo",
+  "teal",
+  "red",
+  "amber",
+  "blue",
+];
+/**
+ * Validate a workspace label change against the daemon's current workspaces
+ * and label catalog: an existing label (matched as Paseo does, ignoring case
+ * and extra spaces) keeps its name and colour; a new one gets the colour
+ * asked for, else Paseo's default.
+ */
 export function workspaceLabelCommand(
   workspaceId: string,
   body: Body,
@@ -102,17 +145,24 @@ export function workspaceLabelCommand(
   catalog: { name: string; color: string }[],
 ) {
   const target = id(workspaceId);
-  const result = checked({
-    operation: "label", active: workspaces.some(w => w.workspaceId === target),
-    name: typeof body.name === "string" ? body.name : null,
-    assigned: typeof body.assigned === "boolean" ? body.assigned : null,
-    color: typeof body.color === "string" ? body.color : present(body.color) ? "invalid" : "",
-    labels: catalog.map(({ name, color }) => ({ name, color })),
-  });
+  if (!workspaces.some((w) => w.workspaceId === target))
+    throw new Error(
+      "This workspace is no longer active. Refresh and select an active workspace.",
+    );
+  const name = text(body.name, "label", 40).replace(/\s+/g, " ");
+  if (typeof body.assigned !== "boolean") throw new Error("Invalid assigned");
+  if (present(body.color) && !LABEL_COLORS.includes(body.color as string))
+    throw new Error("Invalid label colour");
+  const known = catalog.find(
+    (l) =>
+      l.name.replace(/\s+/g, " ").trim().toLowerCase() === name.toLowerCase(),
+  );
   return {
     workspaceId: target,
-    label: { name: result.title, color: result.color },
-    assigned: body.assigned === true,
+    label: known
+      ? { name: known.name, color: known.color }
+      : { name, color: (body.color as string) || LABEL_COLORS[0] },
+    assigned: body.assigned,
   };
 }
 
@@ -164,32 +214,55 @@ export function dispatchPlan(
     throw new Error("Select exactly one project or workspace");
   const prompt = text(body.prompt, "prompt");
   const imgs = validImages(body.images);
-  // Type/size checks at the HTTP boundary. Blood matches the selected
-  // registry entry and decides which SDK source the daemon will receive.
-  const pull = present(body.pr) ? Number(body.pr) : undefined;
-  if (pull !== undefined && (!Number.isSafeInteger(pull) || pull <= 0))
-    throw new Error("Invalid pull request number");
-  if (hasProject && typeof body.projectId !== "string") throw new Error("Select a registered project");
-  if (present(body.provider) && typeof body.provider !== "string") throw new Error("Provider is unavailable");
-  const resolved = planDispatch<{
-    workspace: DispatchPlan["workspace"]; provider: string; model: string; error: string;
-  }>({
-    form: {
-      projectId: typeof body.projectId === "string" ? body.projectId : undefined,
-      workspaceId: hasWorkspace ? id(body.workspaceId) : undefined,
-      branch: present(body.branch) ? ref(body.branch, "branch name") : undefined,
-      base: present(body.base) ? ref(body.base, "base ref") : undefined,
-      pr: pull,
-      prHead: pull && present(body.prHead) ? ref(body.prHead, "branch name") : undefined,
-      provider: typeof body.provider === "string" ? body.provider : undefined,
-      model: present(body.model) ? option(body.model, "model") : undefined,
-    },
-    projects: projects.map(p => ({ id: p.projectId, cwd: p.path })),
-    workspaces: workspaces.map(w => ({ id: w.workspaceId, cwd: w.cwd })),
-    available: providers.flatMap(p => p.status === "available" ? [p.provider] : []),
-  });
-  if (resolved.error) throw new Error(resolved.error);
-  const { workspace } = resolved;
+  let workspace: DispatchPlan["workspace"];
+  if (hasWorkspace) {
+    const workspaceId = id(body.workspaceId);
+    const w = workspaces.find((w) => w.workspaceId === workspaceId);
+    if (!w) throw new Error("Select an active workspace");
+    if (present(body.branch) || present(body.base) || present(body.pr))
+      throw new Error("A new branch can't be created in an existing workspace");
+    workspace = { kind: "existing", workspaceId, cwd: w.cwd };
+  } else {
+    const project = projects.find((p) => p.projectId === body.projectId);
+    if (!project) throw new Error("Select a registered project");
+    if (present(body.pr)) {
+      if (present(body.branch) || present(body.base))
+        throw new Error("A pull request's worktree takes its own branch");
+      const number = Number(body.pr);
+      if (!Number.isSafeInteger(number) || number <= 0)
+        throw new Error("Invalid pull request number");
+      workspace = {
+        kind: "pr",
+        cwd: project.path,
+        number,
+        ...(present(body.prHead) ? { head: ref(body.prHead, "branch name") } : {}),
+      };
+    } else if (present(body.branch)) {
+      workspace = {
+        kind: "worktree",
+        cwd: project.path,
+        branchName: ref(body.branch, "branch name"),
+        ...(present(body.base)
+          ? { baseBranch: ref(body.base, "base ref") }
+          : {}),
+      };
+    } else {
+      if (present(body.base))
+        throw new Error("A base ref requires a new branch");
+      workspace = { kind: "directory", path: project.path };
+    }
+  }
+  if (!present(body.provider)) throw new Error("Select a provider");
+  if (
+    !providers.some(
+      (p) => p.provider === body.provider && p.status === "available",
+    )
+  )
+    throw new Error("Provider is unavailable");
+  const resolved = providerAndModel(
+    String(body.provider),
+    present(body.model) ? option(body.model, "model") : undefined,
+  );
   return {
     workspace,
     agent: {
@@ -236,7 +309,21 @@ export function featureValues(v: unknown) {
 }
 
 /** Agent commands, all over the daemon's socket. */
-export const AGENT_COMMANDS = contract.commands;
+export const AGENT_COMMANDS = [
+  "send",
+  "cancel",
+  "stop",
+  "archive",
+  "mode",
+  "allow",
+  "deny",
+  "respond",
+  "model",
+  "thinking",
+  "feature",
+  "read",
+  "rename",
+];
 /**
  * Everything a command's body can be refused for without asking the daemon,
  * checked before anything is issued or invalidated.

@@ -1,4 +1,3 @@
-import { backoff as retry } from "../../.blood/engine";
 /** Tunables; tests shrink them. */
 export const LIVE = {
   /** Re-read everything this often while live, to heal missed events. */
@@ -31,4 +30,4 @@ export const LIVE = {
 
 /** The reconnect delay after `failures` consecutive failures, capped at `max`. */
 export const backoff = (failures: number, max: number) =>
-  retry(failures, LIVE.backoffBaseMs, max);
+  Math.min(max, LIVE.backoffBaseMs * 2 ** Math.max(0, failures - 1));

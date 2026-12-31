@@ -3,6 +3,52 @@ import AppKit
 import Foundation
 import notify
 
+/// How the app was launched:
+///   --url <url>        the Paseo Command app to show (default http://127.0.0.1:<AppFlavor.port>/,
+///                      or PASEO_COMMAND_URL)
+///   --size <w>x<h>     the window's size in points
+///   --front            show the window in front without activating the app
+///   --background       run as an accessory that never activates (checks, measurements)
+///   --ignore-occlusion keep drawing while the window is covered (for checks)
+///   --no-server        don't run the app's bundled server on the --url's local port
+///   --info <path>      write the window number and process ids there as JSON
+///                      (and snapshots, on request, beside it as PNG)
+struct Options {
+    var url = URL(string: ProcessInfo.processInfo.environment["PASEO_COMMAND_URL"] ?? "http://127.0.0.1:\(AppFlavor.port)/")!
+    var size: CGSize?
+    var front = false
+    /// An accessory app (no Dock icon) that never becomes active, so it can't
+    /// take focus: for checks and measurements while someone is working.
+    var background = false
+    var info: String?
+    /// Run the app's bundled server when showing it; `--no-server` leaves the port alone.
+    var manageServer = true
+    /// Whether `--url` was given: if not, an updated copy comes back at its saved page.
+    var urlGiven = false
+
+    init(_ args: [String]) {
+        var i = 1
+        func next() -> String? { i += 1; return i < args.count ? args[i] : nil }
+        while i < args.count {
+            switch args[i] {
+            case "--url": if let v = next(), let u = URL(string: v) { url = u; urlGiven = true }
+            case "--size":
+                if let v = next() {
+                    let parts = v.split(separator: "x").compactMap { Double($0) }
+                    if parts.count == 2 { size = CGSize(width: parts[0], height: parts[1]) }
+                }
+            case "--front": front = true
+            case "--background": background = true
+            case "--ignore-occlusion": WorldWindow.ignoreOcclusion = true
+            case "--info": info = next()
+            case "--no-server": manageServer = false
+            default: break
+            }
+            i += 1
+        }
+    }
+}
+
 /// The app's own build on disk, so the mode bar can show when an update is ready.
 enum Build {
     static func stamp() -> Date? {
@@ -21,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Where Sparkle's update left the window (`Updater.installNow`), read once.
     private lazy var restored = Updater.takeRestorePage(port: AppFlavor.port)
     lazy var options: Options = {
-        var options = launchOptions
+        var options = Options(CommandLine.arguments)
         // Sparkle relaunches the updated copy without arguments: back at the page it was on.
         if !options.urlGiven, let restored = self.restored { options.url = restored.url }
         return options
@@ -464,7 +510,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func relaunch(_ main: WorldWindow) {
         main.window.saveFrame(usingName: WorldWindow.frameName)
         // The same options, at the page the window is on now.
-        var args = options.restart
+        var args: [String] = []
+        var rest = Array(CommandLine.arguments.dropFirst())
+        while !rest.isEmpty {
+            let arg = rest.removeFirst()
+            if arg == "--url" || arg == "--size" { if !rest.isEmpty { rest.removeFirst() }; continue }
+            args.append(arg)
+        }
         args += ["--url", main.pageURL.absoluteString]
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
@@ -483,28 +535,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 }
 
-// Parse once in Blood before creating a window, a storage directory or a server.
-let launchOptions: Options = {
-    do { return try Options(CommandLine.arguments) }
-    catch {
-        let message = "Kiteford couldn’t load its application engine. Reinstall this copy of Kiteford."
-        FileHandle.standardError.write(Data((message + "\n").utf8))
-        if !CommandLine.arguments.contains("--background") && !CommandLine.arguments.contains("--info") {
-            let alert = NSAlert()
-            alert.messageText = "Couldn’t start Kiteford"
-            alert.informativeText = message
-            alert.runModal()
-        }
-        exit(1)
-    }
-}()
-WorldWindow.ignoreOcclusion = launchOptions.ignoreOcclusion
-if let info = launchOptions.info {
+if let info = Options(CommandLine.arguments).info {
     AppFlavor.checkData = FileManager.default.temporaryDirectory
         .appendingPathComponent("paseo-command-check-" + ((info as NSString).lastPathComponent as NSString).deletingPathExtension, isDirectory: true)
 }
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(launchOptions.background ? .accessory : .regular)
+app.setActivationPolicy(Options(CommandLine.arguments).background ? .accessory : .regular)
 app.run()

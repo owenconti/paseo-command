@@ -1,4 +1,3 @@
-import { moveGuard } from "../../.blood/engine";
 import { randomUUID } from "node:crypto";
 import {
   AGENT_SYSTEM_PROMPT,
@@ -88,13 +87,19 @@ async function sourceOf(body: Body) {
   if (!serverId || serverId !== (host?.serverId ?? registry.localId))
     throw Error("Could not verify the source host.");
   const agent = (await timed(client.fetchAgent(id(body.agent))))?.agent;
-  const state = {
-    excluded: !agent || archivedAgent(agent) || backgroundHelperAgent(agent) ||
-      !!agent.labels?.[HQ_LABEL] || !!agent.labels?.[FORK_LABEL],
-    status: agent?.status ?? "", requests: !!agent?.pendingPermissions?.length,
-  };
-  const problem = moveGuard<string>(state);
-  if (!agent || problem) throw Error(problem || "The source agent disappeared.");
+  if (
+    !agent ||
+    archivedAgent(agent) ||
+    backgroundHelperAgent(agent) ||
+    agent.labels?.[HQ_LABEL] ||
+    agent.labels?.[FORK_LABEL]
+  )
+    throw Error("Select an active conversation outside a pinned bot.");
+  if (
+    !["idle", "closed", "error"].includes(agent.status) ||
+    agent.pendingPermissions?.length
+  )
+    throw Error("Finish this turn and resolve pending requests before moving.");
   const [children, entries] = await Promise.all([
     timed(client.listProviderSubagents(agent.id)),
     timed(unarchivedAgents(client)),
@@ -106,12 +111,16 @@ async function sourceOf(body: Body) {
     workspaces: [],
     serverId,
   }).agents.find((a) => a.id === agent.id);
-  const activity = moveGuard<string>({
-    ...state, independent: !!row && !row.child,
-    childRunning: !!row?.subagentsRunning || !!children.error ||
-      children.subagents.some(s => /running|starting|initializing/.test(s.status)),
-  });
-  if (activity) throw Error(activity);
+  if (!row || row.child)
+    throw Error("Select an independent conversation to move.");
+  if (
+    row.subagentsRunning ||
+    children.error ||
+    children.subagents.some((s) =>
+      /running|starting|initializing/.test(s.status),
+    )
+  )
+    throw Error("Wait for subagents to finish before moving.");
   const ws = (await currentWorkspaces(host)).find(
     (w) => w.workspaceId === agent.workspaceId && w.cwd === agent.cwd,
   );

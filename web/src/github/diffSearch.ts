@@ -1,4 +1,3 @@
-import { pathMatches } from "../../.blood/engine";
 import type { DiffFile } from "./types";
 
 /**
@@ -10,29 +9,89 @@ import type { DiffFile } from "./types";
 /** A path's fit for the filter: higher is better; `marks` are the matched characters' indexes. */
 export type PathMatch = { score: number; marks: number[] };
 
-type PathHit = PathMatch & { index: number; length: number };
-type Matches = { hits: PathHit[]; best: number };
+const BOUNDARY = /[/_\-. ]/;
+const SCORE = { match: 1, boundary: 8, consecutive: 6, name: 4, gap: 0.2 };
 
-/** Return UTF-16 offsets for the browser, including both units of a non-BMP character. */
+/**
+ * The query's characters in order in the path (case-insensitive, spaces
+ * ignored), placed for the best score: at word starts, run together, in the
+ * file's name rather than its directories. Null when they aren't all there.
+ */
 export function fuzzyPath(query: string, path: string): PathMatch | null {
-  const [first] = pathMatches<Matches>({ text: query, paths: [path] }).hits;
-  return first ? { score: first.score, marks: first.marks } : null;
+  const q = query.replace(/\s+/g, "").toLowerCase();
+  if (!q) return { score: 0, marks: [] };
+  const p = path.toLowerCase();
+  const n = q.length;
+  const m = p.length;
+  if (n > m) return null;
+  const nameStart = path.lastIndexOf("/") + 1;
+  const bonus = (j: number) =>
+    SCORE.match +
+    (j === 0 || BOUNDARY.test(path[j - 1]!) || (/[a-z0-9]/.test(path[j - 1]!) && /[A-Z]/.test(path[j]!)) ? SCORE.boundary : 0) +
+    (j >= nameStart ? SCORE.name : 0);
+  // best[i][j]: the best score with q[i] at p[j]; from[i][j]: where q[i - 1] sat.
+  const best = Array.from({ length: n }, () => new Float64Array(m).fill(-Infinity));
+  const from = Array.from({ length: n }, () => new Int32Array(m).fill(-1));
+  for (let j = 0; j < m; j++) if (p[j] === q[0]) best[0]![j] = bonus(j) - j * SCORE.gap * 0.1;
+  for (let i = 1; i < n; i++) {
+    // The best earlier place for q[i - 1] at least two back, less its gap to here.
+    let run = -Infinity;
+    let runAt = -1;
+    const prev = best[i - 1]!;
+    const row = best[i]!;
+    for (let j = i; j < m; j++) {
+      if (j >= 2 && prev[j - 2]! - SCORE.gap > run - SCORE.gap) {
+        run = prev[j - 2]! - SCORE.gap;
+        runAt = j - 2;
+      } else run -= SCORE.gap;
+      if (p[j] !== q[i]) continue;
+      const after = prev[j - 1]! + SCORE.consecutive;
+      if (after >= run && after > -Infinity) {
+        row[j] = after + bonus(j);
+        from[i]![j] = j - 1;
+      } else if (run > -Infinity) {
+        row[j] = run + bonus(j);
+        from[i]![j] = runAt;
+      }
+    }
+  }
+  let end = -1;
+  for (let j = 0; j < m; j++) if (best[n - 1]![j]! > (end < 0 ? -Infinity : best[n - 1]![end]!)) end = j;
+  if (end < 0 || best[n - 1]![end] === -Infinity) return null;
+  const marks: number[] = [];
+  for (let i = n - 1, j = end; i >= 0; j = from[i]![j]!, i--) marks.push(j);
+  return { score: best[n - 1]![end]!, marks: marks.reverse() };
 }
 
-/** Score one batch. The engine retains ties at the cutoff for local collation. */
-export function rankFiles<T extends { path: string }>(files: T[], query: string, limit = 0): (T & { marks: number[] })[] {
-  const { hits } = pathMatches<Matches>({ text: query, paths: files.map(f => f.path), ranked: true, limit });
-  hits.sort((a, b) => b.score - a.score || a.length - b.length || files[a.index].path.localeCompare(files[b.index].path));
-  return (limit ? hits.slice(0, limit) : hits).map(({ index, marks }) => ({ ...files[index], marks }));
+/** The files whose paths fit the query, in their order, and the path that fits best. */
+/** The files that fit, best first (by score, then the shorter path, then the path), each with its marked characters. */
+export function rankFiles<T extends { path: string }>(files: T[], query: string): (T & { marks: number[] })[] {
+  const hits: { file: T & { marks: number[] }; score: number }[] = [];
+  const q = query.replace(/\s+/g, "").length;
+  for (const f of files) {
+    const hit = fuzzyPath(query, f.path);
+    if (!hit) continue;
+    // A name it starts, and one it covers more of (Dashboard.tsx over AiEvalDashboardReaderTest.php), fit better.
+    const nameStart = f.path.lastIndexOf("/") + 1;
+    const name = f.path.length - nameStart;
+    const inName = hit.marks.filter((m) => m >= nameStart).length;
+    const score = hit.score + (hit.marks[0] === nameStart ? SCORE.boundary : 0) + (name ? (SCORE.consecutive * Math.min(inName, q)) / name : 0);
+    hits.push({ file: { ...f, marks: hit.marks }, score });
+  }
+  hits.sort((a, b) => b.score - a.score || a.file.path.length - b.file.path.length || a.file.path.localeCompare(b.file.path));
+  return hits.map((h) => h.file);
 }
 
-/** A diff filter keeps the tree in directory order and highlights the best fit. */
 export function filterFiles<T extends { path: string }>(files: T[], query: string): { files: (T & { marks: number[] })[]; best?: string } {
-  const { hits, best } = pathMatches<Matches>({ text: query, paths: files.map(f => f.path) });
-  return {
-    files: hits.map(({ index, marks }) => ({ ...files[index], marks })),
-    ...(best >= 0 ? { best: files[best].path } : {}),
-  };
+  let best: { path: string; score: number } | undefined;
+  const out: (T & { marks: number[] })[] = [];
+  for (const f of files) {
+    const hit = fuzzyPath(query, f.path);
+    if (!hit) continue;
+    out.push({ ...f, marks: hit.marks });
+    if (!best || hit.score > best.score) best = { path: f.path, score: hit.score };
+  }
+  return { files: out, ...(best ? { best: best.path } : {}) };
 }
 
 /**

@@ -317,3 +317,7 @@ export function capturesGet(url: URL, res: ServerResponse, reply: (status: numbe
     return reply(400, { error: error instanceof Error ? error.message : "Invalid request" });
   }
 }
+
+export function isCapturesPath(path: string) {
+  return path === "/api/captures" || path.startsWith("/api/captures/");
+}

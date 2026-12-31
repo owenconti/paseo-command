@@ -20,7 +20,6 @@
  * the issue key is found in the browser (src/links.ts). When Linear is enabled and has a key in secrets.json, the issue's title and state are read here for the
  * tooltip; without it nothing is fetched.
  */
-import { ciSummary } from "../.blood/engine";
 import { githubGraphql, githubReady } from "./githubApi";
 import { integrationKey } from "./integrations";
 
@@ -112,55 +111,101 @@ function conflictsOf(mergeable: unknown): boolean | undefined {
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s);
 
 // ── CI checks ──────────────────────────────────────────────────────────────
+const CHECK_STATUSES = new Set<string>([
+  "success",
+  "failure",
+  "pending",
+  "skipped",
+  "cancelled",
+]);
+const ROLLUP: Record<string, CiState> = {
+  success: "passing",
+  failure: "failing",
+  pending: "pending",
+  none: "none",
+};
 /** At most this many checks travel to the browser (failing ones first). */
 export const MAX_CHECKS = 40;
-type Facts = Parameters<typeof ciSummary>[0]["items"][number];
-type Result = { state: CiState | ""; checks: { index: number; status: CheckStatus }[] };
-
-/** Preserve the daemon's own rollup when it supplies one. The operations on
- * titles, run attempts and states are shared with the Blood review engine.
- * Browser URLs stay on the host and only returned rows need parsing. */
-function summary(raw: unknown, source: "daemon" | "github", reported = ""): Ci | undefined {
-  const items: Facts[] = [];
-  const links: unknown[] = [];
-  if (Array.isArray(raw)) for (const c of raw) {
-    if (!c || typeof c !== "object") continue;
-    const context = source === "github" && (c.__typename === "StatusContext" || "context" in c);
-    const name = str(context ? c.context : c.name).trim();
-    if (!name) continue;
-    if (source === "daemon") {
-      items.push({ kind: "daemon", name, status: str(c.status) });
-      links.push(c.url);
-    } else {
-      items.push({
-        kind: context ? "context" : "run", name,
-        status: str(context ? c.state : c.status).toUpperCase(),
-        conclusion: str(c.conclusion).toUpperCase(),
-        at: timeOf(c.startedAt, c.createdAt, c.completedAt),
-      });
-      links.push(context ? c.targetUrl : c.detailsUrl);
-    }
-  }
-  const { state, checks } = ciSummary<Result>({ items, reported, listed: Array.isArray(raw), limit: MAX_CHECKS });
-  if (!state) return undefined;
-  return {
-    state,
-    checks: checks.map(({ index, status }) => {
-      const url = httpsUrl(links[index]);
-      return { name: clip(items[index].name!, 120), status, ...(url ? { url } : {}) };
-    }),
-  };
+const RANK: Record<CheckStatus, number> = {
+  failure: 0,
+  pending: 1,
+  cancelled: 2,
+  success: 3,
+  skipped: 4,
+};
+function compactChecks(checks: Check[]): Check[] {
+  return checks
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => RANK[a.c.status] - RANK[b.c.status] || a.i - b.i)
+    .slice(0, MAX_CHECKS)
+    .map(({ c }) => c);
 }
-
+/** As Paseo's `computeChecksStatus`: any failure, else any pending. */
 export function rollUp(checks: Check[]): CiState {
-  const items = checks.map(c => ({ kind: "daemon", status: c.status }));
-  return ciSummary<Result>({ items, limit: 0 }).state || "none";
+  if (!checks.length) return "none";
+  if (checks.some((c) => c.status === "failure")) return "failing";
+  if (checks.some((c) => c.status === "pending")) return "pending";
+  return "passing";
+}
+function check(name: unknown, status: CheckStatus, url: unknown): Check | null {
+  const n = clip(str(name).trim(), 120);
+  if (!n) return null;
+  const href = httpsUrl(url);
+  return { name: n, status, ...(href ? { url: href } : {}) };
 }
 
+/**
+ * The checks Paseo reports on `githubRuntime.pullRequest` (`checks`,
+ * `checksStatus`). Paseo's own rollup wins; without it the listed checks are
+ * rolled up the same way. Undefined when Paseo reports neither.
+ */
 export function ciFromRuntime(pr: Record<string, unknown>): Ci | undefined {
-  return summary(pr.checks, "daemon", str(pr.checksStatus));
+  const listed = Array.isArray(pr.checks)
+    ? pr.checks.flatMap((raw: unknown): Check[] => {
+        const c = raw as Record<string, unknown> | null;
+        const status = str(c?.status);
+        if (!c || !CHECK_STATUSES.has(status)) return [];
+        const found = check(c.name, status as CheckStatus, c.url);
+        return found ? [found] : [];
+      })
+    : undefined;
+  const rolled = ROLLUP[str(pr.checksStatus)];
+  if (!rolled && !listed) return undefined;
+  const checks = listed ?? [];
+  return { state: rolled ?? rollUp(checks), checks: compactChecks(checks) };
 }
 
+/** A CheckRun's status and conclusion, folded as Paseo folds them. */
+function checkRunStatus(status: unknown, conclusion: unknown): CheckStatus {
+  if (str(status).toUpperCase() !== "COMPLETED") return "pending";
+  switch (str(conclusion).toUpperCase()) {
+    case "SUCCESS":
+      return "success";
+    case "FAILURE":
+    case "TIMED_OUT":
+    case "ACTION_REQUIRED":
+    case "STARTUP_FAILURE":
+      return "failure";
+    case "CANCELLED":
+      return "cancelled";
+    case "SKIPPED":
+    case "NEUTRAL":
+      return "skipped";
+    default:
+      return "pending";
+  }
+}
+function statusContextState(state: unknown): CheckStatus {
+  switch (str(state).toUpperCase()) {
+    case "SUCCESS":
+      return "success";
+    case "FAILURE":
+    case "ERROR":
+      return "failure";
+    default:
+      return "pending";
+  }
+}
 const timeOf = (...values: unknown[]) => {
   for (const v of values) {
     const t = Date.parse(str(v));
@@ -175,7 +220,22 @@ const timeOf = (...values: unknown[]) => {
  * when GitHub didn't answer the field.
  */
 export function ciFromRollup(rollup: unknown): Ci | undefined {
-  return summary(rollup, "github");
+  if (!Array.isArray(rollup)) return undefined;
+  const byName = new Map<string, { check: Check; at: number }>();
+  for (const raw of rollup) {
+    const c = raw as Record<string, unknown> | null;
+    if (!c || typeof c !== "object") continue;
+    const context = c.__typename === "StatusContext" || "context" in c;
+    const found = context
+      ? check(c.context, statusContextState(c.state), c.targetUrl)
+      : check(c.name, checkRunStatus(c.status, c.conclusion), c.detailsUrl);
+    if (!found) continue;
+    const at = timeOf(c.startedAt, c.createdAt, c.completedAt);
+    const had = byName.get(found.name);
+    if (!had || at >= had.at) byName.set(found.name, { check: found, at });
+  }
+  const checks = [...byName.values()].map((v) => v.check);
+  return { state: rollUp(checks), checks: compactChecks(checks) };
 }
 
 // ── Merge queue ────────────────────────────────────────────────────────────

@@ -3,7 +3,6 @@ import { BOT_LABEL, HQ_LABEL, hqPrompt } from "../agentPrompt";
 import { AUTO_TITLE } from "../automaticNames";
 import { archiveForkHelpers, forkHost } from "../forks";
 import { TUNING } from "../fleet";
-import { backgroundScope } from "../live/client";
 import { archivedAgent, feedOf } from "../live";
 import { providerAndModel } from "../rows";
 import { hqConfigs, saveHQConfig } from "../settings";
@@ -45,7 +44,7 @@ export async function openHQ(body: Body, mark: Mark) {
     timed(client.listProjects(), undefined, client),
     timed(
       client.fetchAgents({
-        filter: { includeArchived: true, ...backgroundScope(client), labels: { [HQ_LABEL]: projectId } },
+        filter: { includeArchived: true, includeBackground: true, labels: { [HQ_LABEL]: projectId } },
         sort: [{ key: "created_at", direction: "desc" }],
         page: { limit: 200 },
       }),

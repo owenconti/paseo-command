@@ -1,7 +1,6 @@
 // Runs the bundled server as the packaged app does: one file, no checkout.
 import assert from "node:assert/strict";
 import { isBuiltin } from "node:module";
-import ts from "typescript";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -32,38 +31,11 @@ test("bundler succeeds", () => {
   assert.equal(build.status, 0, build.stderr);
 });
 
-// A substring such as `"from"` in data, or Array.from("..."), isn't an
-// import. Parse the actual module, including dynamic imports and CJS calls.
-function importsOf(text) {
-  const source = ts.createSourceFile("bundle.mjs", text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
-  const specs = [];
-  const visit = node => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      if (node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) specs.push(node.moduleSpecifier.text);
-    } else if (ts.isCallExpression(node) && node.arguments.length &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && ["require", "__require"].includes(node.expression.text)))) {
-      if (ts.isStringLiteralLike(node.arguments[0])) specs.push(node.arguments[0].text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return specs;
-}
-
-test("literal strings and data are not dependencies", () => {
-  assert.deepEqual(importsOf(`const x = Array.from("hello"); const data = {"from":"somewhere"};
-    import fs from "node:fs"; export { x } from "external"; import("dynamic"); require("cjs");`),
-    ["node:fs", "external", "dynamic", "cjs"]);
-});
-
 test("bundle imports nothing from node_modules", () => {
-  for (const file of [bundle, join(web, "dist-server/headless.mjs")]) {
-    const specs = importsOf(readFileSync(file, "utf8"));
-    assert.ok(specs.includes("node:module"));
-    const outside = specs.filter(s => !isBuiltin(s) && !["bufferutil", "utf-8-validate"].includes(s));
-    assert.deepEqual(outside, []);
-  }
+  const text = readFileSync(bundle, "utf8");
+  const specs = [...text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)].map((m) => m[1]);
+  const outside = specs.filter((s) => !isBuiltin(s) && !["bufferutil", "utf-8-validate"].includes(s));
+  assert.deepEqual(outside, []);
 });
 
 const children = [];
@@ -87,7 +59,6 @@ test("bundle serves the UI and API, and only starts the helper", async () => {
       PASEO_NATIVE_UI: join(web, "dist"),
       PASEO_NATIVE_PORT: String(port),
       PASEO_NATIVE_OWNER_PID: String(owner.pid),
-      PASEO_COMMAND_CLI: "/usr/bin/false",
       PASEO_COMMAND_DAEMON: "127.0.0.1:1",
       PASEO_COMMAND_SETTINGS: join(data, "settings.json"),
     },

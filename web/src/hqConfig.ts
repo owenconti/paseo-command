@@ -1,4 +1,3 @@
-import { botId, scope } from "../.blood/engine";
 import type { Recipe } from "@diagonal-hq/bot-studio";
 import type { Project, Workspace } from "./types";
 import { projectKey } from "./workspaces";
@@ -20,7 +19,7 @@ export type HQConfig = {
 export type HQConfigMap = Record<string, HQConfig>;
 
 /** A bot made since bots had their own identity (`paseo-command.bot`); older bots are named by their project id. */
-export const isBotId = botId;
+export const isBotId = (botId: string) => /^bot_[a-zA-Z0-9._:-]{1,120}$/.test(botId);
 
 /** A Bot's identity: its `paseo-command.bot` label, else (a bot made before bots had one) its project id. */
 export const botIdOf = (agent: { botId?: string; projectId?: string }) => agent.botId || agent.projectId;
@@ -155,17 +154,30 @@ export function monitoredProjects(
   workspaces: Pick<Workspace, "projectId" | "host" | "repo">[],
   linkedProjects?: string[],
 ): MonitoredProjects {
-  const home = projectKey(hqProject);
-  const { automatic, explicit } = scope<{ automatic: string[]; explicit: string[] }>({
-    home, projects: projects.map(projectKey),
-    repositories: workspaces.flatMap(w => w.projectId && w.repo
-      ? [{ key: projectKey({ projectId: w.projectId, host: w.host }), repo: w.repo.trim().toLowerCase() }]
-      : []),
-    linked: linkedProjects ?? [],
-  });
-  return {
-    keys: new Set([home, ...automatic, ...explicit]),
-    autoKeys: new Set(automatic),
-    linkedKeys: new Set(explicit),
-  };
+  const ownKey = projectKey(hqProject);
+  const keys = new Set<string>([ownKey]);
+  const autoKeys = new Set<string>();
+  const linkedKeys = new Set<string>();
+
+  const repo = projectRepo(hqProject, workspaces);
+  if (repo) {
+    for (const p of projects) {
+      const k = projectKey(p);
+      if (k === ownKey) continue;
+      if (projectRepo(p, workspaces) === repo) {
+        autoKeys.add(k);
+        keys.add(k);
+      }
+    }
+  }
+
+  if (linkedProjects?.length) {
+    for (const k of linkedProjects) {
+      if (!k || k === ownKey) continue;
+      linkedKeys.add(k);
+      keys.add(k);
+    }
+  }
+
+  return { keys, autoKeys, linkedKeys };
 }

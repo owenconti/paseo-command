@@ -1,28 +1,23 @@
 # Security
 
-Kiteford is a desktop application for a trusted single-user Mac. The interface can read conversations and direct agents and terminals with the permissions of its local Paseo daemon. Review provider modes before sending work.
+Paseo Command is a local desktop application for a trusted single-user machine.
+It is not a multiuser service or a remote administration endpoint.
 
-## Connections
+The web server binds to `127.0.0.1`. API requests and terminal WebSocket upgrades
+also require a loopback Host, a local peer and, when present, a matching Origin.
+Cross-site browser requests are rejected. These controls restrict network access;
+they do not isolate other processes or users on the same machine. The server can
+read agent conversations and direct agents and terminals with your permissions.
 
-The app server binds to loopback. The API checks Host and Origin, and the terminal and browser connections have their own checks. The local server has no separate user login. Another local process with access to your account can reach it. Keep the server off shared hosting, port forwards, tunnels and third-party proxies.
+Do not expose the app through a proxy, tunnel, port forward or public hosting.
+Keep your operating system, Node.js, Paseo and dependencies updated. Treat agent
+output, attachments and external links as untrusted content. Conquer is an
+experimental browser, with a local cookie store and optional external sites; its
+Zen session-import behavior is described in the README.
 
-The installed app optionally serves its interface over Tailscale for your own Tailscale login. You turn this on from the Mac. Private daemon plugin management and startup retry stay local to the Mac.
-
-## Local runtime and data
-
-On a fresh Mac the bundled CLI starts a daemon under the app’s data folder, on an automatically allocated loopback port with relay access disabled. The app reuses the private home on later launches. For this home only, Kiteford accepts a local socket reported by its bundled CLI when the socket and its directory are owned by the current user and have modes 0600 and 0700. A failed socket check stops the connection. Existing external services and explicit overrides keep their own settings. The app does not stop a daemon when its window closes.
-
-The local installation includes the official CLI and its runtime dependencies. The build uses a pinned npm lockfile, verifies package integrity, skips installation scripts and signs the native components with the app. The Blood module is built from this repository. It imports no host functions. The platform adapters handle files, network connections, the terminal and browser storage.
-
-Keep settings, private conversations, captures, browser profiles, logs and all daemon data out of Git. Integration keys belong in the app’s local `secrets.json`, managed through Settings. The UI receives presence flags after saving. Enabling TypeSafe can send reply excerpts to that service. Provider requests and optional helpers share their inputs with the configured model provider.
-
-## Extensions and generated content
-
-[Paseo plugins](https://paseo.sh/docs/reference/plugins) run unsandboxed. A plugin can access files, processes, credentials and network services as the user running the daemon. The included plugins are optional. Review their access on the Mac before enabling them. The in-app installer accepts only catalog entries from the bundle, and leaves separately managed plugins alone.
-
-The local memory plugin stores notes in the daemon’s plugin data folder. Turn off worker sharing in the bot’s Memory tab when appropriate. Do not put credentials in memory. Code navigation starts installed language servers, which can run project tools. Use it only in projects you trust.
-
-Treat generated HTML, attachments, terminal output and links as untrusted. Visual replies use a sandboxed frame with a separate origin. HTML can still load HTTPS resources. Give an agent browser access only when it is appropriate for the current task.
+Keys belong in environment variables or local secret files, never Git. In
+particular, question detection sends candidate reply sentences to TypeSafe when
+configured, and helper agents send their input to the configured provider.
 
 ## Reporting
 

@@ -55,13 +55,10 @@ final class CaptureMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferDel
     /// Starts it (it blocks while the device opens, so off the main thread).
     func start() async {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            // Opening is synchronous and may block. Only hand the session
-            // to this operation, not the microphone delegate or its callbacks.
-            let open = DispatchWorkItem { [session] in
-                session.startRunning()
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.session.startRunning()
                 done.resume()
             }
-            DispatchQueue.global(qos: .userInitiated).async(execute: open)
         }
     }
 

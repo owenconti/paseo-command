@@ -1,14 +1,11 @@
-import { shortcutCommand, type ShortcutKey } from "./shortcutKey";
+import type { ShortcutKey } from "./shortcutKey";
 
 /** Actions the command palette asks of components that own them (the map,
  * the floating panel, the header's dialogs, the open agent), as their own
  * keys and buttons do. */
 export type AppCommand =
-  | "command-palette"
   | "tools-files"
   | "files-sidebar"
-  | "files-find"
-  | "files-retry-lsp"
   | "crew-sidebar"
   | "tools-terminal"
   | "tools-browser"
@@ -33,7 +30,6 @@ export type AppCommand =
   | "toggle-panel"
   | "show-shortcuts"
   | "show-settings"
-  | "local-plugin"
   | "manage-linear-key"
   | "manage-typesafe-key"
   | "show-releases"
@@ -129,10 +125,14 @@ export function onOwnedAppCommand(name: AppCommand, run: (arg?: unknown) => void
 /** ⇧⌘G: the selected workspace's branch changes, the Files tab's Branch view. The macOS app takes it through its
  * View menu (Show Branch Changes) and sends `branch-changes`; a browser's page takes it itself. */
 export const isBranchChangesShortcut = (event: ShortcutKey) =>
-  shortcutCommand(event) === "branch-changes";
+  event.metaKey && event.shiftKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "g";
 
 /** Cmd+K opens the command palette from anywhere, typing included, as Cmd+N
  * opens a new agent (Ctrl+K, which deletes to the line's end in macOS text
  * fields, is left alone). */
 export const isPaletteShortcut = (event: ShortcutKey) =>
-  shortcutCommand(event) === "command-palette";
+  event.metaKey &&
+  !event.ctrlKey &&
+  !event.altKey &&
+  !event.shiftKey &&
+  event.key.toLowerCase() === "k";

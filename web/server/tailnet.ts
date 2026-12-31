@@ -1,5 +1,5 @@
 /**
- * Kiteford over Tailscale (the user's ask; the release app only, and only for the Mac owner's own Tailscale
+ * Paseo Command over Tailscale (the user's ask; the release app only, and only for the Mac owner's own Tailscale
  * login, the user's calls). Off by default: Settings → Tailscale turns it on (`tailnet.enabled` in settings.json),
  * which has Tailscale serve the app tailnet-only over HTTPS (`tailscale serve --bg --https=4310
  * http://127.0.0.1:<app port>`, so `https://<this Mac>.<tailnet>.ts.net:4310`), and off again (`… --https=4310 off`).
@@ -106,7 +106,7 @@ export type TailnetStatus = {
 
 export function tailnetStatus(): TailnetStatus {
   if (!tailnetAvailable())
-    return { available: false, why: "Only the installed Kiteford offers access over Tailscale.", enabled: false };
+    return { available: false, why: "Only the installed Paseo Command offers access over Tailscale.", enabled: false };
   return {
     available: true,
     enabled,
@@ -117,7 +117,7 @@ export function tailnetStatus(): TailnetStatus {
 
 /** Turn it on (Tailscale serves the app, the setting saved) or off. */
 export async function setTailnet(on: boolean): Promise<TailnetStatus> {
-  if (!tailnetAvailable()) throw new Error("Only the installed Kiteford offers access over Tailscale.");
+  if (!tailnetAvailable()) throw new Error("Only the installed Paseo Command offers access over Tailscale.");
   if (!appPort) throw new Error("The app's server isn't listening yet.");
   try {
     if (on) {

@@ -1,4 +1,3 @@
-import { backoff, permission } from "../.blood/engine";
 import { publishedPage, shownInFiles, type FilesPlace } from "./visual";
 import { createHostClient } from "@getpaseo/client/node";
 import { redactText } from "./redact";
@@ -7,8 +6,8 @@ import { redactText } from "./redact";
  * Some composer features (images, uploads, /commands, @files, GitHub attachments,
  * model/thinking/feature changes, the structured timeline) exist only on
  * the daemon's WebSocket protocol, so they use the official SDK — the same client
- * the Paseo app uses — instead of the CLI. A private installation prefers
- * its user-owned socket. No Paseo credential file is read by the app.
+ * the Paseo app uses — instead of the CLI. Loopback connections need no credential;
+ * no Paseo credential or config file is ever read.
  */
 type Client = ReturnType<typeof createHostClient>;
 const clients = new Map<string, Promise<Client>>();
@@ -151,7 +150,12 @@ export async function daemon(
       const count = (failures.get(target)?.count ?? 0) + 1;
       failures.set(target, {
         count,
-        retryAt: Date.now() + backoff(count, CONNECT.backoffBaseMs, CONNECT.backoffMaxMs),
+        retryAt:
+          Date.now() +
+          Math.min(
+            CONNECT.backoffMaxMs,
+            CONNECT.backoffBaseMs * 2 ** (count - 1),
+          ),
       });
     },
   );
@@ -673,29 +677,45 @@ export function permissionResponse(raw: unknown, input: unknown) {
     actionId?: unknown;
     answers?: unknown;
   };
-  const actionId = typeof body.actionId === "string" ? body.actionId : "";
-  const actions = Array.isArray(request?.actions) ? request.actions as (PermissionAction | null)[] : [];
+  const decision = body.behavior;
+  if (decision !== "allow" && decision !== "deny")
+    throw new Error("Invalid decision");
+  const actionId =
+    body.actionId === undefined
+      ? undefined
+      : typeof body.actionId === "string" &&
+          ((request?.actions || []) as (PermissionAction | null)[]).some(
+            (a) => a?.id === body.actionId,
+          )
+        ? body.actionId
+        : (() => {
+            throw new Error("Unknown action");
+          })();
+  if (decision === "deny")
+    return {
+      behavior: "deny" as const,
+      message: "Denied by user",
+      ...(actionId ? { selectedActionId: actionId } : {}),
+    };
+  if (body.answers === undefined)
+    return {
+      behavior: "allow" as const,
+      ...(actionId ? { selectedActionId: actionId } : {}),
+    };
+  const questions = parseQuestions(request?.input);
+  if (!questions) throw new Error("This request has no questions");
   const answers = body.answers;
-  const object = !!answers && typeof answers === "object" && !Array.isArray(answers);
-  const decision = permission<string>({
-    behavior: typeof body.behavior === "string" ? body.behavior : "",
-    chosen: body.actionId !== undefined, validAction: typeof body.actionId === "string", action: actionId,
-    actions: actions.flatMap(a => typeof a?.id === "string" ? [{
-      id: a.id, behavior: a.behavior === "allow" || a.behavior === "deny" ? a.behavior : "",
-    }] : []),
-    headers: answers === undefined ? [] : parseQuestions(request?.input)?.map(q => q.header) ?? [],
-    answered: answers !== undefined, object,
-    answers: object ? Object.entries(answers).map(([key, v]) => ({ key, length: typeof v === "string" ? v.length : -1 })) : [],
-  });
-  const selected = actionId ? { selectedActionId: actionId } : {};
-  if (decision === "deny") return { behavior: "deny" as const, message: "Denied by user", ...selected };
-  if (decision === "allow") return { behavior: "allow" as const, ...selected };
-  if (decision === "answer") return {
+  if (!answers || typeof answers !== "object" || Array.isArray(answers))
+    throw new Error("Invalid answers");
+  const headers = new Set(questions.map((q) => q.header));
+  for (const [key, value] of Object.entries(answers))
+    if (!headers.has(key) || typeof value !== "string" || value.length > 10000)
+      throw new Error("Invalid answers");
+  return {
     behavior: "allow" as const,
     updatedInput: { ...(request?.input || {}), answers },
-    ...selected,
+    ...(actionId ? { selectedActionId: actionId } : {}),
   };
-  throw new Error(decision);
 }
 
 // ── Bounded history ────────────────────────────────────────────────────────

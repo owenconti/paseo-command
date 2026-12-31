@@ -1,6 +1,5 @@
-import { useDrawer } from "../crew/drawer";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { AtSign, ExternalLink, Eye, GitPullRequest, PanelLeftClose, PanelLeftOpen, RefreshCw, Star, UserRound } from "lucide-react";
+import { AtSign, ExternalLink, Eye, GitPullRequest, PanelLeftOpen, RefreshCw, Star, UserRound } from "lucide-react";
 import { readStore, removeStore, writeStore } from "../api";
 import { onAppCommand } from "../appCommands";
 import { modalOpen } from "../focus";
@@ -134,9 +133,6 @@ export function GitHubView({
   /** The view's state for ⌘K (undefined once it goes). */
   onViewState?: (state: GithubViewState | undefined) => void;
 }) {
-  const compact = useDrawer() !== "wide";
-  const [drawer, setDrawer] = useState(false);
-  useEffect(() => { if (!compact) setDrawer(false); }, [compact]);
   const [historyState, setHistoryState] = useState<HistoryState>();
   const [place, setPlaceState] = useState<GithubPlace>(readPlace);
   // A workspace’s changes, remembered from when they were this tab’s: your editor’s now.
@@ -149,7 +145,6 @@ export function GitHubView({
     return kept ? checkPlace(kept) : null;
   });
   const go = useCallback((next: GithubPlace, keepFrom = false) => {
-    setDrawer(false);
     setPlaceState((was) => {
       if (samePlace(was, next)) return was;
       if (next.kind === "pr" && !keepFrom && !(was.kind === "pr" && was.repo === next.repo && was.number === next.number)) {
@@ -180,15 +175,11 @@ export function GitHubView({
     setLayoutState(l);
     writeStore("github:layout", l);
   };
-  const [savedList, setSavedList] = useState(() => readStore<boolean>("github:fileList", true) !== false);
-  const [compactList, setCompactList] = useState(false);
-  const listShown = compact ? compactList : savedList;
-  const setListShown = useCallback((shown: boolean) => {
-    if (compact) return setCompactList(shown);
-    setSavedList(shown);
+  const [listShown, setListShownState] = useState(() => readStore<boolean>("github:fileList", true) !== false);
+  const setListShown = (shown: boolean) => {
+    setListShownState(shown);
     writeStore("github:fileList", shown);
-  }, [compact]);
-  const closeCompactList = useCallback(() => setCompactList(false), []);
+  };
   const [sidebar, setSidebar] = useDiffSidebar("pr");
   const [noteCount, setNoteCount] = useState(0);
   // ⇧C: the diff's sidebar shows its comments, or its files again (shown first if hidden).
@@ -259,29 +250,23 @@ export function GitHubView({
   const [sidebarWidth, setSidebarWidth] = useState(() => readStore<number>("github:sidebarWidth", PANELS.sidebar));
   const sidebarMax = Math.max(PANELS.sidebarMin, (viewWidth || 1600) - PANELS.mainMin);
   const sidebarW = Math.round(Math.min(sidebarMax, Math.max(PANELS.sidebarMin, sidebarWidth)));
-  const [savedHidden, setSavedHidden] = useState(() => readStore<boolean>("github:sidebarHidden", false) === true);
-  const sidebarHidden = compact ? !drawer : savedHidden;
-  const toggleSidebar = useCallback(() => {
-    if (compact) return setDrawer(open => !open);
-    setSavedHidden(hidden => {
-      writeStore("github:sidebarHidden", !hidden);
-      return !hidden;
-    });
-  }, [compact]);
+  const [sidebarHidden, setSidebarHidden] = useState(() => readStore<boolean>("github:sidebarHidden", false) === true);
+  const toggleSidebar = useCallback(
+    () =>
+      setSidebarHidden((hidden) => {
+        writeStore("github:sidebarHidden", !hidden);
+        return !hidden;
+      }),
+    [],
+  );
+  // Find a repository: the sidebar shows first (hidden, its field isn't there to take the keys).
   const findRepo = useCallback(() => {
-    if (compact) setDrawer(true);
-    else setSavedHidden(hidden => {
+    setSidebarHidden((hidden) => {
       if (hidden) writeStore("github:sidebarHidden", false);
       return false;
     });
     requestAnimationFrame(() => repoNav.current?.find());
-  }, [compact]);
-  useEffect(() => {
-    if (!compact || !drawer || !view) return;
-    const nav = view.querySelector<HTMLElement>(".gh-sidebar");
-    if (!nav?.contains(document.activeElement)) nav?.querySelector<HTMLElement>(".gh-nav-item.selected, .gh-nav-item")?.focus();
-    return () => { view.querySelector<HTMLElement>(".gh-show-sidebar")?.focus({ preventScroll: true }); };
-  }, [compact, drawer, view]);
+  }, []);
   // ⌘S: while GitHub shows, the page has the key, and it goes no further.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -345,9 +330,6 @@ export function GitHubView({
   const openRow = useCallback((repo: string, number: number, tab: PrTab = "conversation") => go({ kind: "pr", repo, number, tab }), [go]);
 
   const diffShown = (place.kind === "pr" && place.tab === "files") || (place.kind === "commits" && !!place.sha);
-  useEffect(() => {
-    if (!diffShown || !compact) setCompactList(false);
-  }, [diffShown, compact]);
   const toggleViewed = () => {
     const path = diffHandle.current?.current();
     const pr = openPr.pr;
@@ -496,18 +478,7 @@ export function GitHubView({
   const onKey = (e: ReactKeyboardEvent<HTMLElement>) => {
     const target = e.target as HTMLElement;
     if (!e.currentTarget.contains(target) || !e.key || modalOpen() || e.defaultPrevented) return;
-    if (compact && drawer) {
-      if (e.key === "Escape" && !isTyping(target)) { e.preventDefault(); setDrawer(false); }
-      e.stopPropagation();
-      return;
-    }
     if (e.metaKey || e.ctrlKey || e.altKey || isTyping(target)) return;
-    if (compact && compactList && e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      setCompactList(false);
-      return;
-    }
     const key = e.key;
     const lower = key.toLowerCase();
     const onButton = !!target.closest("button,a,[role=button],input,label");
@@ -593,8 +564,7 @@ export function GitHubView({
   else if (place.kind === "commits") main = <MainHistory key={place.repo} repo={place.repo} sha={place.sha}
     onCommit={(sha) => go({ kind: "commits", repo: place.repo, ...(sha ? { sha } : {}) })}
     onPulls={() => go({ kind: "repo", repo: place.repo })} onExternal={external}
-    layout={layout} listShown={listShown} handle={diffHandle} onState={setHistoryState}
-    setCompactList={compact ? setListShown : undefined} />;
+    layout={layout} listShown={listShown} handle={diffHandle} onState={setHistoryState} />;
   else
     main = (
       <PrView
@@ -606,7 +576,6 @@ export function GitHubView({
         layout={layout}
         setLayout={setLayout}
         listShown={listShown}
-        dismissList={compact ? closeCompactList : undefined}
         setListShown={setListShown}
         sidebar={sidebar}
         setSidebar={setSidebar}
@@ -630,19 +599,14 @@ export function GitHubView({
       <section
         className={`github-view${sidebarHidden ? " sidebar-hidden" : ""}`}
         aria-label="GitHub"
-        data-compact={compact || undefined}
         ref={setView}
         style={{ gridTemplateColumns: sidebarHidden ? "minmax(0, 1fr)" : `${sidebarW}px minmax(0, 1fr)` }}
         tabIndex={-1}
         onKeyDown={onKey}
       >
-        {compact && drawer && <div className="gh-nav-shade" aria-hidden="true" onClick={() => setDrawer(false)} />}
         <nav className="gh-sidebar" id="github-sidebar" aria-label="GitHub places" hidden={sidebarHidden}>
             <div className="gh-sidebar-head">
               <h2>GitHub</h2>
-              {compact && <button className="icon-btn" aria-label="Hide the GitHub sidebar" onClick={toggleSidebar}>
-                <PanelLeftClose size={16} aria-hidden="true" />
-              </button>}
               <button className="icon-btn" aria-label="Refresh GitHub" data-tip="Refresh" onClick={refresh}>
                 <RefreshCw size={13} aria-hidden="true" />
               </button>
@@ -668,7 +632,7 @@ export function GitHubView({
                   <GitPullRequest size={14} aria-hidden="true" />,
                   `${place.repo.split("/")[1]}#${place.number}`,
                   `${place.repo}#${place.number}`,
-                  () => setDrawer(false),
+                  () => {},
                 )}
               {currentRepo && navItem("main-history", place.kind === "commits", <GitPullRequest size={14} aria-hidden="true" />, "Main commits", `Monitor ${currentRepo}’s main branch`, () => go({ kind: "commits", repo: currentRepo }))}
               <RepoNav
@@ -719,7 +683,7 @@ export function GitHubView({
             <PanelLeftOpen size={14} aria-hidden="true" />
           </button>
         )}
-        <div className="gh-main" inert={compact && drawer}>{main}</div>
+        <div className="gh-main">{main}</div>
       </section>
     </DiffWorkers>
   );

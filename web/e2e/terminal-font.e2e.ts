@@ -26,7 +26,6 @@ type Sent = { type: string; set?: Record<string, unknown>; action?: string };
 const asMacApp = (page: Page) =>
   page.addInitScript(`
     window.sentToApp = [];
-    window.fontRevision = 0;
     const defaults = { family: "", size: 12.5, lineHeight: 1, letterSpacing: 0 };
     const ranges = { size: [8, 32], lineHeight: [0, 100], letterSpacing: [-1, 4] };
     const families = ["Courier New", "Menlo", "MesloLGS Nerd Font Mono", "Monaco"];
@@ -42,7 +41,7 @@ const asMacApp = (page: Page) =>
         for (const k of ["size", "letterSpacing"]) if (typeof s[k] === "number") font[k] = clamp(s[k], ranges[k]);
         if (typeof s.lineHeight === "number" && s.lineHeight > 0 && s.lineHeight <= 100) font.lineHeight = s.lineHeight;
       }
-      const detail = { ...font, defaults, ranges, revision: ++window.fontRevision, ...(m.set ? {} : { families }) };
+      const detail = { ...font, defaults, ranges, ...(m.set ? {} : { families }) };
       setTimeout(() => window.dispatchEvent(new CustomEvent("paseo:terminal-font", { detail })), 0);
     } } } };
   `);
@@ -125,12 +124,8 @@ test("in the macOS app, Settings → Terminal shows the app's font and sets it",
   assert.match(style[0]!, /MesloLGS Nerd Font Mono/);
   assert.deepEqual(style.slice(1), ["16px", "0.5px"]);
   // ⌘+ in a terminal: the app tells the page, which follows.
-  const revision = await page.evaluate(() => ++(window as unknown as { fontRevision: number }).fontRevision);
-  await appEvent(page, "paseo:terminal-font", { family: "MesloLGS Nerd Font Mono", size: 17, lineHeight: 1.3, letterSpacing: 0.5, revision });
+  await appEvent(page, "paseo:terminal-font", { family: "MesloLGS Nerd Font Mono", size: 17, lineHeight: 1.3, letterSpacing: 0.5 });
   await settings.getByText("17 pt", { exact: true }).waitFor();
-  // A previous slider acknowledgment received out of order cannot undo ⌘+.
-  await appEvent(page, "paseo:terminal-font", { size: 16, revision: revision - 1 });
-  assert.equal(await size.inputValue(), "17");
   assert.equal(await settings.getByRole("button", { name: "Terminal font: MesloLGS Nerd Font Mono" }).count(), 1, "the families stay");
   // Restore defaults sends them all.
   await settings.getByRole("button", { name: "Restore defaults" }).click();

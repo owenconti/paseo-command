@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Agent, Workspace } from "../types";
-import { matchLabel, paseoMatches, workspaceMatches, repoOf, type PrHead } from "./paseo";
+import { matchLabel, paseoMatches, repoOf, type PrHead } from "./paseo";
 
 const ws = (id: string, extra: Partial<Workspace> = {}): Workspace => ({
   workspaceId: id,
@@ -84,19 +84,4 @@ test("repoOf and matchLabel", () => {
   // The hosts list names a host its rows don't.
   const mac = { serverId: "srv_mac", label: "Mac mini", status: "online", local: false };
   assert.equal(matchLabel(ws("Deploy", { host: "srv_mac" }), [mac]), "Mac mini · atlas · Deploy");
-});
-
-test("one fleet produces all PR matches lazily, with offline choices retained and the newest active agent first", () => {
-  let reads = 0;
-  const workspaces = [ws("a", { host: "offline" }), ws("b")];
-  const lookup = workspaceMatches(workspaces, w => {
-    reads++;
-    return [agent("unseen", w.workspaceId, "")];
-  }, [{ serverId: "offline", label: "Laptop", local: false, status: "offline" }], NOW);
-  assert.equal(reads, 0);
-  assert.deepEqual(lookup(PR).map(row => [row.workspace.workspaceId, row.agent?.id, !!row.offline]),
-    [["a", "unseen", true], ["b", "unseen", false]]);
-  assert.deepEqual(lookup({ ...PR, headRepo: null }), []);
-  assert.deepEqual(lookup({ ...PR, headRef: "other" }), []);
-  assert.equal(reads, 2);
 });

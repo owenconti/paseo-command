@@ -1,4 +1,3 @@
-import { moveHost as reorder, orderHosts as arrange } from "../../.blood/engine";
 /** The order of the hosts, as the user arranges them (⌘K's "Move host … earlier/later"), kept in localStorage
  *  (`crew:hostOrder`). Hosts it doesn't name keep their place after those it does, in the fleet's order. The crew list's
  *  host groups and J/K's stepping both follow it. */
@@ -9,13 +8,21 @@ const KEY = "crew:hostOrder";
 
 /** `hosts` in `order`'s order: the hosts it names first, as it has them, then the rest as they came. Pure. */
 export function orderHosts<T extends { key: string }>(hosts: readonly T[], order: readonly string[]): T[] {
-  return arrange<number[]>({ order, shown: hosts.map(h => h.key) }).map(i => hosts[i]);
+  const rank = new Map(order.map((k, i) => [k, i]));
+  return hosts
+    .map((h, i) => ({ h, i }))
+    .sort((a, b) => (rank.get(a.h.key) ?? order.length + a.i) - (rank.get(b.h.key) ?? order.length + b.i))
+    .map(({ h }) => h);
 }
 
 /** The order after moving `key` to `to` among `shown` (the hosts shown now, in order); hosts the order named
  *  that aren't shown keep their names in it, after. Pure. */
 export function moveHost(order: readonly string[], shown: readonly string[], key: string, to: number): string[] {
-  return reorder<string[]>({ order, shown, key, to: Math.trunc(to) });
+  const from = shown.indexOf(key);
+  if (from < 0) return [...order];
+  const next = shown.filter((k) => k !== key);
+  next.splice(Math.max(0, Math.min(next.length, to)), 0, key);
+  return [...next, ...order.filter((k) => !next.includes(k))];
 }
 
 /** A rank for each host key by the order (for J/K), unknown ones after, as they come. Pure. */

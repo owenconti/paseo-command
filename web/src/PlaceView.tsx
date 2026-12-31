@@ -1,4 +1,3 @@
-import { contract } from "./engine/contracts";
 import { soundEvent } from "./soundCues";
 import { useEffect, useState, type CSSProperties } from "react";
 import {
@@ -176,7 +175,7 @@ function WorkspaceLabels({
             aria-label="Label name"
             placeholder="Label name"
             list="workspace-label-catalog"
-            maxLength={contract.maxLabel}
+            maxLength={40}
             value={draft}
             disabled={pending}
             onChange={(e) => setDraft(e.target.value)}

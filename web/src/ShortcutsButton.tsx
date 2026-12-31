@@ -76,7 +76,7 @@ const NATIVE: Group = {
   rows: [
     {
       keys: [["⌘", "`"]],
-      label: "Next page · Command (your bots and sessions), GitHub, Activity",
+      label: "Next in the map's place: Command (your bots and sessions), GitHub, Activity",
     },
     {
       keys: [["⌘", "1…3"]],
@@ -166,12 +166,11 @@ const GITHUB: Group = {
  * (Settings → Files) and the language server's. */
 const FILES: Group = {
   title: "Files",
-  note: "Open Files with ⇧⌘F in a workspace.",
+  note: "The Files tab beside an agent's conversation (⇧⌘F), in the macOS app",
   rows: [
     { keys: [["⇧", "⌘", "G"]], label: "From anywhere: the workspace's branch changes (the sidebar's Branch view)" },
     { keys: [["Click"]], label: "A file's link in the conversation: open it here, at its line" },
     { keys: [["⌘", "B"]], label: "Hide or show the sidebar (its changes and files)" },
-    { keys: [["⌘", "F"]], label: "Find in the open file (Enter for next, ⇧Enter for previous, Esc to close)" },
     { keys: [["⌘", "P"]], label: "Go to any file in the workspace (name:line goes to a line; :e path and ⌃P in vim too)" },
     { keys: [["⌘", "S"]], label: "Save (:w; :wa saves every file): only over the version read, so an agent's edit is never overwritten" },
     { keys: [["gd"], ["F12"], ["⌘", "Click"]], label: "Go to the definition (another file opens in its place; one file shows at a time)" },
@@ -298,7 +297,7 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           FILES,
           TERMINAL,
         ]
-      : [...GROUPS, { ...CREW, rows: CREW.rows.filter((r) => !/browser/i.test(r.label)) }, FILES]
+      : [...GROUPS, { ...CREW, rows: CREW.rows.filter((r) => !/browser/i.test(r.label)) }]
   ).map((group) => ({
     ...group,
     rows: group.rows
@@ -308,8 +307,8 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           !/^Open the Linear issue/.test(row.label),
       )
       .map((row) =>
-        row.label.startsWith("Next page")
-          ? { ...row, label: `Next page · ${tabNames.join(", ")}` }
+        row.label.startsWith("Next in the map's place")
+          ? { ...row, label: `Next in the map's place: ${tabNames.join(", ")}` }
           : row.label.startsWith("The mode bar's tab")
             ? {
                 ...row,
