@@ -16,6 +16,8 @@ The Dev build is `native/build/Paseo Command Dev.app`, shown as **Kiteford Dev**
 - `bin/paseo` launches the official CLI from `daemon/node_modules/` using the bundled Apple silicon Node. The signed app contains optional server plugins in `daemon/extensions/`. They need no install-time network downloads. Local daemon settings control whether they run.
 - `native/runtime/package-lock.json` pins the standalone runtime. `scripts/bundle-daemon.mjs` stages its dependencies, platform-specific libraries, plugin sources and notices. A release starts with a fresh integrity-checked install. `native/scripts/test-bundle.mjs` uses a disposable home for read-only CLI checks. The separate first-run check in `native/scripts/test-standalone.ts` copies the packaged CLI to a temporary folder, omits the real supervisor and daemon worker, and starts only a test fixture. The SDK connects to that fixture over a private socket and verifies a second launch reuses it.
 
+The runtime, web app and plugin manifests override older transitive dependencies pinned by Paseo 0.23.2. When upgrading the SDK, revisit those overrides and regenerate the lockfiles and notices. The bundle tests exercise the server’s actual Markdown search, form reader, message IDs, pseudoterminal, CLI and SDK connection with the installed packages.
+
 **Updating.** The dev copy has no updater: `npm run app:update` (web app, bundled server, this app) replaces
 the executable inside the bundle while a copy runs, and Restart app (⌘K) relaunches it at the same
 window position and page. The released app updates through Sparkle: its mode bar shows "Update ready ·

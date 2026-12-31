@@ -109,6 +109,24 @@ for (const f of flavours) {
       'console.log("ok");',
     ].join(" "), runtime, home]);
     check('offline daemon startup dependencies and private listener configuration', startup === 'ok');
+    // The CLI pins older transitive libraries. Check the actual Paseo code
+    // that consumes the updated Markdown parser, HTML parser and UUID API.
+    const formats = isolated(node, ['--input-type=module', '-e', [
+      'import { pathToFileURL } from "node:url";',
+      'import assert from "node:assert/strict";',
+      'const base = pathToFileURL(process.argv[1] + "/node_modules/@getpaseo/server/dist/server/server/");',
+      'const search = await import(new URL("agent/timeline/internal/search.js", base));',
+      'const omp = await import(new URL("agent/providers/omp/html-form.js", base));',
+      'const ids = await import(new URL("client-message-id.js", base));',
+      'const item = { type: "assistant_message", text: "**fixture** _row_" };',
+      'const pattern = search.createTimelineSearchPattern("fixture row");',
+      'assert.equal(search.matchTimelineSearchRow({ item, seqEnd: 4 }, pattern).count, 1);',
+      'const form = omp.parseOmpHtmlForm("<form><label>Owner<input name=owner></label></form>");',
+      'assert.equal(form.fields[0].name, "owner");',
+      'assert.equal(ids.resolveClientMessageId().length, 36);',
+      'console.log("ok");',
+    ].join(" "), runtime]);
+    check('timeline search, form parsing and message IDs', formats === 'ok');
     // Compile, without installing or activating anything, exactly as the
     // shipped daemon would. Nothing can resolve through the checkout's web/.
     const compiled = isolated(node, ['--input-type=module', '-e', [
