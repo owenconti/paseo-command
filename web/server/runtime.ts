@@ -1,12 +1,19 @@
-import { mkdir, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, realpath, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { runtimePlan } from "../.blood/engine";
 import { cliEnv } from "./api/cli";
 import { errorCode } from "./errors";
 import { run } from "./proc";
 
 type Phase = "checking" | "starting" | "running" | "failed";
-type Decision = "prepare" | "start" | "connect" | "unavailable";
+type Stage = "discover" | "private" | "observe" | "verify";
+type Decision =
+  | { action: "prepare" | "connect"; target: string }
+  | { action: "socket" }
+  | { action: "start"; args: string[] }
+  | { action: "wait"; delay: number }
+  | { action: "refuse"; message: string };
 type Invoke = (args: string[], home?: string) => Promise<string>;
 
 export function bundledProcess(cli: string, env = process.env): Invoke {
@@ -27,18 +34,35 @@ export function bundledProcess(cli: string, env = process.env): Invoke {
   };
 }
 
-async function privateHome(path: string) {
+async function privateHome(path: string, listen: string) {
   await mkdir(path, { recursive: true, mode: 0o700 });
   // Port zero lets the daemon choose an unused loopback port. Never edit an
   // existing configuration, including one the user has since customized.
   try {
     await writeFile(join(path, "config.json"),
-      JSON.stringify({ daemon: { listen: "127.0.0.1:0", relay: { enabled: false } } }) + "\n",
+      JSON.stringify({ daemon: { listen, relay: { enabled: false } } }) + "\n",
       { flag: "wx", mode: 0o600 });
   } catch (error) {
     if (errorCode(error) !== "EEXIST") throw error;
   }
 }
+
+/** Only a status response for the app's own home can name the local IPC
+ * socket. The directory and endpoint must be private to the current user.
+ * An invalid published endpoint is never silently downgraded to TCP. */
+async function privateSocket(home: string, reported: unknown, endpoint: unknown) {
+  if (typeof endpoint !== "string" || !isAbsolute(endpoint) || endpoint !== resolve(endpoint) ||
+      /[\0\r\n#?]/.test(endpoint) || typeof reported !== "string" || !isAbsolute(reported) ||
+      await realpath(home) !== await realpath(reported)) throw new Error("Invalid private endpoint");
+  const [folder, socket] = await Promise.all([lstat(dirname(endpoint)), lstat(endpoint)]);
+  const uid = process.getuid?.();
+  if (!folder.isDirectory() || folder.uid !== uid || (folder.mode & 0o777) !== 0o700 ||
+      !socket.isSocket() || socket.uid !== uid || (socket.mode & 0o777) !== 0o600)
+    throw new Error("Invalid private endpoint");
+  return endpoint;
+}
+
+class Unavailable extends Error {}
 
 /** Only installed when the app's own CLI is the fallback. The app never stops
  * a daemon: terminals and in-flight work survive window and app restarts. */
@@ -46,77 +70,100 @@ export class BundledDaemon {
   private pending?: Promise<string>;
   private phase: Phase = "checking";
   private managed = false;
-  private closed = false;
+  private readonly lifetime = new AbortController();
   private readonly home: string;
+  private message?: string;
+  private generation = 0;
   constructor(data: string, private invoke: Invoke) {
     this.home = join(data, "daemon");
   }
 
   get status() {
-    return { phase: this.phase, managed: this.managed };
+    return { phase: this.phase, managed: this.managed, ...(this.message ? { message: this.message } : {}) };
   }
-  close() { this.closed = true; }
+  close() { this.lifetime.abort(); }
 
   /** Called once at app launch and on explicit Retry. Concurrent requests
    * join the same attempt. Read-only probes never trigger a new launch. */
   start(): Promise<string> {
-    return this.pending ??= this.discover().then(
-      target => { this.phase = "running"; return target; },
-      () => {
-        this.phase = "failed";
-        throw new Error("Could not start the local daemon. Check the daemon log, then retry.");
-      },
-    ).finally(() => { this.pending = undefined; });
-  }
-
-  async target() {
     if (this.pending) return this.pending;
-    const probe = await this.probe(true);
-    if (probe.plan !== "connect") {
-      this.phase = "failed";
-      throw new Error("The local daemon is offline.");
-    }
-    this.phase = "running";
-    return probe.listen;
-  }
-
-  private async probe(verifying: boolean) {
-    if (this.closed) throw new Error("Shutting down");
-    const raw = await this.invoke(["status", "--json"], this.managed ? this.home : undefined);
-    const result = JSON.parse(raw);
-    const listen = typeof result.listen === "string" ? result.listen : "";
-    const plan = runtimePlan<Decision>({
-      managed: this.managed, verifying,
-      state: typeof result.localDaemon === "string" ? result.localDaemon : "",
-      listen,
-      configured: typeof result.configuredListen === "string" ? result.configuredListen : "",
-      stopped: result.pid === null && result.listen === null,
-      desktop: result.desktopManaged !== false,
-    });
-    return { plan, listen };
-  }
-
-  private async discover() {
+    this.message = undefined;
     this.phase = "checking";
-    // Reopen this app's daemon if set up before. Otherwise give a running
-    // standard installation first refusal, even without a CLI on PATH.
-    this.managed = await stat(join(this.home, "config.json")).then(s => s.isFile(), error => {
-      if (errorCode(error) === "ENOENT") return false;
-      throw error;
-    });
-    let probe = await this.probe(false);
-    if (probe.plan === "prepare" && !this.closed) {
-      await privateHome(this.home);
-      this.managed = true;
-      probe = await this.probe(false);
+    this.generation++;
+    return this.pending = this.attempt(true).finally(() => { this.pending = undefined; });
+  }
+
+  target() {
+    return this.pending ?? this.attempt(false);
+  }
+
+  private async attempt(launch: boolean) {
+    const revision = this.generation;
+    try {
+      const target = await this.discover(launch, revision);
+      this.lifetime.signal.throwIfAborted();
+      if (revision !== this.generation) throw new Error("Superseded");
+      this.phase = "running";
+      this.message = undefined;
+      return target;
+    } catch (error) {
+      if (revision === this.generation) {
+        this.phase = "failed";
+        // Never pass a CLI error, filesystem path or server log to the UI.
+        this.message = error instanceof Unavailable ? error.message : undefined;
+      }
+      throw new Error(launch ? "Could not start the local daemon. Check the daemon log, then retry." : "The local daemon is offline.");
     }
-    if (probe.plan === "start" && this.managed && !this.closed) {
-      this.phase = "starting";
-      await this.invoke(["daemon", "start", "--timeout", "45"], this.home);
-      // Startup's own text isn't a connection. Rediscover the actual bound port.
-      probe = await this.probe(true);
+  }
+
+  private async discover(launch: boolean, revision: number): Promise<string> {
+    const { signal } = this.lifetime;
+    signal.throwIfAborted();
+    if (launch) {
+      this.managed = await stat(join(this.home, "config.json")).then(s => s.isFile(), error => {
+        if (errorCode(error) === "ENOENT") return false;
+        throw error;
+      });
     }
-    if (probe.plan !== "connect" || this.closed) throw new Error("Daemon unavailable");
-    return probe.listen;
+    let stage: Stage = !launch ? "observe" : this.managed ? "private" : "discover";
+    let waits = 0;
+    for (;;) {
+      signal.throwIfAborted();
+      const raw = await this.invoke(["status", "--json"], this.managed ? this.home : undefined);
+      signal.throwIfAborted();
+      if (revision !== this.generation) throw new Error("Superseded");
+      const result = JSON.parse(raw);
+      const decision = runtimePlan<Decision>({
+        stage, managed: this.managed, waits,
+        state: typeof result.localDaemon === "string" ? result.localDaemon : "",
+        listen: typeof result.listen === "string" ? result.listen : "",
+        configured: typeof result.configuredListen === "string" ? result.configuredListen : "",
+        stopped: result.pid === null && result.listen === null,
+        desktop: result.desktopManaged !== false,
+        hasPid: Number.isSafeInteger(result.pid) && result.pid > 1,
+        hasEndpoint: result.ownerEndpoint != null,
+      });
+      switch (decision.action) {
+        case "refuse": throw new Unavailable(decision.message);
+        case "connect": return decision.target;
+        case "socket": return privateSocket(this.home, result.home, result.ownerEndpoint);
+        case "prepare":
+          await privateHome(this.home, decision.target);
+          this.managed = true;
+          stage = "private";
+          break;
+        case "start":
+          this.phase = "starting";
+          await this.invoke(decision.args, this.home);
+          stage = "verify";
+          break;
+        case "wait":
+          stage = "verify";
+          this.phase = "starting";
+          waits++;
+          await pause(decision.delay, undefined, { signal });
+          break;
+      }
+    }
   }
 }

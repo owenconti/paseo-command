@@ -7,8 +7,8 @@ import { redactText } from "./redact";
  * Some composer features (images, uploads, /commands, @files, GitHub attachments,
  * model/thinking/feature changes, the structured timeline) exist only on
  * the daemon's WebSocket protocol, so they use the official SDK — the same client
- * the Paseo app uses — instead of the CLI. Loopback connections need no credential;
- * no Paseo credential or config file is ever read.
+ * the Paseo app uses — instead of the CLI. A private installation prefers
+ * its user-owned socket. No Paseo credential file is read by the app.
  */
 type Client = ReturnType<typeof createHostClient>;
 const clients = new Map<string, Promise<Client>>();

@@ -10,7 +10,7 @@ The installed app optionally serves its interface over Tailscale for your own Ta
 
 ## Local runtime and data
 
-On a fresh Mac the bundled CLI starts a daemon under the app’s data folder, on an automatically allocated loopback port with relay access disabled. The app reuses the private home on later launches. Existing external services and explicit overrides keep their own settings. The app does not stop a daemon when its window closes.
+On a fresh Mac the bundled CLI starts a daemon under the app’s data folder, on an automatically allocated loopback port with relay access disabled. The app reuses the private home on later launches. For this home only, Kiteford accepts a local socket reported by its bundled CLI when the socket and its directory are owned by the current user and have modes 0600 and 0700. A failed socket check stops the connection. Existing external services and explicit overrides keep their own settings. The app does not stop a daemon when its window closes.
 
 The local installation includes the official CLI and its runtime dependencies. The build uses a pinned npm lockfile, verifies package integrity, skips installation scripts and signs the native components with the app. The Blood module is built from this repository. It imports no host functions. The platform adapters handle files, network connections, the terminal and browser storage.
 

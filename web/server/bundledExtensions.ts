@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { extensionPlan, type ExtensionAction, type ExtensionSettings } from "../src/engine/extensions";
 import { timed, type DaemonClient } from "./api/hosts";
 import { allowedOrigin, bodyOf, replier } from "./api/http";
-import { daemon, loopbackTarget } from "./daemon";
+import { daemon } from "./daemon";
 import { forwarded } from "./tailnet";
 import type { BundledDaemon } from "./runtime";
 
@@ -95,7 +95,7 @@ export function bundledExtensions(runtime: BundledDaemon, shuttingDown: () => bo
       const change = write ? await bodyOf(req, 1024) : undefined;
       if (busy || !authorized()) throw changed();
       if (write) locked = busy = true;
-      const target = loopbackTarget(await runtime.target());
+      const target = await runtime.target();
       const client = await daemon(target, authorized);
       if (!authorized()) throw changed();
       respond(200, change ? await applyExtension(client, change) : await inspect(client));

@@ -10,7 +10,7 @@ export function verifyEngine(engine, ui, server) {
   const module = new WebAssembly.Module(bytes);
   const symbols = new Set(WebAssembly.Module.exports(module).map(e => e.name));
   if (WebAssembly.Module.imports(module).length) throw new Error("The Blood engine has host imports.");
-  for (const symbol of ["kf_startup", "kf_shortcut", "kf_server_owner", "kn_vt_filter", "kn_vt_reply", "kf_route", "kf_cli"])
+  for (const symbol of ["kf_startup", "kf_shortcut", "kf_server_owner", "kf_runtime_plan", "kf_terminal_font", "kn_vt_filter", "kn_vt_reply", "kf_route", "kf_cli"])
     if (!symbols.has(symbol)) throw new Error("Missing Blood entry point " + symbol);
   const index = readFileSync(join(ui, "index.html"), "utf8");
   const scripts = [...index.matchAll(/(?:src|href)="\/?(assets\/[\w.-]+\.js)"/g)].map(m => m[1]);

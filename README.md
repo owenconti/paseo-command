@@ -51,7 +51,7 @@ Kiteford uses the host connections saved on the local daemon. **Move to another 
 
 ## The included daemon
 
-Kiteford respects an existing Paseo installation and explicit CLI, home or endpoint settings. Without a separate CLI, it checks for a running standard daemon first. On a fresh Mac it creates a private daemon in the app’s data folder. The daemon chooses a free loopback port with relay access off. Kiteford reuses this home on future launches, even if you install a separate CLI later.
+Kiteford respects an existing Paseo installation and explicit CLI, home or endpoint settings. Without a separate CLI, it checks for a running standard daemon first. On a fresh Mac it creates a private daemon in the app’s data folder. The daemon chooses a free loopback port with relay access off. Kiteford uses its private local socket when the bundled CLI reports one. Kiteford reuses this home on future launches, even if you install a separate CLI later.
 
 The app leaves your shell profile and system PATH alone. Closing the window stops the app’s own web server, while the private daemon can keep terminals and work running. Use **Settings → Local daemon → Copy status command** to inspect the private daemon. A standard installation in Applications uses this command.
 

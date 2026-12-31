@@ -64,7 +64,7 @@ function localTarget(): Promise<string> {
     );
   listen.at = Date.now();
   const found = bundled
-    ? bundled.target().then(loopbackTarget)
+    ? bundled.target()
     : paseo(["status"], false, undefined, REGISTRY.timeoutMs).then(
         (s) => loopbackTarget(String((s as { listen?: unknown } | null)?.listen || "")),
       );

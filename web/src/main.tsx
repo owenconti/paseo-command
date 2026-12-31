@@ -4656,7 +4656,7 @@ function App() {
             <CircleAlert size={16} />
             <div>
               <b>{runtime.failed ? "The local daemon didn’t start" : "Some connections are unavailable"}</b>
-              {runtime.failed ? "Check the daemon log in the app’s data folder, then retry." : placeText(errors[0], "A request failed.")}
+              {runtime.failed ? runtime.message || "Check the daemon log in the app’s data folder, then retry." : placeText(errors[0], "A request failed.")}
               {!runtime.failed && errors.length > 1 && ` (+${errors.length - 1} more)`}
             </div>
             {runtime.failed && copyDaemonStatus && <button className="secondary" onClick={copyDaemonStatus}>Copy status command</button>}

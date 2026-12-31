@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { WebSocketServer } from "ws";
 import { join } from "node:path";
+import { daemon, release } from "./daemon";
 import { tmpdir } from "node:os";
 import { BundledDaemon, bundledProcess } from "./runtime";
 import { localStatusCommand, resolveNativeCli, startNativeHelper, validateNativeConfig } from "./native";
@@ -142,4 +146,68 @@ test("the native server starts only after binding, reports health and requires a
 test("the status command quotes an app path as one shell argument", () => {
   assert.equal(localStatusCommand("/Applications/Owner's Mac/Kiteford.app/Contents/Resources/bin/kiteford"),
     "'/Applications/Owner'\\''s Mac/Kiteford.app/Contents/Resources/bin/kiteford' cli status --json");
+});
+
+test("the real SDK speaks to a fake daemon over the app home’s private socket", async t => {
+  const data = await directory(t);
+  const home = join(data, "daemon");
+  await mkdir(home, { mode: 0o700 });
+  await writeFile(join(home, "config.json"), "{}");
+  const endpoint = join(data, "test.sock");
+  const server = createServer();
+  const socket = new WebSocketServer({ server });
+  socket.on("connection", client => client.once("message", frame => {
+    assert.equal(JSON.parse(frame.toString()).type, "hello");
+    client.send(json({ type: "session", message: { type: "status",
+      payload: { status: "server_info", serverId: "local-fake", version: "0.23.2" } } }));
+  }));
+  server.listen(endpoint);
+  await once(server, "listening");
+  t.after(async () => {
+    release(endpoint);
+    for (const client of socket.clients) client.terminate();
+    socket.close();
+    await new Promise<void>(done => server.close(() => done()));
+  });
+  await chmod(endpoint, 0o600);
+  let reported = home;
+  const runtime = new BundledDaemon(data, async (args, chosen) => {
+    assert.deepEqual(args, ["status", "--json"]);
+    assert.equal(chosen, home);
+    return json({ ...running, home: reported, ownerEndpoint: endpoint });
+  });
+  assert.equal(await runtime.start(), endpoint);
+  const client = await daemon(await runtime.target());
+  assert.equal(client.getLastServerInfoMessage()?.serverId, "local-fake");
+  await chmod(endpoint, 0o666);
+  await assert.rejects(runtime.target(), /offline/);
+  await chmod(endpoint, 0o600);
+  reported = data;
+  await assert.rejects(runtime.start(), /Could not start/);
+});
+
+test("a private supervisor that has not published its port is probed again, never started twice", async t => {
+  const data = await directory(t);
+  let count = 0;
+  const runtime = new BundledDaemon(data, async (args, home) => {
+    assert.deepEqual(args, ["status", "--json"]);
+    if (!home) return json(stopped);
+    count++;
+    return json(count === 1 ? { ...stopped, pid: 42, localDaemon: "not_ready" } : running);
+  });
+  const start = runtime.start();
+  assert.equal(await runtime.target(), running.listen);
+  assert.equal(await start, running.listen);
+  assert.equal(count, 2);
+});
+
+test("a private installation never adopts a socket from a standard daemon", async t => {
+  const data = await directory(t);
+  const runtime = new BundledDaemon(data, async () => json({
+    ...running, home: data, ownerEndpoint: "/tmp/never-used.sock",
+  }));
+  assert.equal(await runtime.start(), running.listen);
+  assert.equal(runtime.status.managed, false);
+  runtime.close();
+  await assert.rejects(runtime.start(), /Could not start/);
 });

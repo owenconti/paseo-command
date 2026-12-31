@@ -1,35 +1,75 @@
 namespace kiteford.runtime
 
-// Never turn a failed status request into permission to launch a daemon.
-// Only the private app home can be started. An existing daemon in the standard
-// home is reused. External CLI, home and endpoint overrides bypass this flow.
+// The host reads status and performs exactly the effect returned here.
+// "discover" is the default installation, "private" is the app's own home,
+// "verify" follows a start, and "observe" is read-only SDK discovery.
 @derive(std.Json, std.JsonSchema)
 pub struct Probe {
+    stage: str
     managed: bool
-    verifying: bool
     state: str
     listen: str
     configured: str
     stopped: bool
     desktop: bool
+    hasPid: bool = false
+    hasEndpoint: bool = false
+    waits: u64 = 0
 }
 
-priv fn loopback(address: str, allow_random: bool) -> bool {
+@derive(std.Json)
+pub struct Step {
+    action: str
+    @std.Json(omit_empty) target: str = ""
+    @std.Json(omit_empty) message: str = ""
+    @std.Json(omit_empty) args: Vec<str> = []
+    delay: u64 = 0
+}
+
+priv fn loopback(address: str, allow_random: bool) -> str {
     let parts = address.split(":")
-    if parts.len() != 2 || (parts[0] != "127.0.0.1" && parts[0] != "localhost") { return false }
-    if parts[1].is_empty() || parts[1].len() > 5 { return false }
-    for c in parts[1].chars() { if c < '0' || c > '9' { return false } }
-    let port = std.num.parse_u64(parts[1]) ?? { return false }
-    port <= 65535 && (port != 0 || allow_random)
+    if parts.len() != 2 || (parts[0] != "127.0.0.1" && parts[0] != "localhost") { return "" }
+    if parts[1].is_empty() || parts[1].len() > 5 { return "" }
+    for c in parts[1].chars() { if c < '0' || c > '9' { return "" } }
+    let port = std.num.parse_u64(parts[1]) ?? { return "" }
+    if port > 65535 || (port == 0 && !allow_random) { return "" }
+    "127.0.0.1:$port"
 }
 
-pub fn plan(p: Probe) -> str {
-    if p.state == "running" && loopback(p.listen, false) { return "connect" }
-    if p.verifying || p.desktop || !p.stopped || p.state != "stopped" || !p.listen.is_empty() {
-        return "unavailable"
+priv fn refuse(message: str) -> Step {
+    Step { action: "refuse", message: message.clone() }
+}
+
+pub fn plan(p: Probe) -> Step {
+    if p.state == "running" {
+        let target = loopback(p.listen, false)
+        if target.is_empty() { return refuse("The daemon did not report a usable local address.") }
+        // The SDK can use the private socket the CLI published for this
+        // app's own daemon. The host verifies the socket's owner and mode.
+        if p.managed && p.hasEndpoint { return Step { action: "socket" } }
+        return Step { action: "connect", target }
     }
-    if !p.managed { return "prepare" }
-    if loopback(p.configured, true) { "start" } else { "unavailable" }
+    if p.managed && !p.desktop && p.state == "not_ready" && p.hasPid && p.listen.is_empty() &&
+       (p.stage == "private" || p.stage == "verify") {
+        // Two windows can discover a supervisor before it publishes its
+        // port. Wait for that same launch. Never start a second supervisor.
+        if p.waits >= 8 { return refuse("The daemon is still starting. Wait a moment and retry.") }
+        return Step { action: "wait", delay: std.num.min(1250u64, (p.waits + 1) * 200) }
+    }
+    if p.desktop {
+        return refuse("Open Paseo Desktop to finish starting its daemon, then retry.")
+    }
+    if !p.stopped || p.state != "stopped" || !p.listen.is_empty() {
+        return refuse("The daemon did not report its status. Check its log, then retry.")
+    }
+    if p.stage == "discover" && !p.managed { return Step { action: "prepare", target: "127.0.0.1:0" } }
+    if p.stage == "private" && p.managed {
+        if loopback(p.configured, true).is_empty() {
+            return refuse("The private daemon needs a loopback address. Check its configuration, then retry.")
+        }
+        return Step { action: "start", args: ["daemon", "start", "--timeout", "45"] }
+    }
+    refuse("The local daemon is offline. Retry to reconnect.")
 }
 
 @export("kf_runtime_plan")
@@ -40,22 +80,46 @@ pub fn runtime_plan(input: [u8], mut output: [u8]) -> i32 {
 
 test "only a stopped private daemon can be launched, once per attempt" {
     let p = Probe {
-        managed: false, verifying: false, state: "stopped", listen: "",
+        managed: false, stage: "discover", state: "stopped", listen: "",
         configured: "127.0.0.1:0", stopped: true, desktop: false
     }
-    assert plan(p) == "prepare"
+    assert plan(p).action == "prepare" && plan(p).target == "127.0.0.1:0"
     p.managed = true
-    assert plan(p) == "start"
+    assert plan(p).action == "refuse"
+    p.stage = "private"
+    assert plan(p).action == "start" && plan(p).args[1] == "start"
     p.configured = "0.0.0.0:6767"
-    assert plan(p) == "unavailable"
+    assert plan(p).action == "refuse"
     p.configured = "127.0.0.1:6767"
-    p.verifying = true
-    assert plan(p) == "unavailable"
+    p.stage = "verify"
+    assert plan(p).action == "refuse"
+    p.stage = "observe"
+    assert plan(p).action == "refuse"
     p.state = "running"
-    p.listen = "127.0.0.1:50143"
-    assert plan(p) == "connect"
+    p.listen = "localhost:50143"
+    assert plan(p).target == "127.0.0.1:50143"
+    p.hasEndpoint = true
+    assert plan(p).action == "socket"
+    p.managed = false
+    assert plan(p).action == "connect"
     p.listen = "127.0.0.1:0"
-    assert plan(p) == "unavailable"
+    assert plan(p).action == "refuse"
     p.listen = "untrusted.example:6767"
-    assert plan(p) == "unavailable"
+    assert plan(p).action == "refuse"
+}
+
+test "a starting supervisor is observed within a bound and never started again" {
+    let p = Probe {
+        managed: true, stage: "private", state: "not_ready", listen: "",
+        configured: "127.0.0.1:0", stopped: false, desktop: false, hasPid: true
+    }
+    assert plan(p).action == "wait" && plan(p).delay == 200
+    p.stage = "verify"
+    p.waits = 7
+    assert plan(p).delay == 1250
+    p.waits = 8
+    assert plan(p).action == "refuse"
+    p.waits = 1
+    p.stage = "observe"
+    assert plan(p).action == "refuse"
 }
