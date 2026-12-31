@@ -34,7 +34,7 @@ type Posted = { type: string; height?: number; newAgent?: { projectId: string; h
 
 /** What the panel asked to have tidied, since the last `panel`. */
 let tidyAsks: Record<string, unknown>[] = [];
-async function panel(page: Page, shown: Record<string, unknown> = manifest, tidied: string | null = null) {
+async function panel(page: Page, shown: Record<string, unknown> = manifest, tidied: string | null = null, waitForManifest?: Promise<void>) {
   await page.addInitScript(`
     window.posted = [];
     window.webkit = { messageHandlers: { paseoCapture: { postMessage: (m) => window.posted.push(JSON.parse(JSON.stringify(m))) } } };
@@ -54,7 +54,10 @@ async function panel(page: Page, shown: Record<string, unknown> = manifest, tidi
       return { ok: true };
     },
   } as never);
-  await page.route(`**/api/captures/${ID}`, (route) => route.fulfill({ json: shown }));
+  await page.route(`**/api/captures/${ID}`, async route => {
+    await waitForManifest;
+    await route.fulfill({ json: shown });
+  });
   await page.route(`**/api/captures/${ID}/draft?**`, (route) => {
     const q = new URL(route.request().url()).searchParams;
     return route.fulfill({ json: { prompt: `${q.get("message")}\n\n[Screen capture 0:33] copy=${q.get("copy")}`, image: { name: "contact-sheet.png", data: "", mimeType: "image/png" } } });
@@ -284,6 +287,25 @@ test("a voice without a transcript says why", async () => {
   } finally {
     await context.close();
   }
+});
+
+test("a delayed capture cannot steal the keyboard from recipient search", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await panel(page, manifest, null, delayed);
+  const search = page.locator(".cap-search");
+  await search.focus();
+  release();
+  await page.locator(".cap-meta").filter({ hasText: "2 frames" }).waitFor();
+  await page.evaluate(() => new Promise<void>(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.ok(await search.evaluate(el => el === document.activeElement));
+  await page.keyboard.press("Backspace");
+  await search.fill("labels");
+  assert.deepEqual(await page.locator(".cap-target-title").allInnerTexts(), ["Labels"]);
 });
 
 test("a workspace in the send panel asks for a new agent there, a project for one in a new workspace; Esc closes", async () => {

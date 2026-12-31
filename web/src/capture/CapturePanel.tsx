@@ -15,7 +15,7 @@
  * agent's; "Generating transcript…" meanwhile), else as heard when that fails. The message then carries it, so the
  * capture's timed transcript stays out of what's sent (`transcript: false`).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { api, errorMessage, readStore, removeStore, writeStore } from "../api";
 import { Composer, type Outgoing } from "../Composer";
@@ -91,10 +91,11 @@ export function CapturePanel({ id }: { id: string }) {
       (e) => setFailure(errorMessage(e) || "Couldn't read your agents."),
     );
   }, [id]);
-  // The composer has the keyboard once it's usable (it waits for the capture's manifest).
-  useEffect(() => {
-    if (manifest) requestAnimationFrame(() => document.getElementById(INPUT)?.focus());
-  }, [manifest]);
+  // Focus the composer on first load only. A late manifest or transcript
+  // refresh must never steal focus from a user searching for the recipient.
+  useLayoutEffect(() => {
+    if (manifest && document.activeElement === document.body) document.getElementById(INPUT)?.focus();
+  }, [!!manifest]);
 
   // The panel is as tall as the page.
   useEffect(() => {
@@ -122,7 +123,7 @@ export function CapturePanel({ id }: { id: string }) {
   // First, what is open in the app's window (its agent, chosen in its workspace; a workspace, its latest agent), else
   // the most recently active workspace's latest agent: a capture can go at once.
   const placed = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (placed.current || !targets) return;
     placed.current = true;
     const open = openPlace();
