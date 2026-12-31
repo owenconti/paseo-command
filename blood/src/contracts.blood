@@ -45,6 +45,7 @@ priv struct Requests {
     kf_overlay_holes: kiteford.terminal.Stage
     kf_pages: kiteford.application.Capabilities
     kf_patch: kiteford.live.Patch
+    kf_path_matches: kiteford.search.Query
     kf_permission: kiteford.questions.Decision
     kf_provider_choice: kiteford.dispatch.Choice
     kf_provider_setup: kiteford.providers.Catalog

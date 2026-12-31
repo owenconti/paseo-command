@@ -678,7 +678,7 @@ function QuickOpen({ f, onClose }: { f: Files; onClose: () => void }) {
     // "path:12" goes to line 12.
     const bare = q.replace(/:\d+$/, "");
     // Best fits first (contiguous, at word starts, in the file's name; then shorter paths), as editors' ⌘P does.
-    return rankFiles(files, bare).slice(0, 200);
+    return rankFiles(files, bare, 200);
   }, [list, q, f.buffers]);
   useEffect(() => {
     setAt(0);

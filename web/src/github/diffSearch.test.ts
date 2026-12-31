@@ -144,3 +144,12 @@ test("Go to file ranks the best fits first: a whole word in the name, then scatt
     assert.ok(ranked.indexOf(named) < scattered, `${named} before the scattered match`);
   assert.equal(ranked.length, 5);
 });
+
+test("the file picker returns whole Unicode matches and respects locale ties across a cutoff", () => {
+  assert.deepEqual(fuzzyPath("🪁A", "x/🪁a.blood")?.marks, [2, 3, 4]);
+  assert.equal(fuzzyPath("🪁", "x/🤖.txt"), null);
+  assert.deepEqual(fuzzyPath("AC", "🪁/AppController.ts")?.marks, [3, 6]);
+  const paths = ["Z", "D", "L", "A", "B"].map(letter => ({ path: "src/Module" + letter + ".ts" }));
+  assert.deepEqual(rankFiles(paths, "module", 2), rankFiles(paths, "module").slice(0, 2));
+  assert.equal(rankFiles(paths, "module", 1)[0].path, "src/ModuleA.ts");
+});

@@ -1,0 +1,191 @@
+namespace kiteford.search
+
+// File search is shared by Quick Open and GitHub's diff sidebar. The engine
+// operates on complete code points. Marks and lengths are UTF-16 offsets for
+// the renderer, so a match never splits a pair of surrogate code units.
+@derive(std.Json, std.JsonSchema)
+pub struct Query {
+    text: str
+    paths: Vec<str>
+    ranked: bool = false
+    limit: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Hit {
+    index: u64
+    score: f64
+    length: u64
+    marks: Vec<u64>
+}
+
+@derive(std.Json)
+pub struct Results {
+    hits: Vec<Hit> = []
+    best: i64 = -1
+}
+
+@derive(Copy)
+priv struct Letter {
+    code: u32
+    offset: u64
+    width: u64
+    boundary: bool
+}
+
+priv fn fold(c: std.text.Char) -> u32 {
+    if c >= 'A' && c <= 'Z' { return c + 32u32 }
+    if c < 128 { c + 0u32 } else { std.text.lower_char(c) + 0u32 }
+}
+
+priv fn boundary(previous: u32, c: std.text.Char) -> bool {
+    if previous == '/' || previous == '_' || previous == '-' || previous == '.' || previous == ' ' { return true }
+    (c >= 'A' && c <= 'Z') && ((previous >= 'a' && previous <= 'z') || (previous >= '0' && previous <= '9'))
+}
+
+priv fn bonus(letter: Letter, name: u64) -> f64 {
+    let points = if letter.boundary { 9.0 } else { 1.0 }
+    if letter.offset >= name { points + 4.0 } else { points }
+}
+
+priv const GAP: f64 = 0.2
+priv const NONE: f64 = std.f64.NEG_INFINITY
+
+// Only store columns still capable of fitting the entire query. One score
+// row is reused for every letter. A predecessor table recovers the marks.
+// A row's column k means path index k + i, where i is the query position.
+priv fn find(letters: Vec<Letter>, needle: Vec<u32>, name: u64, mut hit: Hit) {
+    let n = needle.len()
+    let width = letters.len() - n + 1
+    let scores = Vec.filled<f64>(width, NONE)
+    let before = Vec.filled<u32>(width * (n - 1), 0)
+    for k in 0..width {
+        if letters[k].code == needle[0] {
+            scores[k] = bonus(letters[k], name) - k.to_f64() * GAP * 0.1
+        }
+    }
+    for i in 1..n {
+        let run = NONE
+        let predecessor = 0u64
+        let last = NONE
+        for k in 0..width {
+            if k > 0 && last - GAP > run - GAP {
+                run = last - GAP
+                predecessor = k - 1
+            } else { run -= GAP }
+            last = scores[k]
+            scores[k] = NONE
+            let letter = letters[k + i]
+            if letter.code != needle[i] { continue }
+            let consecutive = last + 6.0
+            if consecutive >= run && consecutive > NONE {
+                scores[k] = consecutive + bonus(letter, name)
+                before[(i - 1) * width + k] = k.to_u32()
+            } else if run > NONE {
+                scores[k] = run + bonus(letter, name)
+                before[(i - 1) * width + k] = predecessor.to_u32()
+            }
+        }
+    }
+    let column = 0u64
+    for k in 1..width { if scores[k] > scores[column] { column = k } }
+    hit.score = scores[column]
+    let i = n
+    while i > 0 {
+        i -= 1
+        let letter = letters[column + i]
+        if letter.width == 2 { hit.marks.push(letter.offset + 1) }
+        hit.marks.push(letter.offset)
+        if i > 0 { column = before[(i - 1) * width + column].to_u64() }
+    }
+    hit.marks.reverse()
+}
+
+priv fn score(path: str, index: u64, needle: Vec<u32>, ranked: bool) -> Option<Hit> {
+    if path.len() < needle.len() { return .None }
+    let consumed = 0u64
+    let name = 0u64
+    let offset = 0u64
+    let previous = 0u32
+    let letters = Vec.with_capacity<Letter>(path.len())
+    for c in path.chars() {
+        let code = fold(c)
+        let width = if c > 65535 { 2u64 } else { 1u64 }
+        if consumed < needle.len() && code == needle[consumed] { consumed += 1 }
+        letters.push(Letter { code, offset, width, boundary: offset == 0 || boundary(previous, c) })
+        offset += width
+        if c == '/' { name = offset }
+        previous = c + 0u32
+    }
+    // Most paths miss. Do no matrix allocation for them.
+    if consumed < needle.len() { return .None }
+    let hit = Hit { index, score: 0.0, length: offset, marks: [] }
+    if needle.is_empty() { return .Some(hit) }
+    find(letters, needle, name, mut hit)
+    if ranked {
+        if hit.marks[0] == name { hit.score += 8.0 }
+        if name < offset {
+            let count = 0u64
+            for mark in hit.marks { if mark >= name { count += 1 } }
+            hit.score += 6.0 * count.to_f64() / (offset - name).to_f64()
+        }
+    }
+    .Some(hit)
+}
+
+pub fn search(q: Query) -> Results {
+    let needle: Vec<u32> = []
+    for c in q.text.chars() {
+        if !std.text.is_whitespace(c) && c != 65279 { needle.push(fold(c)) }
+    }
+    let results = Results {}
+    let highest = NONE
+    for i in 0..q.paths.len() {
+        if score(q.paths[i], i, needle, q.ranked) is .Some(hit) {
+            if hit.score > highest {
+                highest = hit.score
+                results.best = i.to_i64()
+            }
+            results.hits.push(hit.clone())
+        }
+    }
+    if q.ranked {
+        results.hits.sort_by { a, b =>
+            if a.score > b.score { .Less }
+            else if a.score < b.score { .Greater }
+            else if a.length != b.length { a.length.cmp(b.length) }
+            else { a.index.cmp(b.index) }
+        }
+        if q.limit > 0 && results.hits.len() > q.limit {
+            // Keep ties at the cutoff. The host breaks them in its locale.
+            let end = q.limit
+            while end < results.hits.len() && results.hits[end].score == results.hits[end - 1].score &&
+                  results.hits[end].length == results.hits[end - 1].length { end += 1 }
+            results.hits.truncate(end)
+        }
+    }
+    results
+}
+
+@export("kf_path_matches")
+pub fn matches(input: [u8], mut output: [u8]) -> i32 {
+    let query = kiteford.read<Query>(input) ?? { return 0 }
+    kiteford.reply(search(query), mut output)
+}
+
+test "quick open favors a name over its directories, and a diff filter preserves directory order" {
+    let q = Query { text: "d v", paths: ["docs/vendor/example.ts", "src/github/DiffView.tsx", "src/app.ts"] }
+    let filtered = search(q)
+    assert filtered.hits[0].index == 0 && filtered.hits[1].index == 1
+    assert filtered.best == 1 && filtered.hits[1].marks[0] == 11 && filtered.hits[1].marks[1] == 15
+    q.ranked = true
+    q.limit = 1
+    let ranked = search(q)
+    assert ranked.hits.len() == 1 && ranked.hits[0].index == 1
+}
+
+test "path highlights keep Unicode characters whole" {
+    let hits = search(Query { text: "🪁a", paths: ["x/🪁A.blood", "x/🤖a.blood"] }).hits
+    assert hits.len() == 1 && hits[0].marks.len() == 3
+    assert hits[0].marks[0] == 2 && hits[0].marks[1] == 3 && hits[0].marks[2] == 4
+}
