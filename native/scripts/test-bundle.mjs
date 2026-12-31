@@ -128,10 +128,20 @@ for (const f of flavours) {
       'bot-mail bot-memory host-stats language-servers thread-move visual-replies');
     check('native terminal, speech and build dependencies', isolated(node, ['-e', [
       'const load = require("node:module").createRequire(process.argv[1]);',
-      'if (typeof load("node-pty").spawn !== "function") process.exit(1);',
       'load("sherpa-onnx-node");',
       'if (!load("esbuild").transformSync("2 + 2").code) process.exit(1);',
-      'console.log("ok");',
+      // Loading pty.node alone does not establish that the signed spawn
+      // helper survived packaging or that it can start a terminal.
+      'const pty = load("node-pty").spawn("/usr/bin/printf", ["Kiteford 🪁"], {',
+      '  cwd: process.env.HOME, name: "xterm-256color", cols: 100, rows: 30,',
+      '  env: { HOME: process.env.HOME, PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8" },',
+      '});',
+      'let text = "";',
+      'pty.onData(data => text += data);',
+      'pty.onExit(({ exitCode }) => {',
+      '  if (exitCode || text !== "Kiteford 🪁") process.exit(1);',
+      '  console.log("ok");',
+      '});',
     ].join(" "), join(runtime, 'check.js')]) === 'ok');
   } catch (e) {
     check('standalone daemon', false, String(e.stderr ?? e).slice(0, 500));

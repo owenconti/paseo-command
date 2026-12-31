@@ -49,6 +49,9 @@ try {
   const first = new BundledDaemon(data, cli);
   assert.deepEqual(await Promise.all([first.start(), first.start(), first.target()]), [socket, socket, socket]);
   assert.equal(first.status.managed, true);
+  const reported = JSON.parse(await invoke(["status", "--json"], join(data, "daemon")));
+  assert.equal(reported.connectedDaemon, "reachable");
+  assert.equal(reported.serverId, "local-fixture");
   const connected = await daemon(await first.target());
   const status = await connected.getDaemonStatus({ timeout: 3000 });
   assert.equal(status.serverId, "local-fixture");
