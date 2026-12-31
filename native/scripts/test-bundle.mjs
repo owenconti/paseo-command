@@ -32,6 +32,13 @@ for (const f of flavours) {
     check('node is Apple silicon only', archs.length === 1 && archs[0] === 'arm64', `(${archs})`);
     check('node version', run(node, ['--version']) === `v${pinned}`, `(want v${pinned})`);
   }
+  const engineFile = join(res, 'blood/engine.wasm');
+  if (existsSync(engineFile)) {
+    const module = new WebAssembly.Module(readFileSync(engineFile));
+    const symbols = WebAssembly.Module.exports(module).map(e => e.name);
+    check('Blood desktop entry points', ['kf_startup', 'kf_shortcut', 'kf_server_owner', 'kn_vt_filter', 'kn_vt_reply'].every(name => symbols.includes(name)));
+    check('Blood has no host imports', WebAssembly.Module.imports(module).length === 0);
+  } else check('Blood desktop engine is bundled', false);
   check('server.mjs', existsSync(join(res, 'server/server.mjs')));
   // Headless mode's command-line tool and what it runs (web/server/headless.ts).
   check('server/headless.mjs', existsSync(join(res, 'server/headless.mjs')));

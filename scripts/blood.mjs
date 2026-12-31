@@ -69,7 +69,14 @@ if (action === "test") {
   const wasm = new WebAssembly.Module(bytes);
   if (WebAssembly.Module.imports(wasm).length) throw new Error("The engine may not import host functions.");
   const header = readFileSync(join(target, "engine.h"), "utf8");
-  const names = new Set(WebAssembly.Module.exports(wasm).map(e => e.name).filter(n => n.startsWith("kf_")));
+  const exported = WebAssembly.Module.exports(wasm).map(e => e.name);
+  const names = new Set(exported.filter(n => n.startsWith("kf_")));
+  const native = new Set(exported.filter(n => n.startsWith("kn_")));
+  for (const symbol of ["kn_vt_filter", "kn_vt_reply"]) {
+    if (!native.has(symbol) || !header.includes("extern int32_t " + symbol +
+      "(const uint8_t *input_ptr, size_t input_len, uint8_t *output_ptr, size_t output_len);"))
+      throw new Error("Missing native binary interface " + symbol);
+  }
   const lines = [
     "// Generated from blood/src by scripts/blood.mjs.",
     'import { instantiate } from "../src/engine/bridge";',
@@ -121,5 +128,5 @@ if (action === "test") {
     writeFileSync(tmp, source);
     renameSync(tmp, out);
   }
-  console.log("Kiteford · " + (lines.length - 3) + " Blood exports · " + bytes.length + " bytes");
+  console.log("Kiteford · " + (lines.length - 3 + native.size) + " Blood exports · " + bytes.length + " bytes");
 } else throw new Error("Expected build, check or test");

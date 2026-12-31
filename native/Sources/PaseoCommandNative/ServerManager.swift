@@ -30,12 +30,17 @@ final class ServerManager {
     /// `health` is the reply's body, nil when nothing answered.
     static func classify(health: Data?) -> PortOwner {
         guard let health else { return .free }
-        guard let json = (try? JSONSerialization.jsonObject(with: health)) as? [String: Any],
-              json["ready"] as? Bool == true,
-              let pid = (json["pid"] as? NSNumber)?.int32Value else { return .foreign }
-        if json["headless"] as? Bool == true { return .headless(pid: pid, version: json["version"] as? String ?? "") }
-        guard let owner = (json["ownerPid"] as? NSNumber)?.int32Value else { return .foreign }
-        return owner == getpid() ? .ours(pid: pid) : .otherHelper(pid: pid, ownerPid: owner)
+        struct Probe: Encodable { let own: Int32; let body: String }
+        struct Owner: Decodable { let kind: String; let pid, owner: Int32; let version: String }
+        guard health.count <= 65536, let body = String(data: health, encoding: .utf8),
+              let answer = try? BloodEngine.query("kf_server_owner", Probe(own: getpid(), body: body), as: Owner.self)
+        else { return .foreign }
+        switch answer.kind {
+        case "ours": return .ours(pid: answer.pid)
+        case "other": return .otherHelper(pid: answer.pid, ownerPid: answer.owner)
+        case "headless": return .headless(pid: answer.pid, version: answer.version)
+        default: return .foreign
+        }
     }
 
     /// Whether a bundled server holding the port is about to let it go: its app has

@@ -20,6 +20,7 @@
     "app:update": "npm run app:build && npm run app:bundle-server && npm run native:build",
     "native:build": "sh native/scripts/bundle.sh",
     "native:run": "sh native/scripts/run.sh",
+    "native:smoke": "web/node_modules/.bin/tsx --import ./web/server/test-setup.ts native/scripts/smoke.ts",
     "native:mock": "web/node_modules/.bin/tsx native/scripts/mock-fleet.ts",
     "public:check": "node scripts/public-check.mjs",
     "native:test": "node native/scripts/test-native.mjs && node native/scripts/test-bundle.mjs",

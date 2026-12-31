@@ -11,12 +11,17 @@ import AppKit
 enum AppKeys {
     static func offeredToMenu(_ event: NSEvent, pageRefreshes: Bool = false) -> Bool {
         guard event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
-        let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
-        if flags == .command && ["+", "=", "-", "0"].contains(key) { return true }
-        if flags == [.command, .shift] && (key == "+" || event.characters == "+") { return true }
-        if flags == .command { return ("1"..."3").contains(key) || key == nextWorkspaceTab.key || pageRefreshes && key == "r" }
-        if flags == [.command, .option] { return key == toggleTools.key }
-        return flags == [.command, .shift] && ["g", "f", "t", "b", "d", prevWorkspaceTab.key.lowercased()].contains(key)
+        let flags = event.modifierFlags
+        guard flags.contains(.command) else { return false }
+        struct Key: Encodable {
+            let key: String
+            let cmd, shift, option, ctrl, plus, refresh: Bool
+        }
+        let input = Key(key: key, cmd: true, shift: flags.contains(.shift), option: flags.contains(.option),
+                        ctrl: flags.contains(.control), plus: event.characters == "+", refresh: pageRefreshes)
+        let action = (try? BloodEngine.query("kf_shortcut", input, as: String.self)) ?? ""
+        // The page owns its palette. All other matches have native View menu items.
+        return !action.isEmpty && action != "command-palette"
     }
 
     /// Offer zoom to View before WebKit or SwiftTerm can consume it. ⌘= is the unshifted alias.

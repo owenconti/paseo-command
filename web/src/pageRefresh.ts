@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { onAppCommand } from "./appCommands";
-import type { ShortcutKey } from "./shortcutKey";
+import { shortcutCommand, type ShortcutKey } from "./shortcutKey";
 import { macApp } from "./worldBridge";
 
 /**
@@ -49,7 +49,7 @@ export function refreshPage(): boolean {
 
 /** ⌘R (⇧⌘R, the browser's hard reload, stays its own). */
 export const isRefreshShortcut = (event: ShortcutKey) =>
-  event.metaKey && !event.shiftKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "r";
+  shortcutCommand(event) === "page-refresh";
 
 /** Listens for ⌘R (a browser's page) and `page-refresh` (the macOS app's View → Refresh Page, ⌘K). */
 export function installPageRefresh(): () => void {

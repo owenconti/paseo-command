@@ -25,6 +25,7 @@
     "src",
     "landing",
     "extensions",
+    "../native/scripts/smoke.ts",
     "server",
     "vite.config.ts"
   ]

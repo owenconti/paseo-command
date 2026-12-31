@@ -4,5 +4,5 @@ Package {
     // The build-time type generator prints to stdout. The WebAssembly
     // application has no imports or host services.
     caps: [.Stdio]
-    ffi: Ffi { symbols: ["kf_*"] }
+    ffi: Ffi { symbols: ["kf_*", "kn_*"] }
 }

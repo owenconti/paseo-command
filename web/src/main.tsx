@@ -1,3 +1,4 @@
+import { shortcutCommand } from "./shortcutKey";
 import { currentScreen, useNavigation } from "./engine/application";
 import { usePluginCommands } from "./LocalDaemonSettings";
 import { bundled, useRuntime } from "./engine/runtime";
@@ -1550,14 +1551,14 @@ function App() {
     });
     // In a browser (the app's View menu takes them first): ⇧⌘D and ⌘E/⇧⌘E, in a field too.
     const key = (e: KeyboardEvent) => {
-      if (macApp() || e.defaultPrevented || !e.metaKey || e.altKey || e.ctrlKey) return;
-      const k = e.key.toLowerCase();
-      if (k === "d" && e.shiftKey) {
+      if (macApp() || e.defaultPrevented) return;
+      const command = shortcutCommand(e);
+      if (command === "focus-composer") {
         e.preventDefault();
-        runAppCommand("focus-composer");
-      } else if (k === "e" && !modalOpen() && tilingRef.current.tiled) {
+        runAppCommand(command);
+      } else if ((command === "workspace-next-tab" || command === "workspace-prev-tab") && !modalOpen() && tilingRef.current.tiled) {
         e.preventDefault();
-        runAppCommand(e.shiftKey ? "workspace-prev-tab" : "workspace-next-tab");
+        runAppCommand(command);
       }
     };
     window.addEventListener("keydown", key);

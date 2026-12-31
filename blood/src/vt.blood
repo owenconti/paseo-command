@@ -1,0 +1,196 @@
+namespace kiteford.vt
+
+// Programs in a replay have long since exited. Responding to their queries
+// would type into a different program. For a live frame the daemon already
+// answers DA1, cursor position, OSC 10/11/12 and kitty keyboard requests.
+// The remaining queries belong to the native terminal.
+priv const KEEP: u8 = 0
+priv const DEFER: u8 = 1
+priv const DAEMON: u8 = 2
+priv const LOCAL: u8 = 3
+priv const PROMPT: u8 = 4
+priv const ESC: u8 = 27
+
+@derive(Copy)
+priv struct Run { end: u64, kind: u8 = KEEP }
+
+priv fn csi(body: [u8], last: u8) -> u8 {
+    let first = if body.is_empty() { 0u8 } else { body[0] }
+    let prefixed = first >= '<' && first <= '?'
+    let plain = !prefixed
+    if last == 'c' {
+        if body.is_empty() || std.slice.eq(body, b"0") { return DAEMON }
+        if plain || first == '>' || first == '=' { return LOCAL }
+    }
+    if last == 'n' {
+        if std.slice.eq(body, b"5") || std.slice.eq(body, b"6") || std.slice.eq(body, b"?6") { return DAEMON }
+        if plain || first == '?' { return LOCAL }
+    }
+    if last == 'u' && first == '?' { return DAEMON }
+    if last == 'q' && first == '>' { return LOCAL }
+    if last == 'p' && (plain || first == '?') && !body.is_empty() && body[body.len() - 1] == 36 { return LOCAL }
+    if last == 't' && plain {
+        let end = std.bytes.find_byte(body, 0, body.len(), ';')
+        let code = std.num.parse_i64_bytes(body[0..end]) ?? { return KEEP }
+        if code == 11 || (code >= 13 && code <= 16) || (code >= 18 && code <= 21) { return LOCAL }
+    }
+    KEEP
+}
+
+priv fn osc(body: [u8]) -> u8 {
+    let n = body.len()
+    let split = std.bytes.find_byte(body, 0, n, ';')
+    if split == n { return KEEP }
+    let code = std.num.parse_i64_bytes(body[0..split]) ?? { return KEEP }
+    let colour = code >= 10 && code <= 12
+    if !colour && code != 4 && code != 5 && code != 52 && (code < 13 || code > 19) { return KEEP }
+    let start = split + 1
+    while start < n {
+        let end = std.bytes.find_byte(body, start, n, ';')
+        if end == start + 1 && body[start] == '?' {
+            if colour && start == split + 1 && end == n { return DAEMON }
+            return LOCAL
+        }
+        start = end + 1
+    }
+    KEEP
+}
+
+// A partial sequence stays pending only while it can still be a query.
+// Text, controls, images, colour assignments and unrecognized strings stay
+// byte-for-byte intact, including invalid UTF-8 and malformed escapes.
+priv fn escape(src: [u8], start: u64) -> Run {
+    let n = src.len()
+    let wait = Run { end: start, kind: DEFER }
+    if start + 1 >= n { return wait }
+    let prefix = src[start + 1]
+    let body = start + 2
+    let i = body
+    if prefix == '[' {
+        while i < n {
+            let byte = src[i]
+            if byte >= 64 && byte <= 126 { return Run { end: i + 1, kind: csi(src[body..i], byte) } }
+            if byte < 32 || byte > 63 || i - start >= 48 { return Run { end: i } }
+            i += 1
+        }
+        return wait
+    }
+    if prefix != ']' && prefix != 'P' {
+        return Run { end: if prefix == ESC { start + 1 } else { body } }
+    }
+    while i < n {
+        let byte = src[i]
+        if byte == ESC {
+            if i + 1 == n { return wait }
+            if src[i + 1] != 92 { return Run { end: i } }
+            return Run { end: i + 2, kind: if prefix == ']' { osc(src[body..i]) } else { LOCAL } }
+        }
+        if prefix == ']' {
+            if byte == 7 { return Run { end: i + 1, kind: osc(src[body..i]) } }
+            if i - body == 4 && (byte == 'A' || byte == 'D') &&
+               (std.slice.eq(src[body..i], b"133;") || std.slice.eq(src[body..i], b"633;")) {
+                return Run { end: i + 1, kind: PROMPT }
+            }
+            if i - body >= 64 || !((byte >= '0' && byte <= '9') || byte == ';' || byte == '?' ||
+                byte == 'c' || byte == 'p' || byte == 's') { return Run { end: i + 1 } }
+        } else {
+            if i - body >= 512 || (src[body] != '+' && src[body] != 36) ||
+               (i == body + 1 && byte != 'q') || (src[body] == 36 && i - body >= 8) {
+                return Run { end: i + 1 }
+            }
+        }
+        i += 1
+    }
+    wait
+}
+
+// Binary interface, little endian. Input is a flag byte and the previous
+// unfinished prefix followed by the current frame. Bit zero marks a replay.
+// Bit one keeps an incomplete replay query suppressed across the live edge.
+// Output is a 12-byte header, the pending bytes, u32 event offsets (low bit
+// set for prompts), then the bytes for SwiftTerm. No session state is global.
+pub fn decode(input: [u8]) -> Vec<u8> {
+    let flags = input[0]
+    let src = input[1..]
+    let replay = (flags & 1) != 0
+    let n = src.len()
+    let at = 0u64
+    let keep = 0u64
+    let carry = 0u8
+    let removed = 0u32
+    let events: Vec<u32> = []
+    let data = Vec.with_capacity_u8(n)
+    while at < n {
+        at = std.bytes.find_byte(src, at, n, ESC)
+        if at == n { break }
+        let run = escape(src, at)
+        let historical = replay || (at == 0 && (flags & 2) != 0)
+        if run.kind == DEFER {
+            if historical { carry = 2 }
+            break
+        }
+        if run.kind == DAEMON || (run.kind == LOCAL && historical) {
+            data.push_bytes(src[keep..at])
+            keep = run.end
+            removed += 1
+        } else if run.kind == PROMPT || run.kind == LOCAL {
+            let offset = (data.len() + at - keep).to_u32()
+            events.push(offset * 2 + (if run.kind == PROMPT { 1u32 } else { 0u32 }))
+        }
+        at = run.end
+    }
+    data.push_bytes(src[keep..at])
+    let out = Vec.with_capacity_u8(12 + n - at + events.len() * 4 + data.len())
+    out.push(carry)
+    out.push_u16_le((n - at).to_u16())
+    out.push(1)
+    out.push_u32_le(removed)
+    out.push_u32_le(events.len().to_u32())
+    out.push_bytes(src[at..])
+    for e in events { out.push_u32_le(e) }
+    out.push_bytes(data)
+    out
+}
+
+@export("kn_vt_filter")
+pub fn frame(input: [u8], mut output: [u8]) -> i32 {
+    if input.is_empty() || input.len() > 134217728 { return 0 }
+    let out = decode(input)
+    if out.len() > output.len() { return -out.len().to_i32() }
+    std.slice.copy_bytes(mut output, out).to_i32()
+}
+
+// Distinguish answers from typing, arrows, mouse reports and pasted text.
+pub fn is_reply(src: [u8]) -> bool {
+    let n = src.len()
+    if n < 2 || src[0] != ESC { return false }
+    if src[1] == ']' || src[1] == 'P' || src[1] == '_' { return true }
+    if n < 3 || src[1] != '[' { return false }
+    if src[2] == '?' || src[2] == '>' || src[2] == '=' { return true }
+    let i = 2u64
+    while i < n && ((src[i] >= '0' && src[i] <= '9') || src[i] == ';') { i += 1 }
+    if i + 2 == n { return src[i] == 36 && src[i + 1] == 'y' }
+    i + 1 == n && (src[i] == 'R' || src[i] == 'n' || src[i] == 't')
+}
+
+@export("kn_vt_reply")
+pub fn reply(input: [u8], mut output: [u8]) -> i32 {
+    if output.is_empty() { return -1 }
+    output[0] = if is_reply(input) { 1 } else { 0 }
+    1
+}
+
+test "replay queries split across a live boundary do not reach the shell" {
+    let partial = decode([1, 27, 91, 62])
+    assert partial[0] == 2 && partial[1] == 3 && partial.len() == 15
+    let completed = decode([2, 27, 91, 62, 99, 27, 91, 62, 99])
+    assert completed[4] == 1 && completed[8] == 1 && completed.len() == 20
+}
+
+test "query offsets count only bytes actually fed to the terminal" {
+    let frame = decode([0, 27, 91, 99, 255, 27, 91, 62, 99, 27, 93, 49, 51, 51, 59, 65, 7])
+    assert frame[4] == 1 && frame[8] == 2 && frame[12] == 2 && frame[16] == 11
+    assert frame[20] == 255
+    assert is_reply([27, 91, 49, 59, 49, 82])
+    assert !is_reply([27, 91, 65])
+}

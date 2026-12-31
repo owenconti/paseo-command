@@ -52,6 +52,7 @@ fi
 cd "$here"
 [ -f "$root/web/dist/index.html" ] || { echo "Missing web/dist: run npm run app:build first." >&2; exit 1; }
 [ -f "$root/web/dist-server/server.mjs" ] && [ -f "$root/web/dist-server/headless.mjs" ] || { echo "Missing web/dist-server/server.mjs or headless.mjs: run npm run app:bundle-server first." >&2; exit 1; }
+node "$root/scripts/blood.mjs"
 node scripts/theme.mjs --check
 swift build -c "$config"
 bin=$(swift build -c "$config" --show-bin-path)
@@ -90,6 +91,7 @@ cp "$here/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 cp "$root/web/src/brand/kite.svg" "$app/Contents/Resources/kite.svg"
 cp "$here/../LICENSE" "$here/../THIRD_PARTY_NOTICES.md" "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/blood"
+install -m 644 "$root/blood/target/engine.wasm" "$app/Contents/Resources/blood/engine.wasm"
 cp "$root/licenses/blood/"* "$app/Contents/Resources/blood/"
 # The splash's lettering: the page's own header and body fonts.
 cp "$here/../web/src/themes/fonts/paseo-barlow-600.woff2" "$here/../web/src/themes/fonts/paseo-source-sans-400.woff2" "$app/Contents/Resources/"

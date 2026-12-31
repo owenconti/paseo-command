@@ -42,7 +42,10 @@ priv struct Requests {
     kf_runtime_plan: kiteford.runtime.Probe
     kf_scope: kiteford.projects.Links
     kf_screen: kiteford.application.Surface
+    kf_server_owner: kiteford.desktop.Probe
     kf_settle: kiteford.delivery.Receipt
+    kf_shortcut: kiteford.desktop.Key
+    kf_startup: kiteford.desktop.Start
     kf_snapshot_policy: kiteford.live.Snapshot
     kf_workspace_source: kiteford.dispatch.Workspace
 }
