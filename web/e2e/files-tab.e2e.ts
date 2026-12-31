@@ -642,3 +642,44 @@ test("edits made while a clean buffer is reloading are kept for a conflict decis
     await context.close();
   }
 });
+
+test("phone workspace switches between a full-width editor and conversation without destroying desktop splits", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(9000);
+  await setUp(page);
+  await page.goto(app.url + "?agent=a-idle");
+  await page.locator(".wt-workspace .crew-detail").waitFor();
+  await appEvent(page, "paseo:command", "tools-files");
+  const files = page.locator(".files-view");
+  await files.waitFor();
+  const panes = page.locator(".wt-pane:visible");
+  assert.equal(await panes.count(), 2);
+  const positions = () => panes.evaluateAll(nodes => nodes.map(node => [node.getAttribute("data-pane-id"), (node as HTMLElement).style.width]));
+  const desktop = await positions();
+  await page.setViewportSize({ width: 385, height: 814 });
+  await files.locator(".files-side").waitFor();
+  await page.locator(".wt-workspace[data-compact]").waitFor();
+  assert.equal(await panes.count(), 1);
+  const bounds = await files.boundingBox();
+  assert.ok(bounds && bounds.width >= 380 && Math.abs(bounds.x) <= 1, "the pane is on screen");
+  await files.getByRole("radio", { name: "All files" }).click();
+  await files.locator(".files-tree").getByText("src", { exact: true }).click();
+  await files.locator(".files-tree").getByText("util.ts", { exact: true }).click();
+  await editor(page).waitFor();
+  await files.locator(".files-side").waitFor({ state: "hidden" });
+  assert.ok((await files.locator(".files-editor").boundingBox())!.width >= 375);
+  await files.getByRole("button", { name: "Show the sidebar" }).click();
+  await files.getByRole("button", { name: "Hide the sidebar" }).click();
+  const strip = page.locator(".wt-pane:visible .wt-pane-head");
+  await strip.locator('[data-tab-id="agent:a-idle"] .wt-tab-btn').click();
+  await page.locator(".session:visible").first().waitFor();
+  await strip.locator('[data-tab-id="tool:files"] .wt-tab-btn').click();
+  await files.locator(".files-name").getByText("util.ts", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:files:sidebarHidden")), null);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await waitFor(() => panes.count(), n => n === 2, "restore both desktop panes");
+  assert.deepEqual(await positions(), desktop);
+  await files.locator(".files-side").waitFor();
+});

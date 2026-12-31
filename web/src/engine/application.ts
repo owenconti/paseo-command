@@ -71,7 +71,7 @@ export function useNavigation(start: Selection) {
 }
 
 type Surface = {
-  command: boolean; native: boolean; project: boolean; workspace: boolean;
+  command: boolean; native: boolean; compact?: boolean; project: boolean; workspace: boolean;
   agent: boolean; adding: boolean; draft: boolean;
 };
 type Detail = "overview" | "agent" | "project" | "workspace" | "new-agent" | "add-project";

@@ -134,7 +134,7 @@ import type { Asks } from "./asks/types";
 type Confirm = "archive" | "fresh" | null;
 
 /** A chat file link: a workspace file opens in Files at its line; another local
- * path reveals in Finder. Remote paths and plain browsers explain the limitation. */
+ * path reveals in Finder on the Mac. Remote and browser links stay in the workspace. */
 export function openFileLink(e: React.MouseEvent, workspace: Workspace | undefined, onNotice: (message: string) => void): boolean {
   const link = (e.target as Element).closest?.("a[data-file-path]");
   if (!(link instanceof HTMLAnchorElement)) return false;
@@ -146,10 +146,6 @@ export function openFileLink(e: React.MouseEvent, workspace: Workspace | undefin
     if (workspace?.host || link.dataset.fileHost) onNotice("This path is on the agent’s remote host; Finder can only show local files.");
     else if (!macApp()) onNotice("Showing files in Finder is available in the macOS app.");
     else postAppReveal(path);
-    return true;
-  }
-  if (!macApp()) {
-    onNotice("The Files tab, where files open, is the macOS app’s.");
     return true;
   }
   if (!workspace) return true;

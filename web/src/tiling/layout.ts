@@ -113,8 +113,8 @@ type Action =
   | { op: "initial"; tab: string; tabs?: string[] }
   | { op: "focus"; target: string }
   | { op: "activate" | "replace"; target: string; tab: string }
-  | { op: "focusTab" | "close" | "hide"; tab: string }
-  | { op: "cycle"; delta: number; target?: string }
+  | { op: "focusTab" | "close" | "hide" | "leave-tool"; tab: string }
+  | { op: "cycle"; delta: number; target?: string; mode?: "compact" }
   | { op: "menu"; mode: string; tab: string }
   | { op: "open"; mode: OpenMode; tab: string }
   | { op: "drop"; mode: DropZone; target: string; tab: string; index?: number }
@@ -228,6 +228,10 @@ export const focusTab = (tree: WorkspaceLayout, tab: TabId) =>
   change(tree, { op: "focusTab", tab });
 export const cycleTab = (tree: WorkspaceLayout, delta: 1 | -1 = 1, preferredPaneId?: string | null) =>
   change(tree, { op: "cycle", delta, target: preferredPaneId ?? undefined });
+export const cycleCompactTab = (tree: WorkspaceLayout, delta: 1 | -1) =>
+  change(tree, { op: "cycle", delta, mode: "compact" });
+export const leaveTool = (tree: WorkspaceLayout, tab: TabId) =>
+  change(tree, { op: "leave-tool", tab });
 export const openTab = (tree: WorkspaceLayout, tab: TabId, mode: OpenMode = "active") =>
   change(tree, { op: "open", tab, mode });
 export const dropTab = (tree: WorkspaceLayout, tab: TabId, target: string, mode: DropZone, index?: number) =>

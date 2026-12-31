@@ -1,3 +1,4 @@
+import { closeDrawer, useDrawer } from "./crew/drawer";
 import { nextIndex } from "../.blood/engine";
 import { providerGuides, useLocalProviders } from "./ProviderSetup";
 import { shortcutCommand } from "./shortcutKey";
@@ -728,6 +729,10 @@ function App() {
   // Command (in a browser too): the crew list and what is open beside it, and the session panel is gone while it shows.
   // Beside the other tabs the session panel shows what is open instead.
   const crewShown = appMode === "command" && !settingsShown;
+  const compactPages = useDrawer() !== "wide";
+  useEffect(() => {
+    if (!crewShown) closeDrawer();
+  }, [crewShown]);
   const crewSide = useCrewSide();
   // The crew list's trees of forks and subagents (SideTree.tsx): how many show, and how many are unfolded.
   const crewTrees = useTreeCounts();
@@ -772,12 +777,47 @@ function App() {
     if (rosterWorkerAgent) rosterWorkerSeen.current = rosterWorker.id;
     else if (rosterWorkerSeen.current === rosterWorker.id || !botAgent) setRosterWorker(null);
   }, [rosterWorker, rosterWorkerAgent, botAgent]);
+  // The working panel's agent: a roster worker while one shows, else the selected agent (a Bot's own too).
+  const agent = rosterWorkerAgent ?? selectedAgent;
+  const replyDraft = useForkDraft(agent?.id ?? "");
+  const agentWorkspace = agent ? workspaceOf(agent) : workspace;
+  const agentHasRealWorkspace = !!(
+    agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
+  );
+  // Tiling is active on Command for registered workspaces and agents, in both the macOS app and browser; a Bot's (an HQ lead's)
+  // workspace adds its Roster tab and its sibling threads.
+  const tiledActive =
+    crewShown &&
+    (!!agent || agentHasRealWorkspace) &&
+    !dispatchTarget &&
+    !addingProject;
+  const tiledHQ = tiledActive && !!agent?.hq;
+  const crewBrowsing = tiledActive && macApp();
+  const wsKeyOfAgent = useCallback(
+    (a: Agent) => {
+      if (a.hq && botIdOf(a)) return botKeyOf(a);
+      const ws = workspaceOf(a);
+      return ws ? `ws:${workspaceKey(ws)}` : `agent:${a.id}`;
+    },
+    [workspaceOf],
+  );
+  const tilingWsKey = agent ? wsKeyOfAgent(agent) : agentHasRealWorkspace ? resumeKey : undefined;
+  const primaryTabId = agent ? agentTabId(agent.id) : tilingWsKey ? workspacePrimaryTab(workspaceAgents) : undefined;
+  const { byAgent: allForks, loaded: forksLoaded } = useAllForks();
+  const storedLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
+  const savedMaximized = useMaximizedPane(tilingWsKey);
+  const maximizedPaneId = compactPages ? null : savedMaximized;
+
   // Reading an agent's conversation views it: Crew's drawer, or the session panel while it isn't hidden.
   viewSelected.current = viewSelection;
-  const viewing =
-    viewSelection?.type === "agent" && (crewShown || (!macApp() && !floatingVisibility.collapsed))
-      ? viewSelection.id
-      : undefined;
+  const readable = useMemo(() => {
+    if (dispatchTarget || addingProject) return false;
+    if (!crewShown) return !compactPages && !macApp() && !floatingVisibility.collapsed;
+    if (!storedLayout || !primaryTabId) return true;
+    const expanded = compactPages ? storedLayout.focusedPane : maximizedPaneId;
+    return allPanes(storedLayout.root).some(p => (!expanded || p.id === expanded) && p.active === primaryTabId);
+  }, [dispatchTarget, addingProject, crewShown, compactPages, floatingVisibility.collapsed, storedLayout, primaryTabId, maximizedPaneId]);
+  const viewing = viewSelection?.type === "agent" && readable ? viewSelection.id : undefined;
   // As in the Paseo app, listed subagents never notify or count as unread.
   const notifying = useMemo(() => agents.filter((a) => !a.child), [agents]);
   const notifyingPermissions = useMemo(() => {
@@ -916,36 +956,6 @@ function App() {
     (a: Agent) => attentionRank(a, { permissionAgents: needYou, unread }),
     [needYou, unread],
   );
-
-  // The working panel's agent: a roster worker while one shows, else the selected agent (a Bot's own too).
-  const agent = rosterWorkerAgent ?? selectedAgent;
-  const replyDraft = useForkDraft(agent?.id ?? "");
-  const agentWorkspace = agent ? workspaceOf(agent) : workspace;
-  const agentHasRealWorkspace = !!(
-    agentWorkspace && realWorkspaceIds.has(workspaceKey(agentWorkspace))
-  );
-  // Tiling is active on Command for registered workspaces and agents, in both the macOS app and browser; a Bot's (an HQ lead's)
-  // workspace adds its Roster tab and its sibling threads.
-  const tiledActive =
-    crewShown &&
-    (!!agent || agentHasRealWorkspace) &&
-    !dispatchTarget &&
-    !addingProject;
-  const tiledHQ = tiledActive && !!agent?.hq;
-  const crewBrowsing = tiledActive && macApp();
-  const wsKeyOfAgent = useCallback(
-    (a: Agent) => {
-      if (a.hq && botIdOf(a)) return botKeyOf(a);
-      const ws = workspaceOf(a);
-      return ws ? `ws:${workspaceKey(ws)}` : `agent:${a.id}`;
-    },
-    [workspaceOf],
-  );
-  const tilingWsKey = agent ? wsKeyOfAgent(agent) : agentHasRealWorkspace ? resumeKey : undefined;
-  const primaryTabId = agent ? agentTabId(agent.id) : tilingWsKey ? workspacePrimaryTab(workspaceAgents) : undefined;
-  const { byAgent: allForks, loaded: forksLoaded } = useAllForks();
-  const storedLayout = useWorkspaceLayout(tilingWsKey, primaryTabId);
-  const maximizedPaneId = useMaximizedPane(tilingWsKey);
 
   // All workspace agents; for a Bot, its own threads (not other bots in the same folder; workers live in the Roster tab).
   const wsAgents = useMemo(() => {
@@ -1274,12 +1284,13 @@ function App() {
   // Which tools are currently visible in any rendered tile (drives ⌘K entries and shortcuts).
   const visibleTabs = useMemo(() => {
     if (!tiledActive || !activeLayout) return new Set<TabId>();
-    if (maximizedPaneId) {
-      const max = findPane(activeLayout.root, maximizedPaneId);
+    const expanded = compactPages ? activeLayout.focusedPane : maximizedPaneId;
+    if (expanded) {
+      const max = findPane(activeLayout.root, expanded);
       return max ? new Set([max.active]) : new Set<TabId>();
     }
     return new Set(allPanes(activeLayout.root).map((p) => p.active));
-  }, [tiledActive, activeLayout, maximizedPaneId]);
+  }, [tiledActive, activeLayout, maximizedPaneId, compactPages]);
   const codeShown = tiledActive && visibleTabs.has(toolTabId("files"));
   const terminalShown = tiledActive && visibleTabs.has(toolTabId("terminal"));
   const browserShown = tiledActive && visibleTabs.has(toolTabId("browser"));
@@ -1404,6 +1415,7 @@ function App() {
     browserShown,
     shownTool,
     hasWorkspace: agentHasRealWorkspace,
+    filesKey: agentHasRealWorkspace && agentWorkspace ? workspaceKey(agentWorkspace) : undefined,
   });
   Object.assign(tilingRef.current, {
     tiled: tiledActive,
@@ -1418,19 +1430,21 @@ function App() {
     browserShown,
     shownTool,
     hasWorkspace: agentHasRealWorkspace,
+    filesKey: agentHasRealWorkspace && agentWorkspace ? workspaceKey(agentWorkspace) : undefined,
   });
   const hqCmdRef = useRef<{ spawn?: () => void; clear?: () => void; settings?: () => void }>({});
 
   // A file link, or ⇧⌘G's branch changes, for a workspace: opens/focuses the Files tile in the workspace layout (Command or HQ).
   useEffect(() => {
     const ask = (event: Event) => {
-      if (!macApp()) return;
       const now = tilingRef.current;
-      if (!now.wsKey || !now.primaryTab)
+      const request = (event as CustomEvent<FilesAsk>).detail;
+      if (!request) return;
+      if (!now.wsKey || !now.primaryTab || !now.hasWorkspace)
         return setNotice("Open a workspace to see its files.");
-      if (!(event as CustomEvent<FilesAsk>).detail) return;
+      if (now.filesKey !== workspaceKey({ workspaceId: request.workspace, host: request.host })) return;
       openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId("files"), "tool", now.initialTabs);
-      postAppMenu("command");
+      showMode("command");
     };
     window.addEventListener(FILES_ASK_EVENT, ask);
     return () => window.removeEventListener(FILES_ASK_EVENT, ask);
@@ -1474,7 +1488,7 @@ function App() {
         return setNotice(`Open a workspace to show its ${tool}.`);
       if ((tool === "files" || tool === "terminal") && !now.hasWorkspace)
         return setNotice(`This agent has no workspace for ${tool}.`);
-      if (macApp()) postAppMenu("command");
+      showMode("command");
       openWorkspaceTab(now.wsKey, now.primaryTab, toolTabId(tool), "tool", now.initialTabs);
       // Already shown: give it the keyboard (a new one takes it as it's placed).
       if (tool === "terminal" && now.terminalShown) focusEditor();
@@ -1536,7 +1550,7 @@ function App() {
     const key = (e: KeyboardEvent) => {
       if (macApp() || e.defaultPrevented) return;
       const command = shortcutCommand(e);
-      if (command === "focus-composer") {
+      if (command === "focus-composer" || (command === "tools-files" && tilingRef.current.hasWorkspace && !modalOpen())) {
         e.preventDefault();
         runAppCommand(command);
       } else if ((command === "workspace-next-tab" || command === "workspace-prev-tab") && !modalOpen() && tilingRef.current.tiled) {
@@ -1647,7 +1661,7 @@ function App() {
       ? projects.find((p) => projectKey(p) === selection.id)
       : undefined;
   const screen = currentScreen({
-    command: crewShown, native: macApp(), project: !!project, workspace: !!workspace,
+    command: crewShown, native: macApp(), compact: compactPages, project: !!project, workspace: !!workspace,
     agent: !!agent, adding: addingProject, draft: !!dispatchTarget,
   });
   const detailEmpty = screen.detail === "overview";
@@ -1660,7 +1674,7 @@ function App() {
   useEffect(() => {
     if (openKey === opened.current) return;
     opened.current = openKey;
-    if (macApp() && openKey && appMode !== "command") postAppMenu("command");
+    if ((macApp() || compactPages) && openKey && !crewShown) showMode("command");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openKey]);
   // The open project's repository on GitHub, for G: its workspaces' remote.
@@ -1803,7 +1817,7 @@ function App() {
   const openPaseo = useCallback(
     (m: PaseoMatch) => {
       choose(m.agent ? { type: "agent", id: m.agent.id } : { type: "workspace", id: workspaceKey(m.workspace) });
-      postAppMenu("command");
+      showMode("command");
     },
     [choose],
   );
@@ -1861,7 +1875,6 @@ function App() {
   const branchChanges = useRef(() => {});
   branchChanges.current = () => {
     if (!githubWorkspace) setNotice("Select a workspace or agent to see its branch's changes.");
-    else if (!macApp()) setNotice("The Files tab, where changes show, is the macOS app’s.");
     else showWorkspaceChanges();
   };
   useEffect(() => {
@@ -2753,8 +2766,11 @@ function App() {
     }
     return out;
   })();
-  const filesSide = (side: "uncommitted" | "branch" | "tree") => () =>
-    void import("./code/store").then((m) => githubWorkspace && m.setSide(m.filesOf({ id: githubWorkspace.id, ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}), name: githubWorkspace.name }), side));
+  const filesSide = (side: "uncommitted" | "branch" | "tree") => () => {
+    if (githubWorkspace) askFilesTab({
+      workspace: githubWorkspace.id, ...(githubWorkspace.host ? { host: githubWorkspace.host } : {}), side,
+    });
+  };
   const changeWorkspaceLayout = (next: WorkspaceLayout, activated = false) => {
     if (!tilingWsKey) return;
     if (maximizedPaneId && next.focusedPane !== maximizedPaneId) setMaximizedPane(tilingWsKey, null);
@@ -2791,7 +2807,7 @@ function App() {
                 },
               ]
             : []),
-          ...((activePaneCount > 1 || (activeLayout?.closed?.length ?? 0) > 0) && tilingWsKey && primaryTabId
+          ...(!compactPages && (activePaneCount > 1 || (activeLayout?.closed?.length ?? 0) > 0) && tilingWsKey && primaryTabId
             ? [
                 {
                   id: "workspace-layout-reset",
@@ -2803,7 +2819,7 @@ function App() {
                 },
               ]
             : []),
-          ...((activePaneCount > 1 || !!maximizedPaneId) && tilingWsKey && activeLayout
+          ...(!compactPages && (activePaneCount > 1 || !!maximizedPaneId) && tilingWsKey && activeLayout
             ? [
                 {
                   id: "workspace-tile-maximize",
@@ -3180,7 +3196,7 @@ function App() {
         ]
       : []),
     ...(tiledActive && activeLayout && focusedTabId
-      ? tabActions(activeLayout, focusedTabId).filter((action) => action.enabled).map((action) => ({
+      ? tabActions(activeLayout, focusedTabId, compactPages).filter((action) => action.enabled).map((action) => ({
           id: `workspace-tab-${action.id}`,
           group: "Actions",
           page: tiledPage,
@@ -3405,7 +3421,7 @@ function App() {
           },
         ]
       : []),
-    ...(macApp() && githubWorkspace && agent && !viewSelection?.subagent
+    ...(githubWorkspace && !viewSelection?.subagent
       ? [
           {
             id: "files-workspace-changes",
@@ -4208,7 +4224,7 @@ function App() {
 
                       permissionAgents={permissionAgents}
                       unread={unread}
-                      onChanges={macApp() ? showWorkspaceChanges : undefined}
+                      onChanges={showWorkspaceChanges}
                     />
                   ) : project ? (
                     <ProjectView
@@ -4261,6 +4277,7 @@ function App() {
         items={workspaceTabs}
         layout={activeLayout}
         maximizedPaneId={maximizedPaneId}
+        compact={compactPages}
         onLayoutChange={changeWorkspaceLayout}
         onToggleMaximize={(paneId) => setMaximizedPane(tilingWsKey, paneId)}
         onResetLayout={() => resetWorkspaceLayout(tilingWsKey, primaryTabId, workspaceTabIds)}
@@ -4484,6 +4501,7 @@ function App() {
           }
           if (parsed.kind === "tool") {
             if (parsed.tool === "files" && githubWorkspace) {
+              if (!visible) return null;
               return (
                 <CrashBoundary label="the Files tab" className="crew-files beside">
                   <React.Suspense fallback={null}>

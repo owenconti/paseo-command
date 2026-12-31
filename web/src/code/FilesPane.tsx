@@ -1,3 +1,4 @@
+import { useDrawer } from "../crew/drawer";
 /**
  * The Files tab beside an agent's conversation (the user's ask: the workspace's files in the app itself, with diffs,
  * go to any file, a language server's features and vim keys), drawn by the page, unlike your editor's terminal.
@@ -8,7 +9,7 @@
  * the host's `language-servers` plugin) brings go to definition (gd, F12, ⌘-click), usages (gr, ⇧F12, listed under
  * the editor), hover (K), completion, signatures, errors, rename (F2, <space>rn) and format (⇧⌥F).
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, Columns2, FileDiff, FileText, Folder, FolderOpen, PanelLeftClose, PanelLeftOpen, RefreshCw, Rows2, Save, X } from "lucide-react";
 import { onAppCommand } from "../appCommands";
 import { readStore, writeStore } from "../api";
@@ -78,14 +79,21 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
   const [quick, setQuick] = useState(false);
   const [width, setWidth] = useState(() => readStore<number>(WIDTH_KEY, 260));
   // ⌘B (and ⌘K) hides or shows the sidebar, kept for every workspace; ⌃B stays vim's.
-  const [sideHidden, setSideHidden] = useState(() => readStore<boolean>(HIDDEN_KEY, false));
-  const toggleSide = () =>
-    setSideHidden((h) => {
-      writeStore(HIDDEN_KEY, !h);
-      return !h;
-    });
-  useEffect(() => onAppCommand("files-sidebar", toggleSide), []);
+  const compact = useDrawer() !== "wide";
   const b = activeBuffer(f);
+  const [savedHidden, setSavedHidden] = useState(() => readStore<boolean>(HIDDEN_KEY, false));
+  const [phoneHidden, setPhoneHidden] = useState(!!b);
+  const sideHidden = compact ? phoneHidden : savedHidden;
+  const toggleSide = useCallback(() => {
+    if (compact) return setPhoneHidden(hidden => !hidden);
+    setSavedHidden(hidden => {
+      writeStore(HIDDEN_KEY, !hidden);
+      return !hidden;
+    });
+  }, [compact]);
+  useEffect(() => onAppCommand("files-sidebar", toggleSide), [toggleSide]);
+  useEffect(() => { if (compact) setPhoneHidden(!!b); }, [b, compact]);
+  const picked = useCallback(() => { if (compact) setPhoneHidden(true); }, [compact]);
   const mode = diffModeOf(f.side);
 
   useEffect(() => {
@@ -125,21 +133,27 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
       const side = ask.side ?? (ask.changes ? "branch" : undefined);
       if (side) {
         setSide(f, side);
-        setSideHidden(false);
-        writeStore(HIDDEN_KEY, false);
+        if (compact) setPhoneHidden(false);
+        else {
+          setSavedHidden(false);
+          writeStore(HIDDEN_KEY, false);
+        }
       }
       if (ask.path) {
         const { line, endLine } = ask;
         void openFile(f, ask.path, { ...(line ? { line } : {}), ...(ask.changes ? { diff: "all" as const } : {}) }).then((view) => {
           // A range (an agent's show_in_files) is marked; a lone line keeps the cursor there only.
-          if (view) showLines(view, line && endLine ? { from: line, to: endLine } : null);
+          if (view) {
+            showLines(view, line && endLine ? { from: line, to: endLine } : null);
+            picked();
+          }
         });
       }
     };
     take();
     window.addEventListener(FILES_ASK_EVENT, take);
     return () => window.removeEventListener(FILES_ASK_EVENT, take);
-  }, [f, workspace.id, workspace.host]);
+  }, [f, workspace.id, workspace.host, compact, picked]);
   // ⌘P (and :e, ⌃P in vim) goes to a file; ⌘S saves, from anywhere in the pane.
   useEffect(() => {
     const open = () => setQuick(true);
@@ -176,7 +190,7 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keydown", wrap, true);
     };
-  }, [f]);
+  }, [f, toggleSide]);
   // A notice goes after a while.
   useEffect(() => {
     if (!f.notice) return;
@@ -190,7 +204,7 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
   const changedHere = b && mode && changes?.data && !("available" in changes.data) ? changes.data.files.some((x) => x.path === b.path) : false;
 
   return (
-    <section className="crew-files files-view beside" data-tool="files" aria-label={`${workspace.name}: files`} style={{ "--files-side": `${width}px` } as CSSProperties}>
+    <section className="crew-files files-view beside" data-compact={compact || undefined} data-tool="files" aria-label={`${workspace.name}: files`} style={{ "--files-side": `${width}px` } as CSSProperties}>
       {!sideHidden && (
         <aside className="files-side" aria-label="Files">
           <div className="files-side-modes" role="radiogroup" aria-label="Show">
@@ -200,7 +214,13 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
               </button>
             ))}
           </div>
-          {f.side === "tree" ? <Tree f={f} /> : <ChangeList f={f} />}
+          {compact && b && (
+            <button type="button" className="files-return" onClick={toggleSide} aria-label="Hide the sidebar">
+              <PanelLeftClose size={15} aria-hidden="true" />Return to {name(b.path)}
+            </button>
+          )}
+          {f.side === "tree" ? <Tree f={f} picked={picked} /> : <ChangeList f={f} picked={picked} />}
+          {compact && f.notice && <p className="files-list-note" role="status">{f.notice}</p>}
           <ResizeEdge
             label="Resize the file list"
             value={width}
@@ -212,7 +232,7 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
           />
         </aside>
       )}
-      <div className="files-main">
+      <div className="files-main" inert={compact && !sideHidden}>
         {b && (
           <div className="files-bar">
             <button className="files-icon-btn" aria-label={sideHidden ? "Show the sidebar" : "Hide the sidebar"} aria-pressed={!sideHidden} data-tip={`${sideHidden ? "Show" : "Hide"} the sidebar (⌘B)`} onClick={toggleSide}>
@@ -261,7 +281,8 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
         <div className="files-editor" ref={host} data-empty={!b || undefined} />
         {!b && (
           <div className="files-empty">
-            <p>{sideHidden ? "Open a file: go to any file with ⌘P, or show the sidebar with ⌘B." : "Open a file: pick one on the left, or go to any file with ⌘P."}</p>
+            {compact ? <button className="secondary" onClick={toggleSide}>Show the sidebar</button> :
+              <p>{sideHidden ? "Go to a file with ⌘P or show the sidebar with ⌘B." : "Choose a file on the left or go to one with ⌘P."}</p>}
             <p className="files-empty-keys">
               In the editor: <kbd>gd</kbd> definition · <kbd>gr</kbd> usages · <kbd>K</kbd> hover · <kbd>:w</kbd> save · <kbd>⌃O</kbd> back
             </p>
@@ -406,7 +427,7 @@ function Banners({ f, b }: { f: Files; b: Buffer | undefined }) {
 }
 
 /** The sidebar's changed files (uncommitted, or the branch's), each opening with its diff. */
-function ChangeList({ f }: { f: Files }) {
+function ChangeList({ f, picked }: { f: Files; picked: () => void }) {
   const mode = diffModeOf(f.side)!;
   const c = changesNow(f, mode);
   const data = c.data as WorkspaceChanges | GithubUnavailable | undefined;
@@ -435,13 +456,13 @@ function ChangeList({ f }: { f: Files }) {
       )}
       <ul role="listbox" aria-label={SIDE_LABEL[f.side]}>
         {files.map((x) => (
-          <ChangeRow key={x.path} f={f} file={x} mode={mode} current={b?.key === x.path} />
+          <ChangeRow key={x.path} picked={picked} f={f} file={x} mode={mode} current={b?.key === x.path} />
         ))}
       </ul>
     </div>
   );
 }
-function ChangeRow({ f, file, mode, current }: { f: Files; file: DiffFile; mode: "uncommitted" | "all"; current: boolean }) {
+function ChangeRow({ f, file, mode, current, picked }: { f: Files; picked: () => void; file: DiffFile; mode: "uncommitted" | "all"; current: boolean }) {
   const kind = file.isNew ? "A" : file.isDeleted ? "D" : file.oldPath && file.oldPath !== file.path ? "R" : "M";
   return (
     <li role="option" aria-selected={current}>
@@ -450,7 +471,7 @@ function ChangeRow({ f, file, mode, current }: { f: Files; file: DiffFile; mode:
         data-kind={kind}
         title={file.oldPath && file.oldPath !== file.path ? `${file.oldPath} → ${file.path}` : file.path}
         disabled={file.isDeleted}
-        onClick={() => void openFile(f, file.path, { diff: mode })}
+        onClick={() => void openFile(f, file.path, { diff: mode }).then(v => { if (v) picked(); })}
       >
         <span className="files-kind" aria-label={{ A: "added", D: "deleted", R: "renamed", M: "modified" }[kind]}>
           {kind}
@@ -467,7 +488,7 @@ function ChangeRow({ f, file, mode, current }: { f: Files; file: DiffFile; mode:
 }
 
 /** Every file, a folder at a time. */
-function Tree({ f }: { f: Files }) {
+function Tree({ f, picked }: { f: Files; picked: () => void }) {
   const store = `files:tree:${f.ws.host ?? ""}|${f.ws.id}`;
   const [open, setOpen] = useState<Set<string>>(() => new Set(readStore<string[]>(store, [])));
   const toggle = (d: string) => {
@@ -479,11 +500,11 @@ function Tree({ f }: { f: Files }) {
   };
   return (
     <div className="files-list files-tree" role="tree" aria-label="All files">
-      <TreeFolder f={f} dirPath="" depth={0} open={open} toggle={toggle} />
+      <TreeFolder f={f} picked={picked} dirPath="" depth={0} open={open} toggle={toggle} />
     </div>
   );
 }
-function TreeFolder({ f, dirPath, depth, open, toggle }: { f: Files; dirPath: string; depth: number; open: Set<string>; toggle: (d: string) => void }) {
+function TreeFolder({ f, dirPath, depth, open, toggle, picked }: { f: Files; picked: () => void; dirPath: string; depth: number; open: Set<string>; toggle: (d: string) => void }) {
   const ws = { id: f.ws.id, ...(f.ws.host ? { host: f.ws.host } : {}) };
   const path = treePath(ws, dirPath);
   useEffect(() => {
@@ -507,11 +528,11 @@ function TreeFolder({ f, dirPath, depth, open, toggle }: { f: Files; dirPath: st
               {open.has(e.path) ? <FolderOpen size={13} aria-hidden="true" /> : <Folder size={13} aria-hidden="true" />}
               <span className="files-row-name">{e.name}</span>
             </button>
-            {open.has(e.path) && <TreeFolder f={f} dirPath={e.path} depth={depth + 1} open={open} toggle={toggle} />}
+            {open.has(e.path) && <TreeFolder f={f} picked={picked} dirPath={e.path} depth={depth + 1} open={open} toggle={toggle} />}
           </div>
         ) : (
           <div key={e.path} role="treeitem" aria-selected={b?.key === e.path}>
-            <button className="files-row tree" data-ignored={e.ignored || undefined} style={{ paddingLeft: 20 + depth * 12 }} onClick={() => void openFile(f, e.path, { diff: null })}>
+            <button className="files-row tree" data-ignored={e.ignored || undefined} style={{ paddingLeft: 20 + depth * 12 }} onClick={() => void openFile(f, e.path, { diff: null }).then(v => { if (v) picked(); })}>
               <FileText size={13} aria-hidden="true" />
               <span className="files-row-name">{e.name}</span>
             </button>

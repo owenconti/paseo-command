@@ -523,6 +523,7 @@ export function DiffView({
   layout,
   review,
   listShown = true,
+  dismissList,
   empty,
   head,
   handle,
@@ -535,6 +536,8 @@ export function DiffView({
   layout: DiffLayout;
   review?: DiffReview;
   listShown?: boolean;
+  /** The phone shows the list in front of the diff until a location is picked. */
+  dismissList?: () => void;
   /** The sidebar's Files or Comments (kept by the caller, per diff kind); without `onSidebar` only Files. */
   sidebar?: DiffSidebar;
   onSidebar?: (s: DiffSidebar) => void;
@@ -660,7 +663,7 @@ export function DiffView({
     } else if (e.key === "Enter") {
       e.preventDefault();
       const path = filtered ? (picked ?? listed[0]?.path) : undefined;
-      if (path) show(path);
+      if (path) { show(path); dismissList?.(); }
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -898,12 +901,13 @@ export function DiffView({
     else writeStore(LIST.key, next);
   };
   // Too narrow for both, the list gives way so the diff keeps its least width.
-  const withList = listShown && files.length > 0 && (viewWidth === 0 || viewWidth >= LIST.min + LIST.diffMin);
+  const withList = listShown && files.length > 0 && (!!dismissList || viewWidth === 0 || viewWidth >= LIST.min + LIST.diffMin);
   const shownSidebar: DiffSidebar = onSidebar && review ? sidebar : "files";
 
   return (
     <div
       ref={view}
+      data-overlay-list={!!dismissList && withList || undefined}
       className={`gd-view${withList ? " with-list" : ""}`}
       style={withList && listW !== null ? { gridTemplateColumns: `${listW}px minmax(0, 1fr)` } : undefined}
     >
@@ -937,7 +941,7 @@ export function DiffView({
                 inView={noteInView}
                 local={!!review?.local}
                 me={review?.me}
-                onShow={onShowEntry}
+                onShow={entry => { onShowEntry(entry); dismissList?.(); }}
               />
             </nav>
           ) : (
@@ -988,7 +992,7 @@ export function DiffView({
                       key={f.path}
                       id={`gd-list-${f.path}`}
                       className={`gd-list-file${current === f.path ? " current" : ""}${filtered && picked === f.path ? " picked" : ""}${review?.viewed.get(f.path) ? " viewed" : ""}`}
-                      onClick={() => show(f.path)}
+                      onClick={() => { show(f.path); dismissList?.(); }}
                       title={f.path}
                     >
                       <FileIcon file={f} />
@@ -1024,7 +1028,7 @@ export function DiffView({
           />
         </div>
       )}
-      <div className="gd-scroll-wrap" ref={wrap}>
+      <div className="gd-scroll-wrap" ref={wrap} inert={!!dismissList && withList}>
         {finding && (
           <FindBar
             input={findInput}

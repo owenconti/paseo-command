@@ -1,3 +1,4 @@
+import { useDrawer } from "../crew/drawer";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import {
   Bell,
@@ -223,7 +224,8 @@ export function ActivityView({
     watch.observe(view);
     return () => watch.disconnect();
   }, [view]);
-  const wide = viewWidth === 0 || viewWidth >= PREVIEW_MIN;
+  const compact = useDrawer() !== "wide";
+  const wide = !compact && (viewWidth === 0 || viewWidth >= PREVIEW_MIN);
   // The sidebar's and the preview's widths: their edges resize them (kept), double-click puts the default back.
   const [sidebarWidth, setSidebarWidth] = useState(() => readStore<number>("activity:sidebarWidth", PANELS.sidebar));
   const [previewWidth, setPreviewWidth] = useState(() => readStore<number | null>("activity:previewWidth", null));
@@ -497,6 +499,7 @@ export function ActivityView({
   return (
     <section
       className="activity-view"
+      data-compact={compact || undefined}
       aria-label="Activity"
       ref={setView}
       style={{ gridTemplateColumns: columns.join(" ") }}

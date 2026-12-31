@@ -9,11 +9,11 @@ export type TabAction = {
 };
 
 /** Right-click targets the tab under the pointer. The palette targets the focused tab. */
-export function tabActions(layout: WorkspaceLayout, tab: TabId): TabAction[] {
+export function tabActions(layout: WorkspaceLayout, tab: TabId, compact = false): TabAction[] {
   const pane = findPaneWithTab(layout.root, tab);
   if (!pane) return [];
   const entries = tabMenu<Omit<TabAction, "apply">[]>({
-    tabs: pane.tabs, tab, divided: layout.root.type === "split", reopen: !!layout.closed?.length,
+    tabs: pane.tabs, tab, compact, divided: layout.root.type === "split", reopen: !!layout.closed?.length,
   });
   return entries.map(entry => ({ ...entry, apply: () => runTabAction(layout, tab, entry.id) }));
 }

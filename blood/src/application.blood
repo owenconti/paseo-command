@@ -116,6 +116,7 @@ pub fn routes(input: [u8], mut output: [u8]) -> i32 {
 pub struct Surface {
     command: bool
     native: bool
+    compact: bool = false
     project: bool
     workspace: bool
     agent: bool
@@ -134,7 +135,7 @@ pub fn screen(s: Surface) -> Screen {
         else if s.workspace { "workspace" }
         else if s.project { "project" }
         else { "overview" }
-    let panel = !s.native && !s.command && detail != "overview"
+    let panel = !s.native && !s.compact && !s.command && detail != "overview"
     Screen { detail, panel }
 }
 
@@ -175,4 +176,12 @@ test "only enabled integration pages are reachable" {
     assert pages(opts).current == "settings"
     opts.requested = "hq"
     assert pages(opts).current == "command"
+}
+
+test "a phone keeps the conversation selection without drawing it over another page" {
+    let window = Surface { command: false, native: false, compact: true, project: false, workspace: true,
+                           agent: true, adding: false, draft: false }
+    assert screen(window).detail == "agent" && !screen(window).panel
+    window.compact = false
+    assert screen(window).panel
 }

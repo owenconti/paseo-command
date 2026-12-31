@@ -1,5 +1,5 @@
 import { toggleCrewSide, useCrewSideHidden } from "./crew/sideStore";
-import { useDrawer } from "./crew/drawer";
+import { closeDrawer, useDrawer } from "./crew/drawer";
 import { showMode, type AppMode } from "./appMode";
 import kite from "./brand/kite.svg";
 import { GlanceBar } from "./crew/Glance";
@@ -13,7 +13,9 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  ChevronDown,
   Minus,
+  Search,
   PanelLeft,
   PanelRight,
   Settings,
@@ -21,7 +23,7 @@ import {
 import { readStore, writeStore } from "./api";
 import { ReleasesButton } from "./ReleasesButton";
 import { ShortcutsButton } from "./ShortcutsButton";
-import { onAppCommand } from "./appCommands";
+import { onAppCommand, runAppCommand } from "./appCommands";
 import { macApp, nativeEvents, onAppBar, postAppBarState, postNative } from "./worldBridge";
 import { UsageCard } from "./UsageCard";
 import type { UsageReport } from "./types";
@@ -79,6 +81,7 @@ const LEGACY_STORAGE = "unity-panel";
 export function FloatingPanel(props: Props) {
   const drawer = useDrawer();
   const hidden = useCrewSideHidden();
+  const switcher = drawer !== "wide" && props.modes.length > 1;
   const [state, setState] = useState(() =>
     restorePanel(readStore(STORAGE, null), readStore(LEGACY_STORAGE, null)),
   );
@@ -276,8 +279,21 @@ export function FloatingPanel(props: Props) {
               <PanelLeft size={17} />
             </button>
           )}
-          <span className="app-bar-title"><img alt="" src={kite} width="20" height="20" />Kiteford</span>
-          {props.modes.length > 1 && (
+          {switcher ? (
+            <label className="app-page-switch">
+              <img alt="" src={kite} width="19" height="19" />
+              {props.modes.find(([id]) => id === props.mode)?.[1] ?? "Settings"}
+              <ChevronDown aria-hidden="true" size={14} />
+              <select aria-label="Switch page" value={props.mode} onChange={e => {
+                const next = props.modes.find(([id]) => id === e.target.value)?.[0];
+                if (next && next !== "settings") { closeDrawer(); showMode(next); }
+              }}>
+                {props.mode === "settings" && <option value="settings" disabled>Settings</option>}
+                {props.modes.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+          ) : <span className="app-bar-title"><img alt="" src={kite} width="20" height="20" />Kiteford</span>}
+          {!switcher && props.modes.length > 1 && (
             <nav className="app-pages" aria-label="Pages">
               {props.modes.map(([mode, title]) => mode !== "settings" && (
                 <button type="button" key={mode} aria-current={props.mode === mode ? "page" : undefined}
@@ -286,6 +302,8 @@ export function FloatingPanel(props: Props) {
             </nav>
           )}
           <div className="app-bar-tools">
+            {drawer === "closed" && <button className="panel-tool" aria-label="Open command palette" aria-keyshortcuts="Meta+K"
+              onClick={() => runAppCommand("command-palette")}><Search size={16} aria-hidden="true" /></button>}
             {props.attention > 0 && (
               <button
                 className="panel-attention"

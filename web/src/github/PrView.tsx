@@ -439,6 +439,7 @@ export function PrView({
   layout,
   setLayout,
   listShown,
+  dismissList,
   setListShown,
   sidebar,
   setSidebar,
@@ -463,6 +464,7 @@ export function PrView({
   layout: DiffLayout;
   setLayout: (l: DiffLayout) => void;
   listShown: boolean;
+  dismissList?: () => void;
   setListShown: (shown: boolean) => void;
   /** The diff sidebar's Files or Comments. */
   sidebar: DiffSidebar;
@@ -962,6 +964,7 @@ export function PrView({
                   files={diff.data.files}
                   layout={layout}
                   listShown={listShown}
+                  dismissList={dismissList}
                   review={review}
                   handle={diffHandle}
                   sidebar={sidebar}

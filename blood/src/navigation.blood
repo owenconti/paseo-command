@@ -60,7 +60,9 @@ pub fn visible_order(input: [u8], mut output: [u8]) -> i32 {
 }
 
 @export("kf_next_index")
-pub fn next_index(count: i32, at: i32, delta: i32) -> i32 {
+pub fn next_index(count: i32, at: i32, delta: i32) -> i32 { step(count, at, delta) }
+
+pub fn step(count: i32, at: i32, delta: i32) -> i32 {
     if count <= 0 { return -1 }
     if at < 0 || at >= count { return if delta < 0 { count - 1 } else { 0 } }
     let step = (at.to_i64() + delta.to_i64()) % count.to_i64()

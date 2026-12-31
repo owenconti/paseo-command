@@ -7,6 +7,7 @@ pub struct TabSelection {
     tabs: Vec<str>
     tab: str
     divided: bool
+    compact: bool = false
     reopen: bool
 }
 
@@ -28,6 +29,12 @@ priv fn group(tabs: Vec<str>, current: u64, mode: str) -> Vec<str> {
 pub fn commands(s: TabSelection) -> Vec<Command> {
     let at = s.tabs.index_of(s.tab) ?? { return [] }
     let multiple = s.tabs.len() > 1
+    if s.compact {
+        return [
+            Command { id: "close", label: "Close tab", enabled: multiple || s.divided },
+            Command { id: "reopen", label: "Reopen closed tab", enabled: s.reopen }
+        ]
+    }
     [
         Command { id: "close", label: "Close tab", enabled: multiple || s.divided },
         Command { id: "close-others", label: "Close other tabs", enabled: !group(s.tabs, at, "close-others").is_empty() },
@@ -210,4 +217,41 @@ test "nested cuts give a complete non-overlapping rectangle" {
     let frames = geometry([Cut { dir: "row", ratio: 0.3 }, Cut { dir: "" }, Cut { dir: "col" }, Cut { dir: "" }, Cut { dir: "" }])
     assert frames[2].box.x == 0.3 && frames[4].box.y == 0.5
     assert frames[4].box.h == 0.5 && frames[1].box.w == 0.3
+}
+
+// Phones share the desktop layout. Cross a split by moving focus, leaving
+// the sizes, active tabs in other panes and the reopen history untouched.
+priv fn cycle_compact(mut tree: Tree, delta: i32) {
+    let index = focused(tree)
+    let tabs: Vec<str> = []
+    for p in tree.panes { for tab in p.tabs { tabs.push(tab.clone()) } }
+    let current = tabs.index_of(tree.panes[index].active) ?? { return }
+    let next = kiteford.navigation.step(tabs.len().to_i32(), current.to_i32(), delta)
+    if next < 0 { return }
+    let tab = tabs[next.to_u64()]
+    if owner(tree, tab) is .Some(i) { activate(mut tree, i, tab) }
+}
+
+priv fn leave_tool(mut tree: Tree, fallback: str) {
+    // Do not dock the desktop's tool pane just to put away a phone tab.
+    if owner(tree, fallback) is .Some(i) {
+        if !tool(fallback) { activate(mut tree, i, fallback); return }
+    }
+    for i in 0..tree.panes.len() {
+        if tree.panes[i].tabs.find({ t => !tool(t) }) is .Some(t) {
+            activate(mut tree, i, t)
+            return
+        }
+    }
+}
+
+test "compact cycling keeps the split intact and returns to the primary conversation" {
+    let tree = initial("agent:a", ["agent:a", "agent:b", "tool:files"])
+    reduce(mut tree, Action { op: "drop", target: "p1", mode: "right", tab: "tool:files" })
+    reduce(mut tree, Action { op: "cycle", mode: "compact", delta: -1 })
+    assert tree.focus == "p1" && tree.panes[0].active == "agent:b"
+    reduce(mut tree, Action { op: "cycle", mode: "compact" })
+    assert tree.focus == "p2" && tree.splits.len() == 1
+    reduce(mut tree, Action { op: "leave-tool", tab: "agent:a" })
+    assert tree.focus == "p1" && tree.panes[0].active == "agent:a" && tree.panes[1].active == "tool:files"
 }

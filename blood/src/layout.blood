@@ -397,7 +397,9 @@ pub fn reduce(mut tree: Tree, a: Action) {
         "focus" => { if find(tree, a.target) is .Some(i) { focus(mut tree, i) } }
         "activate" => { if find(tree, a.target) is .Some(i) { activate(mut tree, i, a.tab) } }
         "focusTab" => { if owner(tree, a.tab) is .Some(i) { activate(mut tree, i, a.tab) } }
+        "cycle" if a.mode == "compact" => cycle_compact(mut tree, a.delta)
         "cycle" => cycle(mut tree, a.delta, a.target)
+        "leave-tool" => leave_tool(mut tree, a.tab)
         "open" => open(mut tree, a.tab, a.mode)
         "drop" => drop(mut tree, a)
         "close" => close(mut tree, a.tab)

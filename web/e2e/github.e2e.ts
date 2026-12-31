@@ -1646,3 +1646,43 @@ test("Open in agent opens New agent on the PR's branch, in a checkout of its rep
     await context.close();
   }
 });
+
+test("phone GitHub navigation preserves desktop preferences and keeps reviews, files and comments reachable", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { writes } = await setUp(page);
+  await page.goto(app.url);
+  await page.getByRole("combobox", { name: "Switch page" }).selectOption("github");
+  const view = page.locator(".github-view");
+  const list = view.locator(".gh-rows");
+  await list.waitFor();
+  assert.ok((await list.boundingBox())!.width >= 385);
+  assert.ok((await view.locator(".gh-row-title").first().boundingBox())!.width > 220);
+  const nav = view.getByRole("navigation", { name: "GitHub places" });
+  assert.ok(await nav.isHidden());
+  await view.getByRole("button", { name: "Show the GitHub sidebar" }).click();
+  await nav.getByRole("button", { name: /Review requests/ }).click();
+  await nav.waitFor({ state: "hidden" });
+  await view.locator(".gh-row").first().click();
+  await view.locator(".gh-review-anchor > button").click();
+  const panel = view.locator(".gh-review-panel");
+  const box = await panel.boundingBox();
+  assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844);
+  await view.locator(".gh-review-anchor > button").click();
+  await view.getByRole("tab", { name: /Files changed/ }).click();
+  await view.locator(".gd-file").first().waitFor();
+  await view.getByRole("button", { name: "Show the file list" }).click();
+  await view.getByRole("radio", { name: /Comments/ }).click();
+  await view.getByRole("navigation", { name: "Comments" }).waitFor();
+  await view.getByRole("radio", { name: "Files" }).click();
+  await view.locator(".gd-list-file").last().click();
+  await view.locator(".gd-list-pane").waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:github:fileList")), null);
+  assert.equal(await page.evaluate(() => localStorage.getItem("paseo-command:github:sidebarHidden")), null);
+  await page.setViewportSize({ width: 1450, height: 940 });
+  await nav.waitFor();
+  await view.locator(".gd-list-pane").waitFor();
+  assert.deepEqual(writes, []);
+});

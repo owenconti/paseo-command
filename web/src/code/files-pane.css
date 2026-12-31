@@ -621,3 +621,36 @@
     flex-basis: min(var(--files-side, 260px), 34%);
   }
 }
+
+/* The file list takes the full pane while browsing on a phone. Keep the
+   editor mounted behind it so cursor, undo stack and drafts survive. */
+.files-view[data-compact] .files-side {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: auto;
+  border-right: 0;
+}
+.files-view[data-compact] .files-side > .resize-edge { display: none; }
+.files-view[data-compact] .files-side-modes button { min-height: 34px; }
+.files-view[data-compact] .files-row { min-height: 38px; }
+.files-view[data-compact] .files-icon-btn { min-width: 34px; min-height: 34px; }
+.files-view[data-compact] .files-bar { flex-wrap: wrap; gap: 4px; padding: 3px 6px; }
+.files-view[data-compact] .files-path { min-width: min(35%, 144px); }
+.files-view[data-compact] .files-bar-tools { flex-wrap: wrap; max-width: 100%; margin-left: auto; }
+.files-view[data-compact] .files-lsp { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
+.files-return {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px 6px;
+  min-height: 38px;
+  padding: 0 6px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-align: left;
+  background: none;
+  overflow-wrap: anywhere;
+}
+.files-return svg { flex: none; }
+.files-view[data-compact] .files-main[inert] { visibility: hidden; }

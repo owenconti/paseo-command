@@ -2,7 +2,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Browser } from "playwright";
 import { detailOf, launch, mockApi, newContext, startApp, type Fleet } from "./harness";
-import { dungeon } from "./fleets";
+import { DUNGEON_LINEAR_INBOX, dungeon } from "./fleets";
 
 let browser: Browser;
 let app: Awaited<ReturnType<typeof startApp>>;
@@ -237,4 +237,29 @@ test("overview and command search stay reachable when the list follows a distant
   assert.ok(before && before.y < 130 && before.y >= 0);
   await home.click();
   await page.locator(".overview-task").first().waitFor();
+});
+
+test("a phone can change pages with a conversation selected, filter Activity and return to the same conversation", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 360, height: 812 });
+  await mockApi(page, { ...fleet, lists: { settings: { integrations: { github: true, linear: true } } } });
+  await page.route("**/api/activity**", route => route.fulfill({ json: DUNGEON_LINEAR_INBOX }));
+  await page.goto(app.url);
+  await page.locator(".overview-task").first().click();
+  const active = page.locator(".session").first();
+  await active.waitFor();
+  const name = await active.locator(".session-title > div").first().innerText();
+  const mode = page.getByRole("combobox", { name: "Switch page" });
+  await mode.selectOption("activity");
+  const row = page.locator(".activity-row").first();
+  await row.waitFor();
+  assert.ok((await page.locator(".activity-main").boundingBox())!.width >= 355);
+  await row.getByRole("button", { name: /mark .* done/i }).waitFor();
+  await page.getByRole("navigation", { name: "Activity filters" }).getByRole("button", { name: /GitHub/ }).click();
+  await page.locator(".activity-row").first().waitFor({ state: "hidden" });
+  await mode.selectOption("command");
+  await active.waitFor();
+  assert.equal(await active.locator(".session-title > div").first().innerText(), name);
 });
