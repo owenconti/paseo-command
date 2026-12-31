@@ -124,8 +124,8 @@ export function LocalDaemonSettings() {
               <small>{feature.description}</small>
               {feature.reason && <small>{feature.reason}</small>}
             </span>
-            <div className="plugin-actions">
-              {feature.actions.map(action => (
+            <div className="plugin-actions" hidden={review?.feature.id === feature.id}>
+              {review?.feature.id !== feature.id && feature.actions.map(action => (
                 <button className="secondary" key={action} disabled={busy || !!review}
                   aria-label={actionName[action] + " " + feature.name}
                   onClick={() => choose(feature.id + "-" + action)}>{actionName[action]}{action !== "disable" && "…"}</button>

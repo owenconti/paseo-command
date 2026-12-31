@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ProviderSetup, type ProviderCatalog } from "./ProviderSetup";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, Bot, ChevronDown, FileCode2, Globe, Network, Plug, Server, SquareTerminal, Volume2, X } from "lucide-react";
 import { LocalDaemonSettings } from "./LocalDaemonSettings";
 import { remotePage, setTailnetOn, useTailnet } from "./tailnetStore";
@@ -57,10 +58,12 @@ const SIDEBAR = { default: 220, min: 180, max: 360 };
  */
 export function SettingsPage({
   localDaemon = false,
+  localProviders,
   notifications,
   onNotifications,
 }: {
   localDaemon?: boolean;
+  localProviders: ProviderCatalog;
   notifications: string;
   onNotifications: () => void;
 }) {
@@ -103,18 +106,15 @@ export function SettingsPage({
   // page: on its section in the sidebar, or on the asked integration's key editor.
   useEffect(() => {
     // A section of its own (not an integration's key).
-    const terminal =
-      request.target === "terminal" || request.target === "runtime" || request.target === "browser" || request.target === "files" || request.target === "tailscale"
-        ? request.target
-        : null;
-    if (terminal) setSection(terminal);
+    const sectionId = SECTIONS.find(s => s.id === request.target)?.id;
+    if (sectionId) setSection(sectionId);
     else if (request.target) setSectionState("integrations");
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
     // The page may still be appearing. (Timers, not animation frames: a hidden native window draws none.)
     const attempt = () => {
-      const target = terminal
-        ? page.current?.querySelector<HTMLElement>(`[data-section="${terminal}"]`)
+      const target = sectionId
+        ? page.current?.querySelector<HTMLElement>(`[data-section="${sectionId}"]`)
         : request.target
         ? page.current?.querySelector<HTMLElement>(
             `[data-integration="${request.target}"] input[type=password], [data-integration="${request.target}"] .api-key-actions button`,
@@ -139,6 +139,17 @@ export function SettingsPage({
     return () => window.removeEventListener("keydown", key);
   }, []);
   const shown = sections.find((s) => s.id === section) ?? sections[0]!;
+  // On phones the sections are a horizontal strip. Keep the current one
+  // visible when arriving from the palette and when rotating the screen.
+  useLayoutEffect(() => {
+    const compact = window.matchMedia("(max-width: 720px)");
+    const reveal = () => {
+      if (compact.matches) first.current?.scrollIntoView({ block: "nearest", inline: "center" });
+    };
+    reveal();
+    compact.addEventListener("change", reveal);
+    return () => compact.removeEventListener("change", reveal);
+  }, [shown.id]);
   const percent = Math.round(settings.volume * 100);
   const musicStatus = !music.enabled
     ? "Streams laut.fm's lofi station"
@@ -215,7 +226,7 @@ export function SettingsPage({
             <span className="page-head-name">{shown.label}</span>
           </h2>
         </header>
-        <div className="settings-page-body">
+        <div className="settings-page-body" key={shown.id}>
           {shown.id === "sound" && (
             <SettingsGroup>
               <SwitchRow
@@ -300,6 +311,7 @@ export function SettingsPage({
           )}
           {shown.id === "new-agent" && (
             <SettingsGroup>
+              <ProviderSetup catalog={localProviders} settings />
               <PresetsSetting />
               <div className="settings-row presets-setting profiles-setting">
                 <span className="settings-row-text">

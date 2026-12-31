@@ -1,4 +1,4 @@
-import { providerChoice } from "../.blood/engine";
+import { providerChoice, providerSetup } from "../.blood/engine";
 /**
  * The daemon's SDK records, shaped into the rows the browser has always
  * received (the shapes the CLI's `--json` listings used to produce), so the
@@ -187,12 +187,20 @@ export function permissionRows(agents: Loose<PaseoAgent>[]) {
 
 /** `provider ls`. */
 export function providerRows(snapshot: Loose<PaseoProviderSnapshotResult>) {
-  return (Array.isArray(snapshot?.entries) ? snapshot.entries : []).map(
-    (e) => ({
+  const entries = Array.isArray(snapshot?.entries) ? snapshot.entries : [];
+  const { ready } = providerSetup<{ ready: number[] }>({
+    providers: entries.map(p => ({
+      provider: str(p?.provider), label: str(p?.label), status: str(p?.status), enabled: p?.enabled !== false,
+    })),
+    online: true, pending: false, failed: false,
+  });
+  const available = new Set(ready);
+  return entries.map(
+    (e, i) => ({
       provider: str(e?.provider),
       label: str(e?.label) || str(e?.provider),
-      status: e?.status === "ready" ? "available" : str(e?.status),
-      enabled: e?.enabled ? "Enabled" : "Disabled",
+      status: available.has(i) ? "available" : e?.enabled === false ? "disabled" : str(e?.status),
+      enabled: e?.enabled === false ? "Disabled" : "Enabled",
       defaultMode: str(e?.defaultModeId) || "default",
       modes: (Array.isArray(e?.modes) ? e.modes : [])
         .map((m) => str(m?.label))

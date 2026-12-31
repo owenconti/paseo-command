@@ -84,6 +84,7 @@ import {
   models,
   profiles,
   providers,
+  refreshLocalProviders,
   usage,
 } from "./reads";
 import { startLive } from "./stream";
@@ -500,7 +501,10 @@ export async function handleApi(
         changed = c;
       };
       try {
-        if (parts.length === 1 && parts[0] === "move-preview") result = await previewMove(body);
+        if (parts[0] === "providers" && parts.length === 2 && parts[1] === "refresh") {
+          if (url.search || Object.keys(body).length) throw new Error("Local provider checks take no parameters.");
+          result = await refreshLocalProviders();
+        } else if (parts.length === 1 && parts[0] === "move-preview") result = await previewMove(body);
         else if (parts.length === 1 && parts[0] === "move-context" && body.token) result = await moveContext(body);
         else if (parts.length === 1 && parts[0] === "move-thread") result = await moveThread(body, mark);
         else if (parts[0] === "dispatch" && parts.length === 1)

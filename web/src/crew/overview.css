@@ -35,7 +35,7 @@
 .overview-group h2,
 .overview-task,
 .overview-task small,
-.overview-setup > div,
+.overview-setup > div:first-child:not(.provider-setup),
 .overview-setup span {
   display: flex;
   align-items: center;
@@ -212,9 +212,10 @@
   overflow-wrap: anywhere;
   color: var(--text-3);
 }
-.overview-setup > div:first-child span {
+.overview-setup > div:first-child:not(.provider-setup) span {
   color: var(--green-text);
 }
+.overview-setup > div.provider-setup { display: block; }
 .overview-setup p {
   font-size: var(--fs-sm);
   padding-left: 26px;

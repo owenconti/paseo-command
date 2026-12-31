@@ -1,3 +1,4 @@
+import { openSettings } from "./settingsStore";
 import { draft as prepareDraft } from "../.blood/engine";
 import kite from "./brand/kite.svg";
 import { soundEvent } from "./soundCues";
@@ -796,6 +797,12 @@ export function NewAgent({
             <div className="new-agent-brief-head">
               <h3>Review the brief</h3>
               <p>Edit the reply below and send it to start a separate session.</p>
+            </div>
+          )}
+          {!host && online && !available.length && providers.length > 0 && !providers.some(p => p.status === "loading") && (
+            <div className="provider-nudge">
+              <span>No local provider is ready yet.</span>
+              <button type="button" className="secondary" onClick={() => openSettings("new-agent")}>Provider setup…</button>
             </div>
           )}
           {error && (

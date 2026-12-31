@@ -1387,9 +1387,10 @@
 /* Navigation stays separate from session search and the J/K order. */
 .crew-side-shortcuts {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 4px;
-  margin: 0 0 10px;
+  margin: 8px 8px 2px;
 }
 .crew-side-shortcuts button {
   display: flex;

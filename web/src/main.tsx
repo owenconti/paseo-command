@@ -1,3 +1,4 @@
+import { providerGuides, useLocalProviders } from "./ProviderSetup";
 import { shortcutCommand } from "./shortcutKey";
 import { currentScreen, useNavigation } from "./engine/application";
 import { usePluginCommands } from "./LocalDaemonSettings";
@@ -221,7 +222,6 @@ import type {
   Host,
   PendingPermission,
   Project,
-  Provider,
   Selection,
   UsageReport,
   Workspace,
@@ -352,8 +352,6 @@ function App() {
   const [liveAgents, setAgents] = useState<Agent[]>([]),
     [liveProjects, setProjects] = useState<Project[]>([]),
     [liveWorkspaces, setWorkspaces] = useState<Workspace[]>([]),
-    [providers, setProviders] = useState<Provider[]>([]),
-    [providersLoaded, setProvidersLoaded] = useState(false),
     [hosts, setHosts] = useState<Host[]>([]),
     [usage, setUsage] = useState<UsageReport[]>([]),
     [permissions, setPermissions] = useState<PendingPermission[]>([]),
@@ -625,24 +623,9 @@ function App() {
       if (liveFleet.current === live) liveFleet.current = null;
     };
   }, []);
-  // Retry provider discovery immediately when a first-run daemon comes up.
-  // A late response from before a reconnect may not replace the new list.
   const online = health?.connectedDaemon === "reachable";
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = async () => {
-      try {
-        const rows = await api<Provider[]>("providers", undefined, controller.signal);
-        if (!controller.signal.aborted && Array.isArray(rows)) {
-          setProviders(previous => retainSnapshot(previous, rows));
-          setProvidersLoaded(true);
-        }
-      } catch { /* Last confirmed list stays visible during reconnects. */ }
-    };
-    void load();
-    const timer = setInterval(load, 300000);
-    return () => { controller.abort(); clearInterval(timer); };
-  }, [online]);
+  const localProviders = useLocalProviders(online);
+  const providers = localProviders.rows;
   useEffect(() => {
     const load = () =>
       api<UsageReport[]>("usage")
@@ -3952,6 +3935,21 @@ function App() {
       keywords: "files editor font text size line height spacing vim wrap code settings",
       run: () => openSettings("files"),
     },
+    {
+      id: "providers-settings", page: "Settings" as const, group: "App",
+      label: "Local provider setup…", keywords: "new agent coding CLI doctor install codex claude connection profiles",
+      run: () => openSettings("new-agent"),
+    },
+    ...(localProviders.setup.check ? [{
+      id: "providers-check", page: "Settings" as const, group: "App",
+      label: "Check local providers", keywords: "refresh rescan codex claude provider installation",
+      run: () => { openSettings("new-agent"); localProviders.refresh(); },
+    }] : []),
+    ...(localProviders.setup.install ? providerGuides.map(guide => ({
+      id: "providers-guide-" + guide.id, page: "Settings" as const, group: "App",
+      label: "Open " + guide.name + " setup guide", keywords: "install coding provider CLI first steps",
+      run: () => openExternal(guide.url),
+    })) : []),
     ...(runtime.managed ? [{
       id: "local-daemon-settings",
       group: "App",
@@ -4573,7 +4571,7 @@ function App() {
                 onOpenFork={openForkTab}
                 focusedFork={focusedFork}
                 empty={detailEmpty}
-                providers={providersLoaded ? providers : undefined}
+                localProviders={localProviders}
                 connected={online}
                 pending={runtime.pending || (loading && !runtime.failed)}
                 onAddProject={addProject}
@@ -4605,6 +4603,7 @@ function App() {
             {settingsShown && (
               <SettingsPage
                 localDaemon={runtime.managed}
+                localProviders={localProviders}
                 notifications={attention.notifications}
                 onNotifications={() => void attention.requestNotifications()}
               />

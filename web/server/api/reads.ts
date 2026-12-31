@@ -1,4 +1,4 @@
-import { TUNING, fromHost, remember, scopeOf, upstream, view } from "../fleet";
+import { TUNING, forget, fromHost, remember, scopeOf, upstream, view } from "../fleet";
 import { readAgyUsage } from "../agyUsage";
 import { automaticNames } from "../automaticNames";
 import {
@@ -164,6 +164,18 @@ export function usage() {
 }
 export function resetUsage() {
   usageRows = undefined;
+}
+let providerCheck: Promise<ReturnType<typeof providerRows>> | undefined;
+/** Ask only the local owner’s daemon to rescan. It acknowledges the scan
+ * before the subsequent snapshot is read. No provider is installed. */
+export function refreshLocalProviders() {
+  return providerCheck ??= (async () => {
+    const client = await localClient();
+    const result = await timed(client.refreshProvidersSnapshot(), 60000, client);
+    if (!result.acknowledged) throw new Error("The provider check was not acknowledged.");
+    forget(undefined, ["providers", "models:"]);
+    return providers();
+  })().finally(() => { providerCheck = undefined; });
 }
 export function providers(host?: Remote) {
   return remember(`${scopeOf(host?.target)}|providers`, 30000, async () => {

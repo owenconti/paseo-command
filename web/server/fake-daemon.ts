@@ -1537,6 +1537,10 @@ export class FakeClient {
       error: null,
     };
   }
+  async refreshProvidersSnapshot() {
+    await this.gate("refreshProvidersSnapshot");
+    return { requestId: "provider-refresh", acknowledged: true };
+  }
   async getProvidersSnapshot() {
     await this.gate("getProvidersSnapshot");
     return { entries: this.daemon.providers };

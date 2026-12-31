@@ -33,6 +33,7 @@ priv struct Requests {
     kf_pages: kiteford.application.Capabilities
     kf_patch: kiteford.live.Patch
     kf_provider_choice: kiteford.dispatch.Choice
+    kf_provider_setup: kiteford.providers.Catalog
     kf_queue_claim: kiteford.delivery.Request
     kf_queue_next: kiteford.delivery.Pass
     kf_rank: kiteford.palette.Search

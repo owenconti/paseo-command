@@ -151,6 +151,7 @@ export type MergeQueue = {
 };
 export type Provider = {
   provider: string;
+  enabled?: "Enabled" | "Disabled";
   label: string;
   status: string;
   defaultMode: string;

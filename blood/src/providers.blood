@@ -58,3 +58,75 @@ test "specific models take precedence over the integration that hosts them" {
     assert maker("mistral/solid") == 0
     assert seed("abc") == 440920331
 }
+
+// The daemon distinguishes availability from the owner's enablement. Keep
+// a disabled provider out of the launch picker even if its executable works.
+@derive(std.Json, std.JsonSchema)
+pub struct Provider {
+    provider: str
+    label: str
+    status: str
+    enabled: bool = true
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Catalog {
+    providers: Vec<Provider>
+    online: bool
+    pending: bool
+    failed: bool
+}
+
+@derive(std.Json)
+pub struct Setup {
+    status: str
+    names: Vec<str> = []
+    ready: Vec<u64> = []
+    check: bool = false
+    install: bool = false
+    retryMs: i32 = 300000
+}
+
+pub fn readiness(catalog: Catalog) -> Setup {
+    let out = Setup { status: "ready", check: catalog.online && !catalog.pending }
+    let loading = false
+    let disabled = false
+    for i in 0..catalog.providers.len() {
+        let p = catalog.providers[i]
+        if !p.enabled {
+            if p.status == "ready" || p.status == "available" || p.status == "disabled" { disabled = true }
+            continue
+        }
+        if p.status == "loading" { loading = true }
+        if p.provider.is_empty() || (p.status != "available" && p.status != "ready") { continue }
+        out.names.push(if p.label.is_empty() { p.provider.clone() } else { p.label.clone() })
+        out.ready.push(i)
+    }
+    if !catalog.online { out.status = "offline" }
+    else if catalog.pending { out.status = "checking" }
+    else if catalog.failed { out.status = "failed"; out.retryMs = 15000 }
+    else if out.ready.is_empty() && loading { out.status = "loading"; out.retryMs = 30000 }
+    else if out.ready.is_empty() && disabled { out.status = "disabled" }
+    else if out.ready.is_empty() { out.status = "missing"; out.install = true }
+    out
+}
+
+@export("kf_provider_setup")
+pub fn setup(input: [u8], mut output: [u8]) -> i32 {
+    let catalog = kiteford.read<Catalog>(input) ?? { return 0 }
+    kiteford.reply(readiness(catalog), mut output)
+}
+
+test "an offline host or an unfinished check is not evidence that a provider is missing" {
+    let catalog = Catalog { providers: [], online: false, pending: false, failed: false }
+    assert !readiness(catalog).install && !readiness(catalog).check
+    catalog.online = true
+    catalog.pending = true
+    assert readiness(catalog).status == "checking"
+    catalog.pending = false
+    assert readiness(catalog).install && readiness(catalog).check
+    catalog.providers.push(Provider { provider: "p", label: "", status: "ready", enabled: false })
+    assert readiness(catalog).status == "disabled" && readiness(catalog).ready.is_empty()
+    catalog.providers[0].enabled = true
+    assert readiness(catalog).names[0] == "p"
+}

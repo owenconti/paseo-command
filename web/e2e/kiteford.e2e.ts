@@ -162,6 +162,13 @@ test("an app-managed daemon offers individual, reviewed plugins with current pal
   const review = plugins.getByRole("region", { name: "Review Bot memory" });
   await review.getByText(/without a sandbox/).waitFor();
   await review.getByText(/also turns on plugin support/).waitFor();
+  await page.setViewportSize({ width: 360, height: 820 });
+  const consent = review.getByRole("button", { name: "Allow and enable" });
+  await consent.scrollIntoViewIfNeeded();
+  const rect = await consent.boundingBox();
+  assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= 360);
+  assert.equal(await review.evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
+  await page.setViewportSize({ width: 1180, height: 820 });
   await review.getByRole("button", { name: "Cancel" }).click();
   assert.equal(writes.length, 0);
   await plugins.getByRole("button", { name: "Enable Bot memory" }).click();
@@ -176,4 +183,52 @@ test("an app-managed daemon offers individual, reviewed plugins with current pal
     { id: "bot-memory", action: "disable", allowHost: false, confirmed: true },
     { id: "", action: "turn-off", allowHost: false, confirmed: true },
   ]);
+});
+
+test("first run checks for newly installed providers and keeps an empty result separate from an error", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const calls: unknown[] = [];
+  await mockApi(page, {
+    agents: () => [], projects: () => [],
+    lists: { providers: [] },
+    accept: (path, body) => {
+      if (path !== "/api/providers/refresh") return false;
+      calls.push(body);
+      return calls.length === 1 ? false : [{ provider: "codex", label: "Codex", defaultMode: "default", status: "available" }];
+    },
+  });
+  await page.goto(app.url);
+  const setup = page.locator(".overview-setup");
+  await setup.getByText("None detected").waitFor();
+  assert.equal(await setup.locator(".provider-guides button").count(), 3);
+  assert.equal(calls.length, 0);
+  await setup.getByRole("button", { name: "Check again" }).click();
+  await setup.getByText("Check failed", { exact: true }).waitFor();
+  assert.equal(await setup.locator(".provider-guides").count(), 0);
+  await setup.getByRole("button", { name: "Check local providers" }).click();
+  await setup.getByText("Codex", { exact: true }).waitFor();
+  assert.deepEqual(calls, [{}, {}]);
+  await page.keyboard.press("Meta+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("combobox").fill("Local provider setup");
+  await palette.getByRole("option", { name: /^Local provider setup/ }).first().click();
+  await page.locator(".settings-page .provider-setup").getByText("Codex").waitFor();
+});
+
+test("overview and command search stay reachable when the list follows a distant agent", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await mockApi(page, fleet);
+  await page.goto(app.url);
+  await page.locator(".overview-task").first().click();
+  await page.locator(".session").first().waitFor();
+  await page.locator(".crew-side-list").evaluate(list => list.scrollTop = list.scrollHeight);
+  const home = page.locator(".crew-side-overview");
+  const before = await home.boundingBox();
+  assert.ok(before && before.y < 130 && before.y >= 0);
+  await home.click();
+  await page.locator(".overview-task").first().waitFor();
 });

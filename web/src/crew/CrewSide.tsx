@@ -547,8 +547,8 @@ export function CrewSide(props: Props) {
           <PanelLeftClose size={14} aria-hidden="true" />
         </button>
       </div>
-      <div className="crew-side-list" ref={list}>
-        {!q && <div className="crew-side-shortcuts">
+      {!q && (
+        <div className="crew-side-shortcuts">
           <button type="button" className="crew-side-overview" onClick={props.onOverview} aria-current={props.overview ? "page" : undefined}>
             <PanelsTopLeft size={15} aria-hidden="true" />Overview
           </button>
@@ -556,7 +556,9 @@ export function CrewSide(props: Props) {
             aria-label="Open command palette" aria-keyshortcuts="Meta+K" onClick={() => runAppCommand("command-palette")}>
             <kbd>⌘K</kbd>
           </button>
-        </div>}
+        </div>
+      )}
+      <div className="crew-side-list" ref={list}>
         {(!q || visibleBots.length > 0) && (allBots.length > 0 || props.onAddBot || props.addBotUnavailable) && (
           <section className="crew-side-group crew-side-bots" aria-label="Bots">
             <div className="crew-side-bots-head">

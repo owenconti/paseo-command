@@ -18,7 +18,7 @@ import type { Agent, Selection, Workspace } from "../types";
 import { projectCrew, recent, time } from "./sideList";
 import { STATE_PRIORITY } from "../model/fleet";
 import { Overview } from "./Overview";
-import type { Provider } from "../types";
+import type { ProviderCatalog } from "../ProviderSetup";
 import { CrewDetail } from "./CrewDetail";
 import { orderHosts, showHosts, useHostOrder } from "./hostOrder";
 import { useCrewData, type CrewFleet } from "./parts";
@@ -55,7 +55,7 @@ type Props = CrewFleet & {
   empty: boolean;
   connected: boolean;
   pending: boolean;
-  providers?: Provider[];
+  localProviders: ProviderCatalog;
   onAddProject: () => void;
   /** Add a bot (the HQ dialog) from the crew list's Bots section, else why it can't be added now. */
   onAddBot?: () => void;
@@ -363,7 +363,7 @@ export function CrewCommand(props: Props) {
         </aside>
       )}
       {!open && (
-        <Overview items={sideItems} bots={botItems} projects={props.projects.length} providers={props.providers}
+        <Overview items={sideItems} bots={botItems} projects={props.projects.length} localProviders={props.localProviders}
           connected={props.connected} pending={props.pending} add={props.onAddProject} start={props.onNewAgent}
           open={pick} blocked={props.blocked} />
       )}

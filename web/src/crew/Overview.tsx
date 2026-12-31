@@ -6,7 +6,7 @@ import {
 import { inbox } from "../../.blood/engine";
 import { shortAgo } from "../activity/rows";
 import { STATE_NAMES, STATE_PRIORITY, type State } from "../model/fleet";
-import type { Provider } from "../types";
+import { ProviderSetup, type ProviderCatalog } from "../ProviderSetup";
 import { time } from "./sideList";
 import type { SideCard, SideWorkspace } from "./CrewSide";
 import kite from "../brand/kite.svg";
@@ -25,7 +25,7 @@ type Props = {
   items: SideWorkspace[];
   bots: SideCard[];
   projects: number;
-  providers?: Provider[];
+  localProviders: ProviderCatalog;
   connected: boolean;
   pending: boolean;
   add: () => void;
@@ -36,7 +36,7 @@ type Props = {
 
 /** A view of the same cards the sidebar opens, never a second source of
  * truth for unread replies, open requests, or the selected agent. */
-export function Overview({ items, bots, projects, providers, connected, pending, add, start, open, blocked }: Props) {
+export function Overview({ items, bots, projects, localProviders, connected, pending, add, start, open, blocked }: Props) {
   const { cards, groups } = useMemo(() => {
     const cards = [...bots, ...items.flatMap(item => item.cards)];
     const groups = inbox<Sections>(cards.map(card => ({
@@ -45,7 +45,6 @@ export function Overview({ items, bots, projects, providers, connected, pending,
     })));
     return { cards, groups };
   }, [items, bots]);
-  const ready = providers?.filter(p => p.status === "available");
   const setup = !projects && !items.length && !bots.length;
   const now = Date.now();
   const show = (name: string, ids: number[], max?: number) => ids.length > 0 && (
@@ -97,8 +96,7 @@ export function Overview({ items, bots, projects, providers, connected, pending,
             {connected && actions}
             {connected && <div className="overview-setup" aria-label="Local setup">
               <div><Monitor size={16} />Local daemon<span><Check size={13} />Connected</span></div>
-              <div><SquarePen size={16} />Coding providers<span>{!ready ? "Checking…" : ready.length ? ready.map(p => p.label || p.provider).join(", ") : "None detected"}</span></div>
-              {ready && !ready.length && <p>Install and sign in to a coding CLI such as Codex or Claude Code, then reopen Kiteford.</p>}
+              <ProviderSetup catalog={localProviders} />
             </div>}
           </div>
         ) : (
@@ -113,6 +111,9 @@ export function Overview({ items, bots, projects, providers, connected, pending,
                  projects + (projects === 1 ? " project" : " projects"),
                  groups.offline ? groups.offline + " offline" : ""].filter(Boolean).join(" · ")}
             </p>
+            {connected && !cards.length && localProviders.setup.install && (
+              <div className="overview-setup"><ProviderSetup catalog={localProviders} /></div>
+            )}
             {connected && show("Needs you", groups.attention)}
             {connected && show("Unread replies", groups.replies)}
             {show("Recent sessions", connected ? groups.recent : cards.map((_, i) => i), 6)}
