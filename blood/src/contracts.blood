@@ -9,6 +9,7 @@ priv struct Requests {
     kf_affected: kiteford.commands.Change
     kf_agent_operation: kiteford.commands.Agent
     kf_ancestry: Vec<kiteford.ancestry.Entry>
+    kf_base_text: kiteford.files.Reverse
     kf_bot_roster: kiteford.bots.Roster
     kf_checks: Vec<str>
     kf_checkouts: kiteford.projects.Directory
@@ -17,13 +18,17 @@ priv struct Requests {
     kf_dispatch: kiteford.dispatch.Registry
     kf_draft: kiteford.dispatch.Draft
     kf_epoch: kiteford.history.Epoch
+    kf_file_action: kiteford.files.Buffer
     kf_groups: kiteford.crew.View
+    kf_highlight: kiteford.highlight.Input
     kf_history: kiteford.history.Input
     kf_host_health: kiteford.live.Health
     kf_inbox: Vec<kiteford.crew.Task>
+    kf_language: str
     kf_layout: kiteford.layout.Request
     kf_navigate: kiteford.application.Step
     kf_notification: kiteford.attention.Event
+    kf_overlay_holes: kiteford.terminal.Stage
     kf_pages: kiteford.application.Capabilities
     kf_patch: kiteford.live.Patch
     kf_provider_choice: kiteford.dispatch.Choice

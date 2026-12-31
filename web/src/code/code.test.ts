@@ -81,3 +81,22 @@ test("a split diff's chunks: lines on each side, which its spacers level", () =>
   const [end] = Chunk.build(Text.of(["x", "old"]), Text.of(["x", "new", "more"]));
   assert.equal(linesOf(Text.of(["x", "new", "more"]), end.fromB, end.toB), 2);
 });
+
+test("Blood syntax uses the same Unicode-aware lexer in the editor and replies", async () => {
+  const { bloodLanguage } = await import("./blood");
+  const { highlight } = await import("../highlight");
+  const { EditorState } = await import("@codemirror/state");
+  const { syntaxTree } = await import("@codemirror/language");
+  assert.deepEqual(languageOf("src/main.blood"), { name: "Blood" });
+  const source = 'namespace app\n@derive(Copy)\npub struct Message { text: str }\nlet s = """🪁\n// still text""" // note\n';
+  const tokens = highlight(source, "blood");
+  assert.equal(tokens.map(t => t.text).join(""), source);
+  assert.deepEqual(tokens.filter(t => t.kind === "comment").map(t => t.text), ["// note"]);
+  assert.ok(tokens.some(t => t.kind === "keyword" && t.text === "namespace"));
+  assert.ok(tokens.some(t => t.kind === "meta" && t.text === "@derive"));
+  const state = EditorState.create({ doc: source, extensions: [bloodLanguage] });
+  const tree = syntaxTree(state);
+  assert.equal(tree.length, source.length);
+  assert.match(tree.toString(), /comment/i);
+  assert.match(tree.toString(), /keyword/i);
+});

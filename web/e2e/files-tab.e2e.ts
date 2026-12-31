@@ -606,3 +606,39 @@ test("a file left with unsaved edits is named in the bar; a click shows it", asy
     await context.close();
   }
 });
+
+test("edits made while a clean buffer is reloading are kept for a conflict decision", async () => {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  let release!: () => void;
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const { files } = await openFilesTab(page);
+    await page.locator(".files-row[data-kind=M]").click();
+    await editor(page).waitFor();
+    const started = new Promise<void>(resolve => {
+      void page.route("**/api/files/read?**", async route => {
+        if (new URL(route.request().url()).searchParams.has("fresh")) {
+          resolve();
+          await pause;
+        }
+        await route.fallback();
+      });
+    });
+    files["src/app.ts"] = { text: "export const disk = true;\n", at: "2026-03-15T00:00:00.000Z" };
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await Promise.race([started, page.waitForTimeout(7000).then(() => { throw new Error("No automatic reload"); })]);
+    await editor(page).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.type("ggA // my edit");
+    await page.keyboard.press("Escape");
+    await page.locator(".files-bar .files-dirty").waitFor();
+    release();
+    await page.getByText(/changed on disk/).waitFor();
+    assert.match(await docText(page), /my edit/);
+    assert.doesNotMatch(await docText(page), /disk = true/);
+  } finally {
+    release();
+    await context.close();
+  }
+});

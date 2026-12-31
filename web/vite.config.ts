@@ -1,11 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
 import { apiPlugin } from "./server/api";
 export default defineConfig({
-  // Tailwind only compiles the landing page's stylesheet (landing/landing.css).
-  plugins: [react(), tailwindcss(), apiPlugin()],
+  plugins: [react(), apiPlugin()],
   server: {
     host: "127.0.0.1",
     strictPort: false,

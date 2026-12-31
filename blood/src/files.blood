@@ -1,0 +1,175 @@
+namespace kiteford.files
+
+// File and diff content never needs to be serialized. The adapter interns
+// equal lines to the same number. These IDs are lossless, including blank
+// final lines and different Unicode representations of the same character.
+@derive(std.Json, std.JsonSchema)
+pub struct Line { kind: str, id: u64 }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Hunk { start: i64, count: i64, lines: Vec<Line> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Reverse {
+    current: Vec<u64>
+    hunks: Vec<Hunk>
+    added: bool
+    unavailable: bool
+    changed: bool
+}
+
+pub fn base(move patch: Reverse) -> Option<Vec<u64>> {
+    if patch.added { return .Some([]) }
+    if patch.unavailable { return .None }
+    if patch.hunks.is_empty() {
+        if patch.changed { return .None }
+        return .Some(patch.current)
+    }
+    patch.hunks.sort_by { a, b => a.start.cmp(b.start) }
+    let out: Vec<u64> = []
+    let at = 0u64
+    for hunk in patch.hunks {
+        // With zero lines on the new side the hunk names the preceding line.
+        if hunk.start < 0 || hunk.count < 0 || (hunk.start == 0 && hunk.count != 0) { return .None }
+        let start = if hunk.count == 0 { hunk.start.to_u64() } else { hunk.start.to_u64() - 1 }
+        if start < at || start > patch.current.len() { return .None }
+        while at < start { out.push(patch.current[at]); at += 1 }
+        for line in hunk.lines {
+            if line.kind == "header" { continue }
+            if line.kind == "remove" { out.push(line.id); continue }
+            if at >= patch.current.len() || patch.current[at] != line.id { return .None }
+            if line.kind == "context" { out.push(line.id) }
+            at += 1
+        }
+    }
+    while at < patch.current.len() { out.push(patch.current[at]); at += 1 }
+    .Some(out)
+}
+
+@export("kf_base_text")
+pub fn base_text(input: [u8], mut output: [u8]) -> i32 {
+    let patch = kiteford.read<Reverse>(input) ?? { return 0 }
+    kiteford.reply(base(move patch), mut output)
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Buffer {
+    action: str
+    outside: bool = false
+    saved: bool = false
+    saving: bool = false
+    dirty: bool = false
+    force: bool = false
+    stale: bool = false
+    missing: bool = false
+    changed: bool = false
+}
+
+pub fn decision(b: Buffer) -> str {
+    if b.action == "close" { return if b.dirty && !b.force { "confirm" } else { "close" } }
+    if b.outside { return "readonly" }
+    if !b.saved || b.saving || b.stale { return "wait" }
+    if b.action == "save" { return if b.dirty || b.force { "write" } else { "clean" } }
+    if b.action == "version" {
+        if b.missing { return "missing" }
+        if !b.changed { return "clean" }
+        return if b.dirty { "conflict" } else { "reload" }
+    }
+    if b.action == "loaded" {
+        if b.changed { return "conflict" }
+        return "apply"
+    }
+    "wait"
+}
+
+@export("kf_file_action")
+pub fn file_action(input: [u8], mut output: [u8]) -> i32 {
+    let buf = kiteford.read<Buffer>(input) ?? { return 0 }
+    kiteford.reply(decision(buf), mut output)
+}
+
+// Supported language servers belong to the daemon. Highlight-only languages
+// intentionally have no server group attached.
+@derive(std.Json)
+priv struct Language {
+    name: str
+    @std.Json(omit_empty) id: str = ""
+    @std.Json(omit_empty) group: str = ""
+}
+
+priv fn language(filename: str) -> Language {
+    let ext = match filename {
+        "Dockerfile" => "dockerfile"
+        "Gemfile" | "Rakefile" => "rb"
+        ".zshrc" => "zsh"
+        ".bashrc" => "bash"
+        _ => {
+            let i = filename.rfind(".") ?? { return Language { name: "" } }
+            std.text.lower(filename[i+1..filename.len()])
+        }
+    }
+    match ext {
+        "ts" | "mts" | "cts" => Language { name: "TypeScript", id: "typescript", group: "typescript" }
+        "tsx" => Language { name: "TSX", id: "typescriptreact", group: "typescript" }
+        "js" | "mjs" | "cjs" => Language { name: "JavaScript", id: "javascript", group: "typescript" }
+        "jsx" => Language { name: "JSX", id: "javascriptreact", group: "typescript" }
+        "php" => Language { name: "PHP", id: "php", group: "php" }
+        "py" | "pyi" => Language { name: "Python", id: "python", group: "python" }
+        "go" => Language { name: "Go", id: "go", group: "go" }
+        "rs" => Language { name: "Rust", id: "rust", group: "rust" }
+        "css" => Language { name: "CSS", id: "css", group: "css" }
+        "scss" => Language { name: "SCSS", id: "scss", group: "css" }
+        "less" => Language { name: "LESS", id: "less", group: "css" }
+        "html" | "htm" => Language { name: "HTML", id: "html", group: "html" }
+        "json" | "jsonc" => Language { name: "JSON", id: ext, group: "json" }
+        "yaml" | "yml" => Language { name: "YAML", id: "yaml", group: "yaml" }
+        "lua" => Language { name: "Lua", id: "lua", group: "lua" }
+        "rb" => Language { name: "Ruby", id: "ruby", group: "ruby" }
+        "swift" => Language { name: "Swift", id: "swift", group: "swift" }
+        "vue" => Language { name: "Vue", id: "vue", group: "vue" }
+        "md" | "markdown" => Language { name: "Markdown" }
+        "sh" | "bash" | "zsh" => Language { name: "Shell" }
+        "sql" => Language { name: "SQL" }
+        "xml" | "svg" => Language { name: "XML" }
+        "toml" => Language { name: "TOML" }
+        "java" => Language { name: "Java" }
+        "kt" => Language { name: "Kotlin" }
+        "c" | "h" => Language { name: "C" }
+        "cpp" | "hpp" => Language { name: "C++" }
+        "m" => Language { name: "Objective-C" }
+        "dockerfile" => Language { name: "Dockerfile" }
+        "blood" => Language { name: "Blood" }
+        _ => Language { name: "" }
+    }
+}
+
+@export("kf_language")
+pub fn file_language(input: [u8], mut output: [u8]) -> i32 {
+    let name = kiteford.read<str>(input) ?? { return 0 }
+    kiteford.reply(language(name), mut output)
+}
+
+test "a reverse hunk must match the exact version of the current buffer" {
+    let patch = Reverse {
+        current: [1, 2, 3, 0], added: false, changed: true, unavailable: false,
+        hunks: [Hunk { start: 2, count: 1, lines: [Line { kind: "remove", id: 4 }, Line { kind: "add", id: 2 }] }],
+    }
+    let other = patch.clone()
+    let restored = base(move patch) ?? []
+    assert restored.len() == 4 && restored[1] == 4 && restored[3] == 0
+    other.current[1] = 7
+    assert base(move other).is_none()
+}
+
+test "automatic refresh never overwrites unsaved input" {
+    let b = Buffer { action: "version", saved: true, changed: true }
+    assert decision(b) == "reload"
+    b.dirty = true
+    assert decision(b) == "conflict"
+    b.action = "loaded"
+    assert decision(b) == "conflict"
+    b.stale = true
+    assert decision(b) == "wait"
+    b.action = "close"
+    assert decision(b) == "confirm"
+}

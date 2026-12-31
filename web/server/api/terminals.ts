@@ -1,3 +1,4 @@
+import { terminalFrame, terminalSize } from "../../.blood/engine";
 /**
  * A workspace's terminals on its daemon, for the macOS app's terminal drawer
  * (`native/Sources/PaseoCommandNative/TerminalDrawer.swift`):
@@ -69,7 +70,7 @@ export async function listTerminals(url: URL) {
 const size = (body: Body) => {
   const rows = Number(body.rows),
     cols = Number(body.cols);
-  return Number.isInteger(rows) && Number.isInteger(cols) && rows > 0 && cols > 0 && rows < 1000 && cols < 1000
+  return terminalSize(rows, cols)
     ? { rows, cols }
     : undefined;
 };
@@ -96,9 +97,6 @@ export async function killTerminal(body: Body) {
 
 // ── The relay ───────────────────────────────────────────────────────────────
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
-
-/** A shell-integration mark that the command before it has finished (Paseo's zsh integration writes `633`). */
-const PROMPT_MARK = /\x1b\](?:633|133);[AD]/;
 
 /** With `PASEO_TERMINAL_TRACE` set, a terminal's frames each way, appended to that file as timed JSON lines. */
 function traceTo(terminalId: string) {
@@ -199,36 +197,58 @@ async function relay(ws: WebSocket, url: URL) {
   // Binary frames sent, and the last one carrying a prompt mark.
   let frames = 0;
   let prompted = -1;
+  let marker = 0;
   const trace = traceTo(terminalId);
   const send = (bytes: Uint8Array, replay = false) => {
     if (ws.readyState !== ws.OPEN) return;
-    if (PROMPT_MARK.test(Buffer.from(bytes).toString("latin1"))) prompted = frames;
+    marker = terminalFrame(bytes, marker);
+    if (marker & 8) prompted = frames;
     trace?.({ dir: "out", frame: frames, replay, data: Buffer.from(bytes).toString("utf8") });
     frames += 1;
     ws.send(bytes, { binary: true });
   };
-  const replay = (bytes: Uint8Array) => {
-    if (ws.readyState !== ws.OPEN) return;
-    ws.send(JSON.stringify({ type: "replay" }));
-    send(bytes, true);
-    ws.send(JSON.stringify({ type: "live" }));
+  const signal = (type: "replay" | "live") => {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type }));
   };
-  const observation = client.observeTerminal(
-    terminalId,
-    (event) => {
-      if (event.type === "snapshot") replay(snapshotBytes(event.state as Snapshot));
-      else if (event.type === "restore") replay(event.data);
-      else send(event.data);
-    },
-    { restore: { mode: "full-snapshot", scrollbackLines: 5000 } },
-  );
+  // The SDK normalizes both single-frame and chunked restores into one
+  // begin/data/end stream. SwiftTerm must stay in replay mode across *all*
+  // chunks. Keep accepting older bridge events during a rolling upgrade.
+  type CurrentEvent = Parameters<Parameters<typeof client.observeTerminal>[1]>[0];
+  type LegacyEvent = { type: "snapshot"; state: Snapshot } | { type: "restore"; data: Uint8Array };
+  const receive = (event: CurrentEvent | LegacyEvent) => {
+    switch (event.type) {
+      case "output": return send(event.data);
+      case "replay":
+        switch (event.replay.type) {
+          case "begin":
+            marker = 0;
+            return signal("replay");
+          case "data": return send(event.replay.data, true);
+          case "end": return signal("live");
+        }
+        break;
+      case "snapshot":
+      case "restore":
+        marker = 0;
+        signal("replay");
+        send(event.type === "snapshot" ? snapshotBytes(event.state) : event.data, true);
+        signal("live");
+    }
+  };
+  const observation = client.observeTerminal(terminalId, receive, {
+    restore: { mode: "full-snapshot", scrollbackLines: 5000 },
+  });
   observation.subscribe({
     snapshot: (payload) => {
       const error = (payload as { error?: string | null }).error;
       if (error) close(1011, error);
     },
     update: (message) => {
-      if (message.type === "terminal_stream_exit") close(1000, "The terminal ended");
+      if (message.type === "terminal_stream_exit") {
+        const reason = message.payload.error;
+        if (reason) close(1011, reason);
+        else close(1000, "The terminal ended");
+      }
     },
     error: (error) => close(1011, error instanceof Error ? error.message : "The terminal stream failed"),
   });

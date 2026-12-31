@@ -92,6 +92,9 @@ if (action === "test") {
       if (!schema) throw new Error("Declare the request for " + symbol + " in contracts.blood");
       requests.delete(symbol);
       lines.push(prefix + "<T>(request: " + typeOf(schema) + "): T => runtime.query<T>(" + fn + ", request);");
+    } else if (args === slice + ", int32_t previous") {
+      lines.push(prefix + "(input: Uint8Array, previous: number) => " +
+        cast("runtime.bytes(" + fn + ", input, previous)") + ";");
     } else if (args === slice) {
       lines.push(prefix + '(input: string) => ' + cast('runtime.text(' + fn + ', input)') + ';');
     } else {

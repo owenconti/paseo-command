@@ -1,3 +1,4 @@
+import { fileAction } from "../../.blood/engine";
 /**
  * The Files tab's state, per workspace, kept for the page's life (stepping to another agent or tab and back loses
  * nothing, unsaved edits included): its open files (buffers, each a CodeMirror view kept while it's open), the one
@@ -394,7 +395,7 @@ function dropBuffer(f: Files, b: Buffer) {
 export function closeBuffer(f: Files, key: string, force = false) {
   const b = bufferOf(f, key);
   if (!b) return;
-  if (b.dirty && !force) {
+  if (fileAction<string>({ action: "close", dirty: b.dirty, force }) === "confirm") {
     f.closing = key;
     changed();
     return;
@@ -415,12 +416,15 @@ export function closeBuffer(f: Files, key: string, force = false) {
 
 // ── Saving, and what's on disk ───────────────────────────────────────────────
 export async function save(f: Files, b: Buffer, overwrite = false): Promise<boolean> {
-  if (b.outside) {
+  const decision = fileAction<string>({
+    action: "save", outside: !!b.outside, saved: !!b.saved, saving: b.saving, dirty: b.dirty, force: overwrite,
+  });
+  if (decision === "readonly") {
     say(f, "Files outside the workspace are read only.");
     return false;
   }
-  if (!b.saved || b.saving) return false;
-  if (!b.dirty && !overwrite) return true;
+  if (decision === "clean") return true;
+  if (!b.saved || decision !== "write") return false;
   const text = b.view.state.doc.toString();
   b.saving = true;
   changed();
@@ -462,6 +466,8 @@ export async function saveAll(f: Files) {
 
 /** Replaces a buffer's text with what's on disk, keeping where the cursor was (and its diff, unless `rediff` is false). */
 export async function reload(f: Files, b: Buffer, rediff = true) {
+  const version = b.saved;
+  const document = b.view.state.doc;
   let read: FileRead;
   try {
     read = await api<FileRead>(`files/read?${query(f.ws, { path: b.path, fresh: "1" })}`);
@@ -470,6 +476,19 @@ export async function reload(f: Files, b: Buffer, rediff = true) {
     return;
   }
   if (!("text" in read)) return;
+  // The host can take seconds to answer. Edits made during the read belong
+  // to the user even when the automatic refresh began with a clean file.
+  const decision = fileAction<string>({
+    action: "loaded", saved: !!b.saved, outside: !!b.outside, saving: b.saving,
+    stale: b.saved !== version || !f.buffers.includes(b), changed: b.view.state.doc !== document,
+  });
+  if (decision === "conflict") {
+    b.disk = "changed";
+    b.diskVersion = { modifiedAt: read.modifiedAt, ...(read.revision ? { revision: read.revision } : {}) };
+    changed();
+    return;
+  }
+  if (decision !== "apply") return;
   const head = b.view.state.selection.main.head;
   b.saved = { text: read.text, modifiedAt: read.modifiedAt, ...(read.revision ? { revision: read.revision } : {}) };
   if (b.view.state.doc.toString() !== read.text)
@@ -492,24 +511,30 @@ export function keepMine(_f: Files, b: Buffer) {
 export async function checkDisk(f: Files) {
   const b = activeBuffer(f);
   if (!b || b.outside || !b.saved || b.saving) return;
-  const was = b.saved.modifiedAt;
+  const was = b.saved;
   const v = await api<FileVersion>(`files/version?${query(f.ws, { path: b.path })}`).catch(() => null);
-  if (!v || !b.saved || b.saving || b.saved.modifiedAt !== was) return;
-  if (v.status === "missing") {
+  if (!v || !b.saved) return;
+  const decision = fileAction<string>({
+    action: "version", saved: true, saving: b.saving, dirty: b.dirty,
+    stale: b.saved !== was || !f.buffers.includes(b), missing: v.status === "missing",
+    changed: v.status === "ready" && (v.modifiedAt !== was.modifiedAt ||
+      !!(v.revision && was.revision && v.revision !== was.revision)),
+  });
+  if (decision === "missing") {
     if (b.disk !== "missing") {
       b.disk = "missing";
       changed();
     }
     return;
   }
-  if (v.modifiedAt === b.saved.modifiedAt && (!v.revision || !b.saved.revision || v.revision === b.saved.revision)) return;
-  if (b.dirty) {
+  if (v.status !== "ready") return;
+  if (decision === "conflict") {
     b.diskVersion = { modifiedAt: v.modifiedAt, ...(v.revision ? { revision: v.revision } : {}) };
     if (b.disk !== "changed") {
       b.disk = "changed";
       changed();
     }
-  } else await reload(f, b);
+  } else if (decision === "reload") await reload(f, b);
 }
 
 // ── Diffs ────────────────────────────────────────────────────────────────────

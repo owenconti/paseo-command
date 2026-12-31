@@ -1,0 +1,118 @@
+namespace kiteford.highlight
+
+// Line-oriented lexer for CodeMirror and fenced Blood snippets. The compiler
+// and the lexer use UTF-8 byte offsets, while both renderers use UTF-16.
+@derive(std.Json, std.JsonSchema)
+pub struct Input { line: str, continued: str = "" }
+
+@derive(std.Json)
+pub struct Run { end: u64, kind: str }
+
+@derive(std.Json)
+pub struct Tokens { runs: Vec<Run> = [], continued: str = "" }
+
+priv fn name(c: u8) -> bool { c == 95 || std.text.is_ascii_alpha(c) }
+
+priv fn word_kind(word: str) -> str {
+    match word {
+        "namespace" | "fn" | "const" | "let" | "if" | "else" | "match" | "is" |
+        "true" | "false" | "for" | "in" | "while" | "loop" | "return" | "break" |
+        "continue" | "mut" | "move" | "view" | "from" | "priv" | "pub" | "struct" |
+        "enum" | "trait" | "union" | "impl" | "type" | "linear" | "where" | "test" |
+        "assert" | "requires" | "ensures" | "defer" | "errdefer" | "needs" | "fails" |
+        "fail" | "try" | "catch" | "extern" | "service" | "provide" | "layer" |
+        "scope" | "race" | "fork" | "select" | "yield" => "keyword"
+        "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" |
+        "f32" | "f64" | "bool" | "str" | "buf" | "simd" => "type"
+        _ => if std.text.is_ascii_upper(word.byte(0)) { "type" } else { "" }
+    }
+}
+
+priv fn quote(line: str, start: u64, delim: str, escape: bool) -> (u64, bool) {
+    let i = start
+    while i < line.len() {
+        if escape && line.byte(i) == 92 {
+            i += 1
+            if i < line.len() { i += std.text.decode_char(line, i).len }
+        } else if line[i..line.len()].starts_with(delim) {
+            return (i + delim.len(), true)
+        } else { i += std.text.decode_char(line, i).len }
+    }
+    (line.len(), false)
+}
+
+priv fn next(line: str, i: u64, continued: str) -> (u64, str, str) {
+    let c = line.byte(i)
+    if !continued.is_empty() {
+        let (end, found) = quote(line, i, continued, continued == "\"\"\"")
+        return (end, "string", if found { "" } else { continued.clone() })
+    }
+    if c == 47 && i + 1 < line.len() && line.byte(i + 1) == 47 { return (line.len(), "comment", "") }
+    if c == 'r' {
+        let at = i + 1
+        while at < line.len() && line.byte(at) == 35 { at += 1 }
+        if at < line.len() && line.byte(at) == 34 {
+            let delim = "\""
+            delim.push(line[i + 1..at])
+            let (end, found) = quote(line, at + 1, delim, false)
+            return (end, "string", if found { "" } else { delim })
+        }
+    }
+    let start = if c == 'c' && i + 1 < line.len() && line.byte(i + 1) == 34 { i + 1 } else { i }
+    if line.byte(start) == 34 || c == 39 {
+        let multi = line[start..line.len()].starts_with("\"\"\"")
+        let delimiter = if multi { "\"\"\"" } else if c == 39 { "'" } else { "\"" }
+        let (end, found) = quote(line, start + delimiter.len(), delimiter, true)
+        return (end, "string", if multi && !found { delimiter } else { "" })
+    }
+    if name(c) || c == 64 {
+        let j = i + 1
+        while j < line.len() && (name(line.byte(j)) || std.text.is_ascii_digit(line.byte(j))) { j += 1 }
+        if c == 64 { return (j, "meta", "") }
+        return (j, word_kind(line[i..j]), "")
+    }
+    if std.text.is_ascii_digit(c) {
+        let j = i + 1
+        while j < line.len() {
+            let b = line.byte(j)
+            if name(b) || std.text.is_ascii_digit(b) { j += 1 }
+            else if b == 46 && j + 1 < line.len() && std.text.is_ascii_digit(line.byte(j + 1)) { j += 1 }
+            else { break }
+        }
+        return (j, "number", "")
+    }
+    (i + std.text.decode_char(line, i).len, "", "")
+}
+
+pub fn lex(input: Input) -> Tokens {
+    let tokens = Tokens { continued: input.continued.clone() }
+    let at = 0u64
+    let units = 0u64
+    while at < input.line.len() {
+        let (end, kind, remaining) = next(input.line, at, tokens.continued)
+        for c in input.line[at..end].chars() { units += if c >= 65536 { 2 } else { 1 } }
+        let n = tokens.runs.len()
+        if n > 0 && tokens.runs[n - 1].kind == kind { tokens.runs[n - 1].end = units }
+        else { tokens.runs.push(Run { end: units, kind }) }
+        tokens.continued = remaining
+        at = end
+    }
+    tokens
+}
+
+@export("kf_highlight")
+pub fn highlight(input: [u8], mut output: [u8]) -> i32 {
+    let source = kiteford.read<Input>(input) ?? { return 0 }
+    kiteford.reply(lex(source), mut output)
+}
+
+test "multiline strings, escaped delimiters and astral characters" {
+    let first = lex(Input { line: "let s = \"\"\"🪁" })
+    assert first.continued == "\"\"\""
+    assert first.runs[first.runs.len() - 1].end == 13
+    let last = lex(Input { line: "// text\"\"\" // comment", continued: first.continued })
+    assert last.runs[0].kind == "string" && last.runs[0].end == 10
+    assert last.runs[2].kind == "comment"
+    let raw = lex(Input { line: "r#\"hi \\\"\"# 1u64" })
+    assert raw.runs[0].kind == "string" && raw.runs[2].kind == "number"
+}

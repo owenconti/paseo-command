@@ -175,6 +175,7 @@ export class FakeDaemon {
       cwd: string;
       workspaceId?: string;
       printed: string;
+      replayChunk?: number;
       input: any[];
       watchers: Set<(event: any) => void>;
       /** What it runs, when not a shell (`createTerminal`'s `command` and `args`). */
@@ -1393,7 +1394,13 @@ export class FakeClient {
     queueMicrotask(() => {
       for (const o of observers) o.snapshot(payload);
       if (!t) return;
-      receive({ terminalId, subscriptionId: "sub", type: "restore", data: Buffer.from(t.printed) });
+      const replay = (event: unknown) => receive({ terminalId, subscriptionId: "sub", type: "replay", replay: event });
+      const bytes = Buffer.from(t.printed);
+      const step = Math.max(1, t.replayChunk ?? bytes.length);
+      replay({ type: "begin" });
+      for (let i = 0; i < bytes.length; i += step)
+        replay({ type: "data", data: bytes.subarray(i, i + step) });
+      replay({ type: "end" });
       t.watchers.add(watcher);
     });
     return {
