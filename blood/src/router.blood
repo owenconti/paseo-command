@@ -30,10 +30,11 @@ priv const MESSAGE: u64 = 30 * 1024 * 1024
 priv const MEMORY: u64 = 96 * 1024
 
 @derive(std.Json)
-pub struct Catalog { maxPrompt: u64, commands: Vec<str> }
+pub struct Catalog { maxPrompt: u64, maxName: u64, maxLabel: u64, colors: Vec<str>, commands: Vec<str> }
 
 pub fn catalog() -> Catalog {
-    Catalog { maxPrompt: MAX_PROMPT, commands: [
+    Catalog { maxPrompt: MAX_PROMPT, maxName: kiteford.workspaces.MAX_NAME, maxLabel: kiteford.workspaces.MAX_LABEL,
+              colors: kiteford.workspaces.colours(), commands: [
         "send", "cancel", "stop", "archive", "mode", "allow", "deny",
         "respond", "model", "thinking", "feature", "read", "rename"
     ] }

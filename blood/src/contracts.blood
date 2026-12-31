@@ -71,9 +71,11 @@ priv struct Requests {
     kf_snapshot_policy: kiteford.live.Snapshot
     kf_startup: kiteford.desktop.Start
     kf_tab_menu: kiteford.layout.TabSelection
+    kf_title: str
     kf_transcript: Vec<kiteford.transcript.Row>
     kf_upgrade: kiteford.cli.Versions
     kf_visible_order: kiteford.navigation.Order
+    kf_workspace_change: kiteford.workspaces.Request
     kf_workspace_source: kiteford.dispatch.Workspace
 }
 
