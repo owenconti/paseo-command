@@ -33,7 +33,7 @@ The normal app build compiles Blood first. The output in `blood/target/` and `we
 | Streamed text, reports and legacy agent logs | [transcript](src/transcript.blood), [logs](src/logs.blood) |
 | Pane layout, stored layouts, tab actions and geometry | [layout](src/layout.blood), [workbench](src/workbench.blood) |
 | File conflicts, reverse patches, diffs, Quick Open and Blood highlighting | [files](src/files.blood), [diff](src/diff.blood), [search](src/search.blood), [highlight](src/highlight.blood) |
-| Terminal replay, prompt recognition, query filtering and overlays | [terminal](src/terminal.blood), [vt](src/vt.blood) |
+| Terminal replay, font controls, prompt recognition, query filtering and overlays | [terminal](src/terminal.blood), [vt](src/vt.blood) |
 | Pull request matching, merge eligibility, checks and notifications | [associations](src/associations.blood), [review](src/review.blood), [activity](src/activity.blood) |
 
 ## Host boundaries

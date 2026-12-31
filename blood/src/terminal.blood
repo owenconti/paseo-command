@@ -78,3 +78,69 @@ test "native tabs exclude only actual overlapping page views" {
     ] })
     assert regions.len() == 1 && regions[0].width == 15.0 && regions[0].x == 21.0
 }
+
+// Both the Settings preview and the actual SwiftTerm grid use this update.
+// The host supplies the installed families only for a family change.
+@derive(std.Json, std.JsonSchema)
+pub struct Font {
+    family: str
+    size: f64
+    lineHeight: f64
+    letterSpacing: f64
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Change {
+    family: Option<str> = .None
+    size: Option<f64> = .None
+    lineHeight: Option<f64> = .None
+    letterSpacing: Option<f64> = .None
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct FontEdit {
+    font: Font
+    change: Change
+    families: Vec<str> = []
+}
+
+@export("kf_line_height")
+pub fn line_height(value: f64, maximum: f64) -> i32 {
+    height_status(value, maximum)
+}
+
+priv fn height_status(value: f64, maximum: f64) -> i32 {
+    if !std.f64.is_finite(value) { return 1 }
+    if value <= 0.0 { return 2 }
+    if value > maximum { return 3 }
+    0
+}
+
+pub fn apply_font(move edit: FontEdit) -> Font {
+    let font = edit.font
+    if edit.change.family is .Some(name) {
+        font.family = if edit.families.contains(name) { name.clone() } else { "" }
+    }
+    if edit.change.size is .Some(size) { font.size = std.num.clamp(size, 8.0, 32.0) }
+    if edit.change.lineHeight is .Some(height) {
+        if height_status(height, 100.0) == 0 { font.lineHeight = height }
+    }
+    if edit.change.letterSpacing is .Some(spacing) { font.letterSpacing = std.num.clamp(spacing, -1.0, 4.0) }
+    font
+}
+
+@export("kf_terminal_font")
+pub fn terminal_font(input: [u8], mut output: [u8]) -> i32 {
+    let edit = kiteford.read<FontEdit>(input) ?? { return 0 }
+    kiteford.reply(apply_font(move edit), mut output)
+}
+
+test "font edits clamp point values but preserve the last valid line height" {
+    let font = Font { family: "Menlo", size: 14.0, lineHeight: 1.25, letterSpacing: 0.0 }
+    let change = Change { family: .Some("Missing"), size: .Some(72.0), lineHeight: .Some(0.0), letterSpacing: .Some(-8.0) }
+    let a = apply_font(FontEdit { font: font.clone(), change, families: ["Menlo"] })
+    assert a.family == "" && a.size == 32.0 && a.lineHeight == 1.25 && a.letterSpacing == -1.0
+    let b = apply_font(FontEdit { font, change: Change { lineHeight: .Some(0.25) } })
+    assert b.family == "Menlo" && b.size == 14.0 && b.lineHeight == 0.25 && b.letterSpacing == 0.0
+    assert line_height(std.f64.INFINITY, 100.0) == 1
+}
