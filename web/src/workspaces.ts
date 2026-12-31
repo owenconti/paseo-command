@@ -1,5 +1,5 @@
 import type { Agent, Project, Workspace } from "./types";
-import { sameHost } from "./types";
+import { checkouts } from "../.blood/engine";
 
 // Escaped so the encoding is injective: `a@b` on no host ≠ `a` on host `b`.
 const esc = (s: string) =>
@@ -15,8 +15,6 @@ export const projectKey = (p: { projectId: string; host?: string }) =>
 export const workspaceKey = (w: { workspaceId: string; host?: string }) =>
   qualify(w.workspaceId, w.host);
 
-const byId = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
-
 /**
  * Workspaces to list: the registered ones (in the daemon's order), then a
  * synthetic one for each live agent's project checkout that isn't registered,
@@ -27,38 +25,17 @@ export function withLocalWorkspaces(
   workspaces: Workspace[],
   live: Agent[],
 ): Workspace[] {
-  const extra = new Map<string, Workspace>();
-  const registered = new Set(
-    workspaces.map((w) => `${w.host ?? ""}\u0000${w.cwd}`),
-  );
-  for (const a of [...live].sort((x, y) => byId(x.id, y.id))) {
-    const cwd = a.cwd;
-    const id = `local_${a.host || ""}${cwd}`;
-    if (extra.has(id) || registered.has(`${a.host ?? ""}\u0000${cwd}`))
-      continue;
-    const p = projects.find(
-      (p) =>
-        sameHost(p, a) &&
-        (p.projectId === a.projectId ||
-          cwd === p.path ||
-          cwd.startsWith(p.path + "/")),
-    );
-    if (p)
-      extra.set(id, {
-        workspaceId: id,
-        projectId: p.projectId,
-        project: p.name,
-        name: cwd.split("/").pop() || "Local checkout",
-        branch: a.branch || "",
-        isolation: cwd === p.path ? "local" : "worktree",
-        cwd,
-        background: false,
-        host: a.host,
-        hostLabel: a.hostLabel,
-      });
-  }
-  const sorted = [...extra.values()].sort(
-    (x, y) => byId(x.host || "", y.host || "") || byId(x.cwd, y.cwd),
-  );
-  return [...workspaces, ...sorted];
+  const extra = checkouts<{ agent: number; project: number; id: string; local: boolean; name: string }[]>({
+    projects: projects.map(p => ({ host: p.host ?? "", id: p.projectId, path: p.path ?? "" })),
+    workspaces: workspaces.map(w => ({ host: w.host ?? "", cwd: w.cwd ?? "" })),
+    agents: live.map(a => ({ host: a.host ?? "", id: a.id, cwd: a.cwd ?? "", project: a.projectId ?? "" })),
+  });
+  return [...workspaces, ...extra.map((item): Workspace => {
+    const p = projects[item.project], a = live[item.agent];
+    return {
+      workspaceId: item.id, projectId: p.projectId, project: p.name, name: item.name,
+      branch: a.branch || "", isolation: item.local ? "local" : "worktree", cwd: a.cwd,
+      background: false, host: a.host, hostLabel: a.hostLabel,
+    };
+  })];
 }

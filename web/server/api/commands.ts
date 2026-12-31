@@ -1,3 +1,4 @@
+import { affected, agentOperation, workspaceSource as sdkSource } from "../../.blood/engine";
 import type { IncomingMessage } from "node:http";
 import {
   LIMITS,
@@ -82,7 +83,10 @@ const unreadFlag = (agent: {
   requiresAttention?: boolean;
   attentionReason?: string | null;
 }) =>
-  agent.requiresAttention !== false && agent.attentionReason !== "permission";
+  agentOperation<string>({
+    action: "read", attention: agent.requiresAttention !== false,
+    permission: agent.attentionReason === "permission",
+  }) === "clear";
 async function agentPost(
   action: string,
   agentId: string,
@@ -201,7 +205,8 @@ async function agentPost(
       // Interrupts a running turn; a no-op otherwise (as `paseo stop`).
       if (body.confirm !== true) throw new Error("Stop requires confirmation");
       const agent = await freshAgent(client, agentId);
-      if (agent.status !== "running") return { stoppedCount: 0, agentIds: [] };
+      if (agentOperation<string>({ action, running: agent.status === "running" }) !== "cancel")
+        return { stoppedCount: 0, agentIds: [] };
       await timed(client.cancelAgent(agentId), TUNING.writeMs);
       return { stoppedCount: 1, agentIds: [agentId] };
     }
@@ -210,10 +215,10 @@ async function agentPost(
       if (body.confirm !== true)
         throw new Error("Archive requires confirmation");
       const agent = await freshAgent(client, agentId);
-      if (agent.labels?.[HQ_LABEL]) throw Error("Use Reset HQ to start a new project conversation.");
-      if (agent.archivedAt) throw new Error("This agent is already archived.");
-      if (agent.status === "running")
-        throw new Error("This agent is running. Stop it before archiving it.");
+      const decision = agentOperation<string>({
+        action, bot: !!agent.labels?.[HQ_LABEL], archived: !!agent.archivedAt, running: agent.status === "running",
+      });
+      if (decision !== "archive") throw new Error(decision);
       const r = await timed(client.archiveAgent(agentId), TUNING.writeMs);
       // Older daemons answer a refusal with an `error` field.
       const refused = (Object(r) as { error?: unknown }).error;
@@ -371,32 +376,8 @@ export async function uploadFile(
 export function workspaceSource(
   workspace: Exclude<DispatchPlan["workspace"], { kind: "existing" }>,
 ) {
-  switch (workspace.kind) {
-    case "directory":
-      return { kind: "directory" as const, path: workspace.path };
-    case "pr":
-      // As the Paseo app checks out a pull request.
-      return {
-        kind: "worktree" as const,
-        cwd: workspace.cwd,
-        action: "checkout" as const,
-        ...(workspace.head ? { refName: workspace.head } : {}),
-        checkoutSource: {
-          kind: "change_request" as const,
-          forge: "github",
-          number: workspace.number,
-        },
-        githubPrNumber: workspace.number,
-      };
-    case "worktree":
-      return {
-        kind: "worktree" as const,
-        cwd: workspace.cwd,
-        action: "branch-off" as const,
-        branchName: workspace.branchName,
-        ...(workspace.baseBranch ? { baseBranch: workspace.baseBranch } : {}),
-      };
-  }
+  type Source = Parameters<DaemonClient["createWorkspace"]>[0]["source"];
+  return sdkSource<Source>(workspace);
 }
 
 /** Create the workspace (if any) and the agent, as `paseo run --no-wait` does. */
@@ -458,75 +439,15 @@ export async function dispatchRoute(body: Body, mark: Mark) {
  * Names ending in ":" are prefixes. Everything else, including other hosts and
  * other agents, stays cached.
  */
-/** An agent's own records: its socket record and timeline. */
-const agentKeys = (id: string) => [`agent:${id}`, `timeline:${id}:`];
-/** Every agent's records on a host, when which agents changed isn't known. */
-const ALL_AGENT_KEYS = ["agent:", "timeline:"];
-/**
- * `members` are the agents a bulk mutation also changes (a workspace's
- * agents); "unknown" means they couldn't be listed, so every agent record on
- * the host is dropped rather than risk serving one stale.
- */
 export function affectedKeys(
   action: string,
   subject?: string,
   members: string[] | "unknown" = "unknown",
 ): string[] {
-  // The agent's own records, plus its row in the host's agent list (status,
-  // model, thinking, mode and update time all show there).
-  const agent = subject ? [...agentKeys(subject), "agents-unarchived"] : [];
-  switch (action) {
-    case "send":
-      // Any send can interrupt or replace the turn, cancelling its approvals.
-      return [...agent, "permissions"];
-    case "stop":
-    case "cancel":
-      // A stopped turn drops its pending requests.
-      return [...agent, "permissions"];
-    case "allow":
-    case "deny":
-    case "respond":
-      return [...agent, "permissions"];
-    case "archive":
-      // It leaves the active listing for the archive; its pending requests
-      // go with it.
-      return [...agent, "agents", "permissions"];
-    case "mode":
-      // A permissive mode can resolve pending requests; slash commands and
-      // provider features follow the mode and model.
-      return [...agent, `commands:${subject}`, "permissions"];
-    case "model":
-    case "thinking":
-    case "feature":
-      return [...agent, `commands:${subject}`];
-    case "read":
-      // Only its attention flag (its row) changes.
-      return agent;
-    case "rename":
-      // Only its title: its own records and its row.
-      return agent;
-    case "workspace-rename":
-      // Only the workspace's row: agents keep their own titles.
-      return ["workspaces"];
-    case "dispatch":
-      // A new agent (possibly in a new worktree) that may ask for approval.
-      return ["agents-unarchived", "agents", "workspaces", "permissions"];
-    case "workspace-archive":
-      // Its agents are archived with it: their rows, their approvals, and
-      // each one's own records.
-      return [
-        "workspaces",
-        "agents-unarchived",
-        "agents",
-        "permissions",
-        ...(members === "unknown"
-          ? ALL_AGENT_KEYS
-          : members.flatMap(agentKeys)),
-      ];
-    default:
-      // "open" only drives Paseo Desktop; uploads change nothing listed.
-      return [];
-  }
+  return affected<string[]>({
+    action, subject, unknown: members === "unknown",
+    members: members === "unknown" ? [] : members,
+  });
 }
 /** Fan-out keys: a mutation dropping any also drops the shared read round. */
 export const FANOUT_KEYS = new Set([

@@ -1552,7 +1552,7 @@ button.agent-report-name:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   padding: 32px 24px 56px;
   background: var(--panel-2);
 }
@@ -1564,10 +1564,10 @@ button.agent-report-name:hover {
   pointer-events: none;
   contain: strict;
   transform: translateZ(0);
-  --dot-strength: 24%;
+  --dot-strength: 15%;
 }
 :root:is([data-theme="light"], [data-theme="lake-country"]) .new-agent-dots {
-  --dot-strength: 18%;
+  --dot-strength: 11%;
 }
 .new-agent-center {
   position: relative;
@@ -1578,6 +1578,26 @@ button.agent-report-name:hover {
   flex-direction: column;
   gap: 12px;
 }
+.dispatch-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  min-width: 0;
+  font-size: clamp(18px, 3.6cqi, 24px);
+  line-height: 1.3;
+  letter-spacing: -.035em;
+  font-weight: var(--fw-regular);
+  color: var(--text-3);
+}
+.dispatch-heading span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dispatch-heading strong { font-weight: var(--fw-semibold); color: var(--text-strong); }
+.dispatch-heading img { flex: none; }
 .new-agent-brief-head {
   padding: 0 2px;
 }

@@ -1,0 +1,261 @@
+namespace kiteford.dispatch
+
+// Shape of the public dispatch request. Prompt text, API keys and attachments
+// stay on their host. These fields are the only inputs to routing decisions.
+@derive(std.Json)
+pub struct Form {
+    @std.Json(omit_empty) host: str = ""
+    @std.Json(omit_empty) projectId: str = ""
+    @std.Json(omit_empty) workspaceId: str = ""
+    @std.Json(omit_empty) branch: str = ""
+    @std.Json(omit_empty) base: str = ""
+    @std.Json(omit_empty) pr: Option<i64> = .None
+    @std.Json(omit_empty) prHead: str = ""
+    @std.Json(omit_empty) provider: str = ""
+    @std.Json(omit_empty) model: str = ""
+    @std.Json(omit_empty) thinking: str = ""
+    @std.Json(omit_empty) mode: str = ""
+    @std.Json(omit_empty) bot: str = ""
+}
+
+@derive(std.Json)
+pub struct Draft {
+    form: Form
+    worktree: bool
+    suggested: str
+    modes: Vec<str>
+    thinking: Vec<str>
+}
+
+// Switching hosts/providers or going from a new branch to an existing
+// checkout must not apply stale choices saved in the draft.
+pub fn prepare(move draft: Draft) -> Form {
+    let f = draft.form
+    if !draft.thinking.contains(f.thinking) { f.thinking = "" }
+    if !draft.modes.is_empty() && !draft.modes.contains(f.mode) { f.mode = "" }
+    if f.projectId.is_empty() || !draft.worktree {
+        f.pr = .None
+        f.prHead = ""
+        f.branch = ""
+        f.base = ""
+    } else if f.pr.is_some() {
+        f.branch = ""
+        f.base = ""
+    } else {
+        f.prHead = ""
+        f.branch = f.branch.trim()
+        if f.branch.is_empty() { f.branch = draft.suggested }
+        f.base = f.base.trim()
+    }
+    f
+}
+
+@export("kf_draft")
+pub fn draft(input: [u8], mut output: [u8]) -> i32 {
+    let request = kiteford.read<Draft>(input) ?? { return 0 }
+    kiteford.reply(prepare(move request), mut output)
+}
+
+@derive(std.Json)
+pub struct Choice {
+    provider: str
+    model: str = ""
+    error: str = ""
+}
+
+pub fn resolve(provider: str, model: str) -> Choice {
+    let slash = provider.find("/") ?? provider.len()
+    if slash == provider.len() { return Choice { provider: provider.clone(), model: model.clone() } }
+    if slash == 0 || slash + 1 == provider.len() {
+        return Choice { provider: "", error: "Invalid provider" }
+    }
+    let name = provider[slash + 1..provider.len()]
+    if !model.is_empty() && model != name {
+        return Choice { provider: "", error: "Conflicting model values" }
+    }
+    Choice { provider: provider[0..slash].clone(), model: name.clone() }
+}
+
+@export("kf_provider_choice")
+pub fn provider_choice(input: [u8], mut output: [u8]) -> i32 {
+    let request = kiteford.read<Choice>(input) ?? { return 0 }
+    kiteford.reply(resolve(request.provider, request.model), mut output)
+}
+
+@derive(std.Json)
+pub struct Location { id: str, cwd: str }
+
+@derive(std.Json)
+pub struct Registry {
+    form: Form
+    projects: Vec<Location>
+    workspaces: Vec<Location>
+    available: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Workspace {
+    kind: str
+    @std.Json(omit_empty) workspaceId: str = ""
+    @std.Json(omit_empty) path: str = ""
+    @std.Json(omit_empty) cwd: str = ""
+    @std.Json(omit_empty) branchName: str = ""
+    @std.Json(omit_empty) baseBranch: str = ""
+    @std.Json(omit_empty) number: Option<i64> = .None
+    @std.Json(omit_empty) head: str = ""
+}
+
+@derive(std.Json)
+pub struct Plan {
+    workspace: Workspace
+    provider: str = ""
+    model: str = ""
+    error: str = ""
+}
+
+priv fn refuse(reason: str) -> Plan {
+    Plan { workspace: Workspace { kind: "invalid" }, error: reason.clone() }
+}
+
+// Registry paths come from the selected host's fresh listing. Never use a
+// client-provided directory in a createWorkspace or createAgent request.
+pub fn plan(r: Registry) -> Plan {
+    let f = r.form
+    if f.projectId.is_empty() == f.workspaceId.is_empty() {
+        return refuse("Select exactly one project or workspace")
+    }
+    let w = Workspace { kind: "existing" }
+    if !f.workspaceId.is_empty() {
+        let .Some(known) = r.workspaces.find({ row => row.id == f.workspaceId }) else {
+            return refuse("Select an active workspace")
+        }
+        if !f.branch.is_empty() || !f.base.is_empty() || f.pr.is_some() {
+            return refuse("A new branch can't be created in an existing workspace")
+        }
+        w.workspaceId = known.id
+        w.cwd = known.cwd
+    } else {
+        let .Some(project) = r.projects.find({ row => row.id == f.projectId }) else {
+            return refuse("Select a registered project")
+        }
+        if f.pr is .Some(number) {
+            if !f.branch.is_empty() || !f.base.is_empty() {
+                return refuse("A pull request's worktree takes its own branch")
+            }
+            if number < 1 || number > 9007199254740991 { return refuse("Invalid pull request number") }
+            w = Workspace { kind: "pr", cwd: project.cwd, number: .Some(number), head: f.prHead.clone() }
+        } else if !f.branch.is_empty() {
+            w = Workspace {
+                kind: "worktree", cwd: project.cwd,
+                branchName: f.branch.clone(), baseBranch: f.base.clone(),
+            }
+        } else {
+            if !f.base.is_empty() { return refuse("A base ref requires a new branch") }
+            w = Workspace { kind: "directory", path: project.cwd }
+        }
+    }
+    if f.provider.is_empty() { return refuse("Select a provider") }
+    if !r.available.contains(f.provider) { return refuse("Provider is unavailable") }
+    let selected = resolve(f.provider, f.model)
+    Plan { workspace: w, provider: selected.provider, model: selected.model, error: selected.error }
+}
+
+@export("kf_dispatch")
+pub fn dispatch(input: [u8], mut output: [u8]) -> i32 {
+    let request = kiteford.read<Registry>(input) ?? { return 0 }
+    kiteford.reply(plan(request), mut output)
+}
+
+// Identifier, provider option and branch are distinct grammars. None accepts
+// leading punctuation. A branch is a ref, never a CLI option or revision range.
+@export("kf_token")
+pub fn token(input: [u8]) -> i32 {
+    if input.len() == 0 || !std.text.is_ascii_alnum(input[0]) { return 0 }
+    let kinds = 7i32
+    for i in 1..input.len() {
+        let c = input[i]
+        if std.text.is_ascii_alnum(c) || c == '-' || c == '_' { continue }
+        if c == ':' { kinds &= 2; continue }
+        if c != '.' && c != '/' { return 0 }
+        kinds &= 6
+        if c == '.' && input[i - 1] == '.' { kinds &= 2 }
+    }
+    let text = std.text.from_utf8_slice(input) ?? { return 0 }
+    if text.ends_with("/") || text.ends_with(".lock") { kinds &= 2 }
+    kinds
+}
+
+test "a selected pull request clears a draft branch and uses its host checkout" {
+    let draft = Draft {
+        form: Form { projectId: "core", provider: "claude/opus", branch: "old", pr: .Some(44), mode: "old" },
+        modes: ["read"], thinking: [], worktree: true, suggested: "new"
+    }
+    let form = prepare(move draft)
+    assert form.mode.is_empty() && form.branch.is_empty()
+    let p = plan(Registry {
+        form, projects: [Location { id: "core", cwd: "/projects/new" }],
+        workspaces: [], available: ["claude/opus"]
+    })
+    assert p.workspace.kind == "pr" && p.workspace.cwd == "/projects/new"
+    assert p.provider == "claude" && p.model == "opus"
+}
+
+test "an existing workspace never accepts a competing branch" {
+    let r = Registry {
+        form: Form { workspaceId: "web", provider: "codex", branch: "new" },
+        projects: [], workspaces: [Location { id: "web", cwd: "/web" }], available: ["codex"]
+    }
+    assert !plan(r).error.is_empty()
+    r.form.branch = ""
+    assert plan(r).workspace.kind == "existing"
+    r.form.projectId = "also"
+    assert !plan(r).error.is_empty()
+}
+
+test "identifier, option and ref grammars stay distinct" {
+    assert token("core-4") == 7
+    assert token("codex/model:latest") == 2
+    assert token("fix/issue-1.1") == 6
+    assert token("fix/../other") == 2
+    assert token("main.lock") == 2
+    assert token("-main") == 0
+}
+
+// SDK vocabulary for a new checkout. Checkout by pull request always carries
+// the forge descriptor, even when the user entered only a PR number.
+@derive(std.Json)
+priv struct PullRequest { kind: str = "change_request", forge: str = "github", number: i64 }
+
+@derive(std.Json)
+priv struct Source {
+    kind: str
+    @std.Json(omit_empty) path: str = ""
+    @std.Json(omit_empty) cwd: str = ""
+    @std.Json(omit_empty) action: str = ""
+    @std.Json(omit_empty) branchName: str = ""
+    @std.Json(omit_empty) baseBranch: str = ""
+    @std.Json(omit_empty) refName: str = ""
+    @std.Json(omit_empty) checkoutSource: Option<PullRequest> = .None
+    @std.Json(omit_empty) githubPrNumber: Option<i64> = .None
+}
+
+@export("kf_workspace_source")
+pub fn source(input: [u8], mut output: [u8]) -> i32 {
+    let w = kiteford.read<Workspace>(input) ?? { return 0 }
+    let result = match w.kind {
+        "directory" => Source { kind: "directory", path: w.path }
+        "worktree" => Source {
+            kind: "worktree", action: "branch-off", cwd: w.cwd,
+            branchName: w.branchName, baseBranch: w.baseBranch,
+        }
+        "pr" => {
+            let .Some(number) = w.number else { return 0 }
+            Source {
+                kind: "worktree", action: "checkout", cwd: w.cwd, refName: w.head,
+                checkoutSource: .Some(PullRequest { number }), githubPrNumber: .Some(number),
+            }
+        }
+        _ => { return 0 }
+    }
+    kiteford.reply(result, mut output)
+}

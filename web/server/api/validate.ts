@@ -4,7 +4,7 @@ import {
   images as validImages,
 } from "../daemon";
 import { AGENT_SYSTEM_PROMPT, HANDOFF_LABEL } from "../agentPrompt";
-import { providerAndModel } from "../rows";
+import { dispatch as planDispatch, token } from "../../.blood/engine";
 
 /** A request body: a JSON object, its fields not yet validated. */
 export type Body = Record<string, unknown>;
@@ -17,26 +17,20 @@ export function text(v: unknown, label: string, max = 12000) {
 }
 export function id(v: unknown) {
   const s = text(v, "identifier", 100);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(s))
+  if (!(token(s) & 1))
     throw new Error("Invalid identifier");
   return s;
 }
 /** Model, thinking option, or run mode: e.g. claude-opus-5-5, gpt-6, codex/gpt-6. */
 export function option(v: unknown, label: string) {
   const s = text(v, label, 100);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/.test(s))
+  if (!(token(s) & 2))
     throw new Error(`Invalid ${label}`);
   return s;
 }
 function ref(v: unknown, label: string) {
   const s = text(v, label, 150);
-  if (
-    !/^[a-zA-Z0-9][a-zA-Z0-9_./-]*$/.test(s) ||
-    s.includes("..") ||
-    s.endsWith("/") ||
-    s.endsWith(".lock")
-  )
-    throw new Error(`Invalid ${label}`);
+  if (!(token(s) & 4)) throw new Error(`Invalid ${label}`);
   return s;
 }
 export const present = (v: unknown) =>
@@ -214,55 +208,32 @@ export function dispatchPlan(
     throw new Error("Select exactly one project or workspace");
   const prompt = text(body.prompt, "prompt");
   const imgs = validImages(body.images);
-  let workspace: DispatchPlan["workspace"];
-  if (hasWorkspace) {
-    const workspaceId = id(body.workspaceId);
-    const w = workspaces.find((w) => w.workspaceId === workspaceId);
-    if (!w) throw new Error("Select an active workspace");
-    if (present(body.branch) || present(body.base) || present(body.pr))
-      throw new Error("A new branch can't be created in an existing workspace");
-    workspace = { kind: "existing", workspaceId, cwd: w.cwd };
-  } else {
-    const project = projects.find((p) => p.projectId === body.projectId);
-    if (!project) throw new Error("Select a registered project");
-    if (present(body.pr)) {
-      if (present(body.branch) || present(body.base))
-        throw new Error("A pull request's worktree takes its own branch");
-      const number = Number(body.pr);
-      if (!Number.isSafeInteger(number) || number <= 0)
-        throw new Error("Invalid pull request number");
-      workspace = {
-        kind: "pr",
-        cwd: project.path,
-        number,
-        ...(present(body.prHead) ? { head: ref(body.prHead, "branch name") } : {}),
-      };
-    } else if (present(body.branch)) {
-      workspace = {
-        kind: "worktree",
-        cwd: project.path,
-        branchName: ref(body.branch, "branch name"),
-        ...(present(body.base)
-          ? { baseBranch: ref(body.base, "base ref") }
-          : {}),
-      };
-    } else {
-      if (present(body.base))
-        throw new Error("A base ref requires a new branch");
-      workspace = { kind: "directory", path: project.path };
-    }
-  }
-  if (!present(body.provider)) throw new Error("Select a provider");
-  if (
-    !providers.some(
-      (p) => p.provider === body.provider && p.status === "available",
-    )
-  )
-    throw new Error("Provider is unavailable");
-  const resolved = providerAndModel(
-    String(body.provider),
-    present(body.model) ? option(body.model, "model") : undefined,
-  );
+  // Type/size checks at the HTTP boundary. Blood matches the selected
+  // registry entry and decides which SDK source the daemon will receive.
+  const pull = present(body.pr) ? Number(body.pr) : undefined;
+  if (pull !== undefined && (!Number.isSafeInteger(pull) || pull <= 0))
+    throw new Error("Invalid pull request number");
+  if (hasProject && typeof body.projectId !== "string") throw new Error("Select a registered project");
+  if (present(body.provider) && typeof body.provider !== "string") throw new Error("Provider is unavailable");
+  const resolved = planDispatch<{
+    workspace: DispatchPlan["workspace"]; provider: string; model: string; error: string;
+  }>({
+    form: {
+      projectId: hasProject ? body.projectId : undefined,
+      workspaceId: hasWorkspace ? id(body.workspaceId) : undefined,
+      branch: present(body.branch) ? ref(body.branch, "branch name") : undefined,
+      base: present(body.base) ? ref(body.base, "base ref") : undefined,
+      pr: pull,
+      prHead: pull && present(body.prHead) ? ref(body.prHead, "branch name") : undefined,
+      provider: present(body.provider) ? body.provider : undefined,
+      model: present(body.model) ? option(body.model, "model") : undefined,
+    },
+    projects: projects.map(p => ({ id: p.projectId, cwd: p.path })),
+    workspaces: workspaces.map(w => ({ id: w.workspaceId, cwd: w.cwd })),
+    available: providers.flatMap(p => p.status === "available" ? [p.provider] : []),
+  });
+  if (resolved.error) throw new Error(resolved.error);
+  const { workspace } = resolved;
   return {
     workspace,
     agent: {

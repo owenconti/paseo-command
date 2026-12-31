@@ -1,0 +1,101 @@
+namespace kiteford.commands
+
+// Cache invalidation happens only in the affected daemon's scope. A suffix
+// colon means a prefix (all history pages), never a glob over other hosts.
+@derive(std.Json)
+pub struct Change {
+    action: str
+    subject: str = ""
+    members: Vec<str> = []
+    unknown: bool = false
+}
+
+priv fn agent(mut keys: Vec<str>, id: str) {
+    keys.push("agent:$id")
+    keys.push("timeline:$id:")
+}
+
+pub fn affected(change: Change) -> Vec<str> {
+    let keys: Vec<str> = []
+    if !change.subject.is_empty() {
+        agent(mut keys, change.subject)
+        keys.push("agents-unarchived")
+    }
+    match change.action {
+        "send" | "stop" | "cancel" | "allow" | "deny" | "respond" => keys.push("permissions")
+        "archive" => { keys.push("agents"); keys.push("permissions") }
+        "mode" | "model" | "thinking" | "feature" => {
+            keys.push("commands:${change.subject}")
+            if change.action == "mode" { keys.push("permissions") }
+        }
+        "read" | "rename" => {}
+        "workspace-rename" => { return ["workspaces"] }
+        "dispatch" => { return ["agents-unarchived", "agents", "workspaces", "permissions"] }
+        "workspace-archive" => {
+            keys = ["workspaces", "agents-unarchived", "agents", "permissions"]
+            if change.unknown {
+                keys.push("agent:")
+                keys.push("timeline:")
+            } else {
+                for id in change.members { agent(mut keys, id) }
+            }
+        }
+        _ => { return [] }
+    }
+    keys
+}
+
+@export("kf_affected")
+pub fn mutation(input: [u8], mut output: [u8]) -> i32 {
+    let request = kiteford.read<Change>(input) ?? { return 0 }
+    kiteford.reply(affected(request), mut output)
+}
+
+// Stop and archive require a fresh agent snapshot. A read can never dismiss
+// a permission. These decisions precede all side effects in the SDK adapter.
+@derive(std.Json)
+pub struct Agent {
+    action: str
+    running: bool = false
+    archived: bool = false
+    bot: bool = false
+    attention: bool = true
+    permission: bool = false
+}
+
+pub fn operation(a: Agent) -> str {
+    match a.action {
+        "stop" => if a.running { "cancel" } else { "skip" }
+        "read" => if a.attention && !a.permission { "clear" } else { "skip" }
+        "archive" => {
+            if a.bot { return "Use Reset HQ to start a new project conversation." }
+            if a.archived { return "This agent is already archived." }
+            if a.running { return "This agent is running. Stop it before archiving it." }
+            "archive"
+        }
+        _ => "Unknown command"
+    }
+}
+
+@export("kf_agent_operation")
+pub fn agent_operation(input: [u8], mut output: [u8]) -> i32 {
+    let request = kiteford.read<Agent>(input) ?? { return 0 }
+    kiteford.reply(operation(request), mut output)
+}
+
+test "a command invalidates only the affected records" {
+    let all = affected(Change { action: "workspace-archive", unknown: true })
+    assert all.contains("timeline:") && all.contains("agents")
+    let specific = affected(Change { action: "workspace-archive", members: ["one", "two"] })
+    assert specific.contains("timeline:one:") && !specific.contains("timeline:")
+    let model = affected(Change { action: "model", subject: "t" })
+    assert !model.contains("permissions") && model.contains("commands:t")
+}
+
+test "a request is never acknowledged by reading it" {
+    assert operation(Agent { action: "read", permission: true }) == "skip"
+    assert operation(Agent { action: "read", attention: false }) == "skip"
+    assert operation(Agent { action: "read" }) == "clear"
+    assert operation(Agent { action: "archive", running: true }) != "archive"
+    assert operation(Agent { action: "archive", bot: true }) != "archive"
+}

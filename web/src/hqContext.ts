@@ -1,3 +1,4 @@
+import { botRoster } from "../.blood/engine";
 import { isArchived, isWorking, shownStatus, type Agent, type Project, type Workspace } from "./types";
 import { projectKey } from "./workspaces";
 
@@ -58,30 +59,40 @@ export function withProjectStatus(
     }
   }
 
-  const others = agents.filter((a) => {
-    if (a.id === id || a.hq) return false;
-    const ws = a.workspaceId ? wsByKey.get(`${a.host ?? ""}|${a.workspaceId}`) : undefined;
-    const pId = a.projectId ?? ws?.projectId;
-    if (!pId) return false;
-    const key = projectKey({ projectId: pId, host: a.host });
-    return monitored.has(key);
+  const workspaceOf = (a: Agent) => a.workspaceId ? wsByKey.get([a.host ?? "", a.workspaceId].join("|")) : undefined;
+  const projectOf = (a: Agent) => {
+    const projectId = a.projectId ?? workspaceOf(a)?.projectId;
+    return projectId ? projectKey({ projectId, host: a.host }) : "";
+  };
+  const pending = new Map<string, string>();
+  for (const p of permissions)
+    if (!pending.has(p.agentId)) pending.set(p.agentId, p.kind || "approval");
+  const targets = [
+    { projectId, host: lead.host, name: projectNames.get(ownKey) },
+    ...(extras?.projects ?? []).filter(p => projectKey(p) !== ownKey),
+  ];
+  const report = botRoster<{
+    total: number;
+    multi: boolean;
+    sessions: { index: number; status: string }[];
+    routes: { index: number; server: string; count: number }[];
+  }>({
+    home: ownKey, host: lead.host || "local", local: extras?.localServerId || "", keys: [...monitored],
+    workers: agents.map(a => ({
+      host: a.host || "local", project: projectOf(a), bot: !!a.hq || a.id === id,
+      working: isWorking(a), archived: isArchived(a), unread: !!a.unread,
+      status: shownStatus(a) || "idle", pending: pending.get(a.id) ?? "",
+    })),
+    targets: targets.map(p => ({
+      host: p.host || "local", project: projectKey(p), online: !!extras?.hostLabels?.get(p.host || "local"),
+    })),
   });
-
-  const multiHost = others.some((a) => (a.host ?? "") !== (lead.host ?? ""));
-  const sessions: SnapshotSession[] = others.slice(0, 40).map((a) => {
-    const pending = permissions.find((p) => p.agentId === a.id);
-    const status = pending
-      ? pending.kind === "question"
-        ? "question"
-        : "awaiting approval"
-      : a.unread
-        ? "unread"
-        : shownStatus(a);
-    const ws = a.workspaceId ? wsByKey.get(`${a.host ?? ""}|${a.workspaceId}`) : undefined;
-    const pId = a.projectId ?? ws?.projectId;
-    const pKey = pId ? projectKey({ projectId: pId, host: a.host }) : undefined;
+  const sessions: SnapshotSession[] = report.sessions.map(({ index, status }) => {
+    const a = agents[index];
+    const ws = workspaceOf(a);
+    const pKey = projectOf(a);
     const projName = pKey && pKey !== ownKey ? projectNames.get(pKey) : undefined;
-    const hostLabel = multiHost
+    const hostLabel = report.multi
       ? a.host
         ? extras?.hostLabels?.get(a.host) || a.hostLabel || a.host
         : "local"
@@ -99,36 +110,21 @@ export function withProjectStatus(
     return row;
   });
 
-  // Host load includes other projects too, even when the roster is truncated. Never expose their names.
-  const running = new Map<string, number>();
-  for (const a of agents) {
-    if (isArchived(a) || !isWorking(a)) continue;
-    const key = a.host || "local";
-    running.set(key, (running.get(key) ?? 0) + 1);
-  }
-  const dispatchTargets = extras?.hostLabels && [
-    { projectId, host: lead.host, name: projectNames.get(ownKey) },
-    ...(extras.projects ?? []).filter((p) => projectKey(p) !== ownKey && monitored.has(projectKey(p))),
-  ].flatMap((p) => {
-    const key = p.host || "local";
-    const label = extras.hostLabels?.get(key);
-    const serverId = p.host || (lead.host ? extras.localServerId : undefined);
-    if (!label || (lead.host && !serverId)) return [];
-    const pk = projectKey(p);
-    return [{
-      label,
-      serverId,
-      projectId: p.projectId,
-      project: p.name?.slice(0, 100),
-      default: pk === ownKey,
-      ...(extras.autoKeys?.has(pk) ? { sameRepo: true } : {}),
-      runningAgents: running.get(key) ?? 0,
-    }];
+  const dispatchTargets = extras?.hostLabels && report.routes.map(({ index, server, count }) => {
+    const p = targets[index];
+    const key = projectKey(p);
+    return {
+      label: extras.hostLabels!.get(p.host || "local"),
+      serverId: server || undefined, projectId: p.projectId,
+      project: p.name?.slice(0, 100), default: key === ownKey,
+      ...(extras.autoKeys?.has(key) ? { sameRepo: true } : {}),
+      runningAgents: count,
+    };
   });
 
   const data = JSON.stringify({
     dispatchTargets,
-    total: others.length,
+    total: report.total,
     sessions,
     ...(extras?.createAgentLabels ? {
       createAgentLabels: extras.createAgentLabels,

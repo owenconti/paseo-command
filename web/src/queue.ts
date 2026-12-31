@@ -1,3 +1,4 @@
+import { neverDelivered as neverDeliveredStatus, queueClaim, queueNext, queueWait, settle as settleReceipt } from "../.blood/engine";
 import { nativeEvents, postNative } from "./worldBridge";
 import { agentExcluded } from "./activeAgents";
 import { UNKNOWN_AGENT_DESTINATION } from "./agentIdentity";
@@ -324,7 +325,7 @@ export class PendingReceiptError extends Error {
  * error, network errors and timeouts, may have been delivered.
  */
 export function neverDelivered(e: unknown) {
-  return e instanceof ApiError && [403, 404, 405, 415, 503].includes(e.status);
+  return e instanceof ApiError && neverDeliveredStatus(e.status);
 }
 
 export type Outcome = "sent" | "retry" | "uncertain";
@@ -404,6 +405,15 @@ const token = (q: Queued) =>
   ]);
 const knownDestination = (item: Queued, agentId: string) =>
   !item.destinationUnknown && item.target === agentId;
+function describe(q: Queued, agentId: string) {
+  return {
+    sending: !!q.sending, local_flight: inFlight.has(q.id), uncertain: !!q.uncertain,
+    missing_images: missingImages(q), images_lost: !!q.imagesLost, error: !!q.error,
+    pending_receipt: !!q.pendingReceipt, known: knownDestination(q, agentId),
+  };
+}
+type Claim = "send" | "new" | "wait" | "unknown" | "images" | "pending";
+
 /** The daemon holds an unresolved receipt for this ID: replaying it can't help. */
 const PENDING_RECEIPT = /outcome[_ ]unknown/i;
 
@@ -429,17 +439,11 @@ export class QueueRunner {
   }
   private waiting(agentId: string) {
     const last = readStore<number>(sentKey(agentId), 0);
-    if (!last) return false;
-    return (
-      (this.seenRunning.get(agentId) ?? 0) <= last && this.now() - last < GRACE
-    );
+    return queueWait(last, this.seenRunning.get(agentId) ?? 0, this.now(), GRACE);
   }
   /** At most every 5s per agent and kind of check. */
   private due(key: string) {
-    const last = this.checked.get(key) ?? -Infinity;
-    if (this.now() - last < 5000) return false;
-    this.checked.set(key, this.now());
-    return true;
+    return this.now() - (this.checked.get(key) ?? -Infinity) >= 5000;
   }
   /** Runs one pass. `ready`: the agent can take a new turn now. Resolves when
    * every send it started has settled. */
@@ -463,24 +467,22 @@ export class QueueRunner {
           ),
         );
       };
-      // Outcomes not yet saved come first; then sends nobody is making, and
-      // possibly-sent messages, whatever the agent is doing.
-      // (The lost-image check settles once per message, so it can't starve
-      // the rest; recovery repeats while a message may have been sent.)
-      if (pending.length) run(() => this.resettle(a, pending));
-      else if (
-        queue.some((q) => missingImages(q) && !q.imagesLost && !q.sending) &&
-        this.due(`lost:${a.id}`)
-      )
+      const images = "lost:" + a.id;
+      const receipts = "recover:" + a.id;
+      const action = queueNext<"settle" | "images" | "recover" | "send" | "wait">({
+        pending: pending.length > 0,
+        messages: queue.map(q => describe(q, a.id)),
+        check_images: this.due(images), check_receipts: this.due(receipts),
+        ready: ready(a), waiting: this.waiting(a.id),
+      });
+      if (action === "settle") run(() => this.resettle(a, pending));
+      else if (action === "images") {
+        this.checked.set(images, this.now());
         run(() => this.sweep(a.id));
-      else if (
-        queue.some((q) => (q.sending && !inFlight.has(q.id)) || q.uncertain) &&
-        this.due(`recover:${a.id}`)
-      )
+      } else if (action === "recover") {
+        this.checked.set(receipts, this.now());
         run(() => this.recover(a));
-      else if (!ready(a)) continue;
-      else if (!queue[0].error && !queue[0].sending && !this.waiting(a.id))
-        run(() => this.sendHead(a));
+      } else if (action === "send") run(() => this.sendHead(a));
     }
     return Promise.all(runs).then(() => {});
   }
@@ -567,8 +569,11 @@ export class QueueRunner {
       // Another tab may have sent (or the user taken) it meanwhile.
       const [head, ...rest] = readQueue(agent.id);
       if (deliveryPaused || agentExcluded(agent)) return;
-      if (!head || head.error || head.sending || this.waiting(agent.id)) return;
-      if (!knownDestination(head, agent.id)) {
+      if (!head) return;
+      const action = queueClaim<Claim>({
+        message: describe(head, agent.id), manual: false, as_new: false, waiting: this.waiting(agent.id),
+      });
+      if (action === "unknown") {
         writeQueue(agent.id, [
           {
             ...head,
@@ -580,7 +585,7 @@ export class QueueRunner {
         ]);
         return;
       }
-      if (missingImages(head)) {
+      if (action === "images") {
         if (await tabAlive(head.owner)) return; // That tab will send it.
         writeQueue(agent.id, [
           { ...head, imagesLost: true, error: lostError(head.images!) },
@@ -588,7 +593,7 @@ export class QueueRunner {
         ]);
         return;
       }
-      return this.claim(agent.id, head, rest);
+      if (action === "send") return this.claim(agent.id, head, rest);
     });
     if (claimed) await this.send(agent, claimed);
   }
@@ -668,21 +673,24 @@ export class QueueRunner {
       const all = readQueue(agent.id);
       const current = all.find((q) => q.id === item.id);
       const rest = all.filter((q) => q.id !== item.id);
-      if (outcome === "sent") {
-        applied = !!current;
-        if (current) writeQueue(agent.id, rest);
+      const action = settleReceipt<"ignore" | "remove" | "failed" | "retry" | "pending" | "uncertain">({
+        outcome, same_message: !!current && current.messageId === item.messageId,
+        same_claim: !!current && token(current) === token(item),
+        pending: PENDING_RECEIPT.test(why), failures, maximum: ATTEMPTS,
+      });
+      if (action === "ignore") return;
+      applied = true;
+      if (action === "remove") {
+        writeQueue(agent.id, rest);
         return;
       }
-      // Only our own claim, untouched since (not one another tab has made).
-      if (!current || token(current) !== token(item)) return;
-      applied = true;
       const settled: Queued =
-        outcome === "retry"
+        action === "retry" || action === "failed"
           ? {
               ...item,
               sending: undefined,
               failures,
-              ...(failures >= ATTEMPTS
+              ...(action === "failed"
                 ? { error: `Couldn't send: ${why}` }
                 : {}),
             }
@@ -690,7 +698,7 @@ export class QueueRunner {
               ...item,
               sending: undefined,
               uncertain: true,
-              ...(PENDING_RECEIPT.test(why)
+              ...(action === "pending"
                 ? { pendingReceipt: true, error: pendingError }
                 : { error: maybeSent(why, dedupes(agent)) }),
             };
@@ -739,15 +747,17 @@ export class QueueRunner {
       if (deliveryPaused || agentExcluded(agent)) return;
       const all = readQueue(agent.id);
       const item = all.find((q) => q.id === id);
-      if (!item || item.sending) return undefined;
-      if (!knownDestination(item, agent.id) && !asNew)
-        throw new Error(UNKNOWN_AGENT_DESTINATION);
-      if (missingImages(item) && !asNew)
-        throw new MissingImagesError(item.images!);
-      if (item.pendingReceipt && !asNew) throw new PendingReceiptError();
+      if (!item) return;
+      const action = queueClaim<Claim>({
+        message: describe(item, agent.id), manual: true, as_new: asNew, waiting: false,
+      });
+      if (action === "wait") return;
+      if (action === "unknown") throw new Error(UNKNOWN_AGENT_DESTINATION);
+      if (action === "images") throw new MissingImagesError(item.images!);
+      if (action === "pending") throw new PendingReceiptError();
       return this.claim(
         agent.id,
-        asNew
+        action === "new"
           ? {
               ...item,
               destinationUnknown: undefined,

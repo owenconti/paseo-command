@@ -1,0 +1,122 @@
+namespace kiteford.projects
+
+@derive(std.Json)
+pub struct Checkout { host: str, cwd: str }
+
+@derive(std.Json)
+pub struct Project { host: str, id: str, path: str }
+
+@derive(std.Json)
+pub struct Agent { host: str, cwd: str, id: str, project: str }
+
+@derive(std.Json)
+pub struct Directory {
+    workspaces: Vec<Checkout>
+    projects: Vec<Project>
+    agents: Vec<Agent>
+}
+
+@derive(std.Json)
+pub struct Extra {
+    agent: u64
+    project: u64
+    local: bool
+    id: str
+    name: str
+}
+
+// Legacy unregistered local checkouts are synthetic places. They do not replace
+// or reorder any registered workspace. Keep the stable ID used by saved tabs.
+pub fn extras(data: Directory) -> Vec<Extra> {
+    let occupied = Set.new<str>()
+    for ws in data.workspaces { let _ = occupied.insert("${ws.host}\0${ws.cwd}") }
+    let indices: Vec<u64> = []
+    for i in 0..data.agents.len() { indices.push(i) }
+    indices.sort_by { a, b => data.agents[a].id.cmp(data.agents[b].id) }
+    let out: Vec<Extra> = []
+    for i in indices {
+        let a = data.agents[i]
+        let key = "${a.host}\0${a.cwd}"
+        if occupied.contains(key) { continue }
+        let .Some(index) = data.projects.find_index({ p =>
+            p.host == a.host && (p.id == a.project || p.path == a.cwd || a.cwd.starts_with("${p.path}/"))
+        }) else { continue }
+        let _ = occupied.insert(key)
+        let parts = a.cwd.split("/")
+        let name = parts.pop() ?? ""
+        out.push(Extra {
+            agent: i, project: index, local: a.cwd == data.projects[index].path,
+            id: "local_${a.host}${a.cwd}",
+            name: if name.is_empty() { "Local checkout" } else { name },
+        })
+    }
+    out.sort_by { a, b =>
+        let left = data.agents[a.agent]
+        let right = data.agents[b.agent]
+        if left.host == right.host { left.cwd.cmp(right.cwd) } else { left.host.cmp(right.host) }
+    }
+    out
+}
+
+@export("kf_checkouts")
+pub fn checkouts(input: [u8], mut output: [u8]) -> i32 {
+    let data = kiteford.read<Directory>(input) ?? { return 0 }
+    kiteford.reply(extras(data), mut output)
+}
+
+@derive(std.Json)
+pub struct Repository { key: str, repo: str }
+
+@derive(std.Json)
+pub struct Links {
+    home: str
+    projects: Vec<str>
+    repositories: Vec<Repository>
+    linked: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Scope { automatic: Vec<str>, explicit: Vec<str> }
+
+// A bot follows the same remote across hosts. Explicit links are retained
+// when the machine is temporarily offline, independent of repo discovery.
+pub fn collect_links(links: Links) -> Scope {
+    let repos = Map.new<str, str>()
+    for row in links.repositories {
+        if !row.repo.is_empty() && !repos.contains(row.key) {
+            repos.insert(row.key.clone(), row.repo.clone())
+        }
+    }
+    let home = repos.get(links.home) ?? ""
+    let out = Scope { automatic: [], explicit: [] }
+    if !home.is_empty() {
+        for key in links.projects {
+            if key != links.home && (repos.get(key) ?? "") == home { out.automatic.push(key.clone()) }
+        }
+    }
+    for key in links.linked {
+        if !key.is_empty() && key != links.home { out.explicit.push(key.clone()) }
+    }
+    out
+}
+
+@export("kf_scope")
+pub fn monitored(input: [u8], mut output: [u8]) -> i32 {
+    let links = kiteford.read<Links>(input) ?? { return 0 }
+    kiteford.reply(collect_links(links), mut output)
+}
+
+test "identical paths on two hosts remain independent" {
+    let data = Directory {
+        workspaces: [Checkout { host: "lab", cwd: "/src" }],
+        projects: [Project { host: "", id: "repo", path: "/src" }],
+        agents: [
+            Agent { id: "b", host: "", project: "repo", cwd: "/src" },
+            Agent { id: "a", host: "", project: "repo", cwd: "/src" },
+            Agent { id: "c", host: "lab", project: "repo", cwd: "/src" },
+        ],
+    }
+    let result = extras(data)
+    assert result.len() == 1 && result[0].agent == 1
+    assert result[0].local && result[0].name == "src"
+}

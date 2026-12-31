@@ -1,3 +1,4 @@
+import { providerChoice } from "../.blood/engine";
 /**
  * The daemon's SDK records, shaped into the rows the browser has always
  * received (the shapes the CLI's `--json` listings used to produce), so the
@@ -278,11 +279,7 @@ export function inspectOf(agent: Loose<PaseoAgent>) {
 
 /** The `--provider claude/opus` shorthand, as `paseo run` resolves it. */
 export function providerAndModel(provider: string, model?: string) {
-  const slash = provider.indexOf("/");
-  if (slash === -1) return { provider, model };
-  const p = provider.slice(0, slash),
-    m = provider.slice(slash + 1);
-  if (!p || !m) throw new Error("Invalid provider");
-  if (model && model !== m) throw new Error("Conflicting model values");
-  return { provider: p, model: m };
+  const choice = providerChoice<{ provider: string; model: string; error: string }>({ provider, model });
+  if (choice.error) throw new Error(choice.error);
+  return { provider: choice.provider, model: choice.model || model };
 }
