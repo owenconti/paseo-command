@@ -138,7 +138,7 @@ priv fn language(filename: str) -> Language {
         "cpp" | "hpp" => Language { name: "C++" }
         "m" => Language { name: "Objective-C" }
         "dockerfile" => Language { name: "Dockerfile" }
-        "blood" => Language { name: "Blood" }
+        "blood" => Language { name: "Blood", id: "blood", group: "blood" }
         _ => Language { name: "" }
     }
 }

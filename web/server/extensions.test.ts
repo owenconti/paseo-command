@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -24,7 +24,7 @@ function scratch(t: TestContext) {
 
 // A local implementation of the public plugin contract. No daemon, login or
 // plugin installation. The fake checks permissions and both wire schemas.
-function mount(t: TestContext, plugin: (s: PluginServerContext) => void | (() => void), dataDir = scratch(t)) {
+function mount(t: TestContext, plugin: (s: PluginServerContext) => void | (() => void), dataDir = scratch(t), workspace?: string) {
   const methods = new Map<string, (input: unknown) => Promise<unknown>>();
   let open: ((input: { request: PluginSessionOpenRequest }) => Promise<PluginSessionOpenRequest | undefined>) | undefined;
   const dispose = plugin({
@@ -33,7 +33,7 @@ function mount(t: TestContext, plugin: (s: PluginServerContext) => void | (() =>
       fn: (body: unknown, context: unknown) => Promise<unknown>) {
       assert.deepEqual(permissions, ["daemon.manage"]);
       methods.set(name, async body => output.parse(await fn(input.parse(body), {
-        account: { id: "owner" }, paseo: { workspaces: { list: async () => ({ entries: [], pageInfo: {} }) } },
+        account: { id: "owner" }, paseo: { workspaces: { list: async () => ({ entries: workspace ? [{ workspaceDirectory: workspace }] : [], pageInfo: {} }) } },
       })));
     },
     addHook(name: string, fn: typeof open) { assert.equal(name, "agent.open.before"); open = fn; },
@@ -191,4 +191,68 @@ test("an isolated fake language server allows reads only for returned definition
   const waiting = session.poll(1, 5000);
   session.close();
   assert.equal((await waiting).alive, false);
+});
+
+test("the private language plugin resolves a real Blood definition over an isolated fake workspace", async t => {
+  const cwd = scratch(t);
+  const home = scratch(t);
+  const plugin = mount(t, languages, scratch(t), cwd);
+  const installed = join(homedir(), ".blood/bin/blood");
+  const source = "namespace example\npub fn twice(n: i32) -> i32 { n * 2 }\npub fn four() -> i32 { twice(2) }\n";
+  const main = join(cwd, "src", "main.blood");
+  mkdirSync(join(cwd, "src"));
+  writeFileSync(join(cwd, "package.blood"), 'Package { name: "example" }\n');
+  writeFileSync(main, source);
+  // Only the language server subprocess sees this temporary HOME. Its
+  // compiler, source folder and all cache writes are separate from user work.
+  const tool = process.env.BLOOD_BIN || (existsSync(installed) ? installed :
+    (await executable("blood", cwd)).program);
+  mkdirSync(join(home, ".blood/bin"), { recursive: true });
+  symlinkSync(realpathSync(tool), join(home, ".blood/bin/blood"));
+  const saved = process.env;
+  let session: string;
+  try {
+    process.env = { HOME: home, PATH: "/usr/bin:/bin" };
+    const ready = await plugin.invoke("", "lsp.start", { cwd, group: "blood" }) as { session: string };
+    session = ready.session;
+  } finally {
+    process.env = saved;
+  }
+  const uri = pathToFileURL(main).href;
+  let after = 0;
+  const send = async (messages: object[]) => plugin.invoke("", "lsp.send", {
+    session, messages: messages.map(m => JSON.stringify({ jsonrpc: "2.0", ...m })),
+  });
+  const response = async (id: number) => {
+    const end = Date.now() + 10_000;
+    while (Date.now() < end) {
+      const result = await plugin.invoke("", "lsp.poll", { session, after, waitMs: 1000 }) as {
+        alive: boolean; messages: { seq: number; text: string }[];
+      };
+      for (const entry of result.messages) {
+        after = entry.seq;
+        const body = JSON.parse(entry.text);
+        if (body.id === id) return body.result;
+      }
+      assert.equal(result.alive, true, "Blood language server stopped");
+    }
+    assert.fail("No language server response");
+  };
+  await send([{ id: 1, method: "initialize", params: { processId: null, rootUri: pathToFileURL(cwd).href, capabilities: {} } }]);
+  const init = await response(1);
+  assert.equal(init.serverInfo.name, "blood");
+  assert.equal(init.capabilities.definitionProvider, true);
+  await send([
+    { method: "initialized", params: {} },
+    { method: "textDocument/didOpen", params: { textDocument: { uri, languageId: "blood", version: 1, text: source } } },
+    { id: 2, method: "textDocument/definition", params: { textDocument: { uri }, position: { line: 2, character: 25 } } },
+  ]);
+  const target = await response(2);
+  assert.equal(target.uri, uri);
+  assert.equal(target.range.start.line, 1);
+  assert.deepEqual(await plugin.invoke("", "lsp.read", { session, uri }), { text: source });
+  await send([{ id: 3, method: "shutdown", params: {} }]);
+  await response(3);
+  await send([{ method: "exit", params: {} }]);
+  assert.deepEqual(await plugin.invoke("", "lsp.stop", { session }), { stopped: true });
 });

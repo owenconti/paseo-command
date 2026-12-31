@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, sep } from "node:path";
 import { defineRpc } from "@getpaseo/plugin";
 import { spawnProcess, type PluginHandlerContext, type PluginServerContext } from "@getpaseo/plugin/server";
@@ -21,6 +22,7 @@ export const commands = {
   ruby: ["ruby-lsp"],
   swift: ["sourcekit-lsp"],
   vue: ["vue-language-server", "--stdio"],
+  blood: ["blood", "lsp"],
 };
 const group = z.enum(Object.keys(commands) as [keyof typeof commands, ...(keyof typeof commands)[]]);
 const owner = ["daemon.manage"] as const;
@@ -49,6 +51,8 @@ async function project(cwd: string, { paseo }: PluginHandlerContext) {
 // relative search paths and project-local executables, including symlinks.
 export async function executable(name: string, cwd: string, path = process.env.PATH ?? "") {
   const search = path.split(delimiter).filter(isAbsolute);
+  // The default Blood installer does not require the user to change PATH.
+  if (name === "blood") search.push(join(homedir(), ".blood", "bin"));
   const folders: string[] = [];
   let program: string | undefined;
   for (const dir of search) {

@@ -74,7 +74,7 @@ Replace `status --json` with `--help` to explore the included CLI. If Kiteford i
 | Move conversations | Reviewed moves of Git changes and recent conversation history |
 | Host load | CPU and memory usage when choosing a destination |
 
-The included memory store is local to this Mac. A separate Paseo installation can continue to use its own shared-memory plugin. Code navigation uses tools on your PATH, such as `typescript-language-server`, `pyright-langserver`, `gopls` and `rust-analyzer`. Open trusted projects when running language servers.
+The included memory store is local to this Mac. A separate Paseo installation can continue to use its own shared-memory plugin. Code navigation uses tools on your PATH, such as `typescript-language-server`, `pyright-langserver`, `gopls` and `rust-analyzer`. If you have Blood installed, it uses `blood lsp` for hover and go to definition in `.blood` files. Open trusted projects when running language servers.
 
 ## Optional integrations
 

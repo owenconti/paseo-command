@@ -39,7 +39,7 @@ export const LSP = {
   maxPayload: 8 * 1024 * 1024 + 1024,
 };
 
-export const SERVER_GROUPS = ["typescript", "php", "python", "go", "rust", "css", "html", "json", "yaml", "lua", "ruby", "swift", "vue"] as const;
+export const SERVER_GROUPS = ["typescript", "php", "python", "go", "rust", "css", "html", "json", "yaml", "lua", "ruby", "swift", "vue", "blood"] as const;
 
 type Invoke = (ws: Workspace, method: string, input: unknown) => Promise<unknown>;
 /** How the plugin is called; tests replace it with a fake plugin. */

@@ -5,7 +5,7 @@ import { language } from "../../.blood/engine";
  */
 
 /** A server group of the `language-servers` plugin (its `SERVER_GROUPS`). */
-export type ServerGroup = "typescript" | "php" | "python" | "go" | "rust" | "css" | "html" | "json" | "yaml" | "lua" | "ruby" | "swift" | "vue";
+export type ServerGroup = "typescript" | "php" | "python" | "go" | "rust" | "css" | "html" | "json" | "yaml" | "lua" | "ruby" | "swift" | "vue" | "blood";
 
 /** A file's language: CodeMirror's name for it (`@codemirror/language-data`), and the LSP id and server group, when one serves it. */
 export type FileLanguage = { name: string; lsp?: { id: string; group: ServerGroup } };

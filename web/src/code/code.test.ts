@@ -87,7 +87,7 @@ test("Blood syntax uses the same Unicode-aware lexer in the editor and replies",
   const { highlight } = await import("../highlight");
   const { EditorState } = await import("@codemirror/state");
   const { syntaxTree } = await import("@codemirror/language");
-  assert.deepEqual(languageOf("src/main.blood"), { name: "Blood" });
+  assert.deepEqual(languageOf("src/main.blood"), { name: "Blood", lsp: { group: "blood", id: "blood" } });
   const source = 'namespace app\n@derive(Copy)\npub struct Message { text: str }\nlet s = """🪁\n// still text""" // note\n';
   const tokens = highlight(source, "blood");
   assert.equal(tokens.map(t => t.text).join(""), source);
