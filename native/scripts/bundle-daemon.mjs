@@ -20,6 +20,9 @@ const json = path => JSON.parse(readFileSync(path, "utf8"));
 const manifest = json(join(runtime, "package.json"));
 const lock = json(join(runtime, "package-lock.json"));
 const version = manifest.dependencies["@getpaseo/cli"];
+const web = json(join(native, "../web/package.json"));
+if (web.dependencies["@getpaseo/client"] !== version || web.devDependencies["@getpaseo/plugin"] !== version)
+  throw new Error("Build the client, plugin API and private daemon against the same Paseo version.");
 for (const [path, record] of Object.entries(lock.packages)) {
   if (path && (!record.resolved?.startsWith("https://registry.npmjs.org/") || !record.integrity?.startsWith("sha512-")))
     throw new Error("Expected a pinned npm package with integrity for " + path);
@@ -85,6 +88,23 @@ for (const [id, extra] of Object.entries(extensions)) {
     content.set(destination, bytes);
   }
 }
+// The runtime also redistributes native libraries and SDKs whose npm
+// tarballs link to upstream licenses without shipping those files.
+const licenses = {
+  "@esbuild/darwin-arm64": ["node_modules/esbuild/LICENSE.md"],
+  "@opencode-ai/sdk": ["licenses/opencode.txt"],
+  "@opencode/client": ["licenses/opencode.txt"],
+  "@opencode/protocol": ["licenses/opencode.txt"],
+  "@opencode/schema": ["licenses/opencode.txt"],
+  "sherpa-onnx-node": ["licenses/sherpa-onnx.txt"],
+  "sherpa-onnx-darwin-arm64": ["licenses/sherpa-onnx.txt", "licenses/onnxruntime.txt", "licenses/onnxruntime-notices.txt"],
+};
+for (const file of new Set(Object.values(licenses).flat())) {
+  if (!file.startsWith("licenses/")) continue;
+  const bytes = readFileSync(join(native, "../licenses/runtime", basename(file)));
+  hash.update(file).update(bytes);
+  content.set(file, bytes);
+}
 const build = hash.digest("hex");
 const previous = join(target, "lock.sha256");
 if (release || !(existsSync(previous) && readFileSync(previous, "utf8") === build && existsSync(copy))) {
@@ -101,9 +121,13 @@ if (release || !(existsSync(previous) && readFileSync(previous, "utf8") === buil
       if (!path || !existsSync(join(stage, path, "package.json"))) continue;
       const info = json(join(stage, path, "package.json"));
       if (info.version !== row.version) throw new Error("Unexpected dependency version in " + path);
-      const notices = readdirSync(join(stage, path)).filter(name => /^(licen[cs]e|copying|notice|copyright|readme)/i.test(name));
-      packages.push({ name: info.name, version: info.version, license: info.license, source: row.resolved,
-        notices: notices.map(name => join(path, name)) });
+      const notices = readdirSync(join(stage, path)).filter(name => /^(licen[cs]e|copying|notice|copyright)/i.test(name))
+        .map(name => join(path, name));
+      if (info.name === "cookie-signature") notices.push(join(path, "Readme.md"));
+      if (Object.hasOwn(licenses, info.name)) notices.push(...licenses[info.name]);
+      if (!notices.length || notices.some(file => !existsSync(join(stage, file))))
+        throw new Error("Check license files for " + info.name);
+      packages.push({ name: info.name, version: info.version, license: info.license, source: row.resolved, notices });
     }
     writeFileSync(join(stage, "notices.json"), JSON.stringify(packages, null, 2) + "\n");
     cpSync(join(native, "../licenses/paseo.txt"), join(stage, "LICENSE-Paseo"));
@@ -129,7 +153,7 @@ for (const file of [
   "@esbuild/darwin-arm64/bin/esbuild", "sherpa-onnx-darwin-arm64/sherpa-onnx.node",
 ]) if (!existsSync(join(copy, file))) throw new Error("Missing daemon dependency " + file);
 for (const [name, bytes] of content)
-  if (!readFileSync(join(target, name)).equals(bytes)) throw new Error("Unexpected plugin content " + name);
+  if (!readFileSync(join(target, name)).equals(bytes)) throw new Error("Unexpected runtime content " + name);
 if (existsSync(join(copy, "@anthropic-ai/claude-agent-sdk-darwin-arm64")))
   throw new Error("A provider CLI was included. Check npm's optional dependency settings.");
 console.log("Paseo daemon " + version + " ready for signing.");

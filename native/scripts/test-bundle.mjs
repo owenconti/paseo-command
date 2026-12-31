@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { verifyEngine } from './verify-engine.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -15,14 +16,28 @@ const flavours = [
   { flavour: 'release', dir: 'native/release/Paseo Command.app', id: 'io.github.owenconti.paseo-command', name: 'Kiteford', port: '4310' },
 ];
 
+const requireRelease = process.argv.includes('--release');
 let checked = 0;
 const failures = [];
 for (const f of flavours) {
+  if (requireRelease && f.flavour !== 'release') continue;
   const app = join(root, f.dir);
-  if (!existsSync(app)) { console.log(`skip ${f.dir}: not built`); continue; }
+  if (!existsSync(app)) {
+    if (requireRelease) throw new Error('Missing release app');
+    console.log('skip ' + f.dir + ': not built'); continue;
+  }
   const key = k => { try { return run('/usr/libexec/PlistBuddy', ['-c', `Print :${k}`, join(app, 'Contents/Info.plist')]); } catch { return '<missing>'; } };
   // An app from before the flavours (the old checkout app) is not one of these bundles.
-  if (key('PaseoCommandFlavor') === '<missing>') { console.log(`skip ${f.dir}: no PaseoCommandFlavor (an older build)`); continue; }
+  if (!requireRelease && key('PaseoCommandFlavor') === '<missing>') {
+    console.log('skip ' + f.dir + ': no PaseoCommandFlavor (an older build)'); continue;
+  }
+  // An old published release can coexist with a current Dev app in the same
+  // checkout. Its original artifact predates the private runtime. The release
+  // pipeline always checks its new artifact in strict mode below.
+  if (!requireRelease && f.flavour === 'release' && key('CFBundleName') === 'Paseo Command' &&
+      Number(key('CFBundleVersion')) < Number(run('git', ['-C', root, 'rev-list', '--count', 'HEAD']))) {
+    console.log('skip ' + f.dir + ': archived pre-Kiteford release'); continue;
+  }
   const check = (label, ok, detail = '') => { if (!ok) failures.push(`${f.dir}: ${label} ${detail}`.trim()); };
   const res = join(app, 'Contents/Resources');
   const node = join(res, 'node/node');
@@ -34,10 +49,11 @@ for (const f of flavours) {
   }
   const engineFile = join(res, 'blood/engine.wasm');
   if (existsSync(engineFile)) {
-    const module = new WebAssembly.Module(readFileSync(engineFile));
-    const symbols = WebAssembly.Module.exports(module).map(e => e.name);
-    check('Blood desktop entry points', ['kf_startup', 'kf_shortcut', 'kf_server_owner', 'kn_vt_filter', 'kn_vt_reply'].every(name => symbols.includes(name)));
-    check('Blood has no host imports', WebAssembly.Module.imports(module).length === 0);
+    const bytes = readFileSync(engineFile);
+    if (requireRelease)
+      check('the bundled engine is the one just built', bytes.equals(readFileSync(join(root, 'blood/target/engine.wasm'))));
+    try { verifyEngine(engineFile, join(res, 'ui'), join(res, 'server')); }
+    catch (error) { check('all four hosts use one Blood program', false, error.message); }
   } else check('Blood desktop engine is bundled', false);
   check('server.mjs', existsSync(join(res, 'server/server.mjs')));
   // Headless mode's command-line tool and what it runs (web/server/headless.ts).
@@ -75,6 +91,24 @@ for (const f of flavours) {
     check('the user command selects this app’s home, even when another home is set', own.localDaemon === 'stopped' &&
       own.configuredListen === '127.0.0.1:0' && own.desktopManaged === false && own.pid === null);
     check('supervisor entrypoint', existsSync(join(runtime, 'node_modules/@getpaseo/server/dist/scripts/supervisor-entrypoint.js')));
+    check('worker entrypoint', existsSync(join(runtime, 'node_modules/@getpaseo/server/dist/server/server/daemon-worker.js')));
+    // Load the server's startup dependency graph, without calling its factory
+    // or opening a listener. Verify the actual runtime's interpretation of
+    // our private configuration, including a random loopback port.
+    const startup = isolated(node, ['--input-type=module', '-e', [
+      'import { pathToFileURL } from "node:url";',
+      'import { readFileSync } from "node:fs";',
+      'const base = pathToFileURL(process.argv[1] + "/node_modules/@getpaseo/server/dist/server/server/");',
+      'const { createPaseoDaemon, parseListenString } = await import(new URL("bootstrap.js", base));',
+      'const { resolveConfigFromPersisted } = await import(new URL("config.js", base));',
+      'const data = JSON.parse(readFileSync(process.argv[2] + "/config.json", "utf8"));',
+      'const config = resolveConfigFromPersisted(process.argv[2], data, {env: {}});',
+      'const listen = parseListenString(config.listen);',
+      'if (typeof createPaseoDaemon !== "function" || config.relayEnabled || config.pluginsEnabled ||',
+      '    listen.type !== "tcp" || listen.host !== "127.0.0.1" || listen.port !== 0) process.exit(1);',
+      'console.log("ok");',
+    ].join(" "), runtime, home]);
+    check('offline daemon startup dependencies and private listener configuration', startup === 'ok');
     // Compile, without installing or activating anything, exactly as the
     // shipped daemon would. Nothing can resolve through the checkout's web/.
     const compiled = isolated(node, ['--input-type=module', '-e', [

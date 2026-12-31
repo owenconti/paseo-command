@@ -38,9 +38,6 @@ for (const pin of json('native/Package.resolved').pins) {
   const texts = readdirSync(dir, { withFileTypes: true })
     .filter(file => file.isFile() && isNotice(file.name))
     .map(file => ({ file: file.name, text: read(join(dir, file.name)) }));
-  // fastdom and strictdom distribute their MIT text in README.md rather than a separate LICENSE.
-  if (!texts.length && ['fastdom', 'strictdom'].includes(pkg.name))
-    texts = [{ file: 'README.md (License)', text: read(join(dir, 'README.md')).split('## License')[1].trim() }];
   if (!texts.length) throw new Error(`No license text for ${pin.identity}`);
   entries.push({ name: `${pin.identity} ${pin.state.version}`, license: ['swiftterm', 'sparkle'].includes(pin.identity) ? 'MIT' : 'Apache-2.0', texts });
 }
@@ -65,12 +62,14 @@ replace them. This inventory includes installed web runtime dependencies, resolv
 Swift packages, the Blood standard library, Node and fonts for this build platform.
 The signed Mac bundle also contains the standalone daemon in Resources/daemon.
 Its notices.json lists package versions, sources and license files shipped there.
+Supplemental texts for the OpenCode SDK, sherpa-onnx and Microsoft ONNX Runtime
+are in licenses/runtime/ and Resources/daemon/licenses/ in the app.
 The complete Blood toolchain notices are in licenses/blood/ and Resources/blood/. Optional binaries for
 other platforms and development-only packages are not bundled in this inventory;
 their distributions supply their own notices.
 
 Regenerate with \`node scripts/third-party-notices.mjs\` after installing dependencies
-and building the native target. Paseo's npm packages omit the full license text. The
+and building the native target. Some npm packages omit the full license text. The
 Apache-2.0 license is retained from the matching upstream v0.23.2 release:
 https://github.com/getpaseo/paseo/blob/v0.23.2/LICENSE (also \`licenses/paseo.txt\`).
 

@@ -53,6 +53,7 @@ cd "$here"
 [ -f "$root/web/dist/index.html" ] || { echo "Missing web/dist: run npm run app:build first." >&2; exit 1; }
 [ -f "$root/web/dist-server/server.mjs" ] && [ -f "$root/web/dist-server/headless.mjs" ] || { echo "Missing web/dist-server/server.mjs or headless.mjs: run npm run app:bundle-server first." >&2; exit 1; }
 node "$root/scripts/blood.mjs"
+node scripts/verify-engine.mjs
 node scripts/theme.mjs --check
 swift build -c "$config"
 bin=$(swift build -c "$config" --show-bin-path)

@@ -254,6 +254,8 @@ async function main(original, tmp) {
   const bundle = spawnSync('sh', ['native/scripts/bundle.sh', '--release', ...(unsigned ? ['--unsigned'] : [])], { cwd: root, stdio: 'inherit' });
   if (bundle.status !== 0) throw new Error('The release build failed (see above). If it asks for it, run npm run release:setup first.');
   const app = join(releaseDir, 'Paseo Command.app');
+  // Catch a broken standalone install before submitting anything to Apple.
+  out(process.execPath, ['native/scripts/test-bundle.mjs', '--release'], { stdio: 'inherit' });
 
   const assess = (path) => {
     const result = spawnSync('spctl', ['--assess', '--type', 'execute', '-vv', path], { encoding: 'utf8' });

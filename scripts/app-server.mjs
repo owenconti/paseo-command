@@ -27,7 +27,10 @@ function sourcesStamp() {
       for (const name of readdirSync(path)) if (name !== 'node_modules' && !name.includes('.test.')) visit(join(path, name));
     } else newest = Math.max(newest, info.mtimeMs);
   };
-  for (const path of [join(web, 'server'), join(web, 'vite.config.ts'), join(web, 'package.json'), join(web, 'package-lock.json'), script]) visit(path);
+  for (const path of [
+    join(web, 'server'), join(web, 'src/engine'), join(web, '.blood/engine.ts'),
+    join(web, 'vite.config.ts'), join(web, 'package.json'), join(web, 'package-lock.json'), script,
+  ]) visit(path);
   return newest;
 }
 function readState() {
@@ -120,6 +123,9 @@ async function main() {
     if (previous.port !== port || previous.bind !== '127.0.0.1') throw new Error('The app is already running with different settings. Use npm run app:refresh to apply the local-only binding.');
     console.log('Already running.'); show(previous); return;
   }
+  // Refresh only after a successful compile. A broken edit must not take
+  // down a running preview or leave it using another checkout's bindings.
+  execFileSync(process.execPath, [join(root, 'scripts/blood.mjs')], { cwd: root, stdio: 'inherit' });
   const sources = sourcesStamp();
   if (action === 'refresh' && isRunning(previous)) {
     if (previous.port === port && previous.bind === '127.0.0.1' && previous.sources >= sources) { console.log('Up to date.'); return; }
