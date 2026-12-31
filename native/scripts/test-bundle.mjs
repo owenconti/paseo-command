@@ -59,6 +59,23 @@ for (const f of flavours) {
     const status = JSON.parse(isolated(daemonCli, ['status', '--json']));
     check('bundled CLI discovers an isolated home', status.localDaemon === 'stopped' && status.pid === null);
     check('supervisor entrypoint', existsSync(join(runtime, 'node_modules/@getpaseo/server/dist/scripts/supervisor-entrypoint.js')));
+    // Compile, without installing or activating anything, exactly as the
+    // shipped daemon would. Nothing can resolve through the checkout's web/.
+    const compiled = isolated(node, ['--input-type=module', '-e', [
+      'import { pathToFileURL } from "node:url";',
+      'import { join } from "node:path";',
+      'import { readdirSync } from "node:fs";',
+      'const [base, version] = process.argv.slice(1);',
+      'const { compileDirectoryPlugin } = await import(pathToFileURL(join(base, "node_modules/@getpaseo/server/dist/server/server/plugins/compiler-build.js")));',
+      'const plugins = join(base, "extensions");',
+      'for (const id of readdirSync(plugins).sort()) {',
+      '  const result = await compileDirectoryPlugin(join(plugins, id), version);',
+      '  if (result.manifest.id !== id || !result.serverBundle || result.clientBundle) process.exit(1);',
+      '  console.log(id);',
+      '}',
+    ].join(" "), runtime, runtimeVersion]);
+    check('optional extensions compile offline', compiled.split(/\s+/).join(' ') ===
+      'bot-mail bot-memory host-stats language-servers thread-move visual-replies');
     check('native terminal, speech and build dependencies', isolated(node, ['-e', [
       'const load = require("node:module").createRequire(process.argv[1]);',
       'if (typeof load("node-pty").spawn !== "function") process.exit(1);',

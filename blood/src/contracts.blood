@@ -18,6 +18,7 @@ priv struct Requests {
     kf_dispatch: kiteford.dispatch.Registry
     kf_draft: kiteford.dispatch.Draft
     kf_epoch: kiteford.history.Epoch
+    kf_extensions: kiteford.extensions.Snapshot
     kf_file_action: kiteford.files.Buffer
     kf_groups: kiteford.crew.View
     kf_highlight: kiteford.highlight.Input

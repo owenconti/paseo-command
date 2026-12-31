@@ -21,6 +21,7 @@ import { paseo } from "./cli";
 import { rawBody } from "./http";
 import {
   hostKey,
+  usingBundledCli,
   registryNow,
   remotesOf,
   resolveHost,
@@ -326,6 +327,7 @@ export async function agentCommand(
  * selects a remote daemon. The SDK can't launch it.
  */
 export async function openAgent(rawId: string, body: Body) {
+  if (usingBundledCli()) throw new Error("Opening in Paseo Desktop requires an external installation.");
   const host = await resolveHost(body.host, "write");
   await agentSnapshot(await sdk(host), id(rawId), host);
   return paseo(

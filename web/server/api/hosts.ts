@@ -52,6 +52,7 @@ export function useBundledDaemon(runtime?: BundledDaemon) {
   bundled = runtime;
   listen = { at: 0 };
 }
+export const usingBundledCli = () => !!bundled;
 let listen: { target?: Promise<string>; at: number } = { at: 0 };
 function localTarget(): Promise<string> {
   const fixed = process.env.PASEO_COMMAND_DAEMON;

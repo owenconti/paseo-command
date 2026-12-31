@@ -112,7 +112,7 @@ cp "$here/bin/paseo-command" "$app/Contents/Resources/bin/kiteford"
 chmod 755 "$app/Contents/Resources/bin/kiteford"
 cp "$here/bin/paseo" "$app/Contents/Resources/bin/paseo"
 chmod 755 "$app/Contents/Resources/bin/paseo"
-node scripts/bundle-daemon.mjs "$app/Contents/Resources/daemon"
+node scripts/bundle-daemon.mjs "$app/Contents/Resources/daemon" "$flavour"
 ui="$app/Contents/Resources/ui"
 if [ "$flavour" = dev ]; then
   # A running copy's page loads its panes (Files, your editor, the browser, GitHub, Activity) only when first shown,

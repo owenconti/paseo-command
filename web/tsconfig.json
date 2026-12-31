@@ -24,6 +24,7 @@
   "include": [
     "src",
     "landing",
+    "extensions",
     "server",
     "vite.config.ts"
   ]

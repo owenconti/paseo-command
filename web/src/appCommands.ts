@@ -31,6 +31,7 @@ export type AppCommand =
   | "toggle-panel"
   | "show-shortcuts"
   | "show-settings"
+  | "local-plugin"
   | "manage-linear-key"
   | "manage-typesafe-key"
   | "show-releases"

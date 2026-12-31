@@ -20,6 +20,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { attachApiServer } from "./api";
 import { useBundledDaemon } from "./api/hosts";
+import { bundledExtensions } from "./bundledExtensions";
 import { BundledDaemon, bundledProcess } from "./runtime";
 import { connector } from "./daemon";
 import { forwarded, startTailnet, tailnetOrigin } from "./tailnet";
@@ -160,6 +161,7 @@ export async function startNativeHelper(
   ) => void = (_req, _res, next) => next();
   let closing: Promise<void> | undefined;
   let watchdog: ReturnType<typeof setInterval> | undefined;
+  const extensions = runtime && bundledExtensions(runtime, () => !!closing);
   const http = createServer((req, res) => {
     // Through Tailscale's proxy (your own login, while it's on: tailnet.ts), else this Mac's loopback only.
     const viaTailnet = forwarded(req.headers);
@@ -171,6 +173,11 @@ export async function startNativeHelper(
     ) {
       res.writeHead(403);
       res.end("Local same-origin access only");
+      return;
+    }
+    if (req.url === "/__native/extensions") {
+      if (extensions) void extensions(req, res);
+      else { res.writeHead(404); res.end(); }
       return;
     }
     if (req.url === "/__native/runtime" && runtime) {

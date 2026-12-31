@@ -15,7 +15,7 @@ export function useRuntime(online: boolean, refresh: () => Promise<void>) {
   const [status, setStatus] = useState<Status>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!bundled || online) return;
+    if (!bundled) return;
     const controller = new AbortController();
     let timer: number | undefined;
     async function poll() {
@@ -27,7 +27,7 @@ export function useRuntime(online: boolean, refresh: () => Promise<void>) {
         setStatus(state);
         if (state.phase === "checking" || state.phase === "starting") {
           timer = window.setTimeout(poll, 650);
-        } else if (state.phase === "running") {
+        } else if (!online && state.phase === "running") {
           void refresh();
         }
       } catch { /* The normal connection error takes over if the server is gone. */ }
@@ -55,7 +55,7 @@ export function useRuntime(online: boolean, refresh: () => Promise<void>) {
   return {
     pending: !online && (status?.phase === "checking" || status?.phase === "starting"),
     failed: !online && status?.phase === "failed",
-    managed: status?.managed,
+    managed: status?.managed === true && status.retry,
     retry,
   };
 }

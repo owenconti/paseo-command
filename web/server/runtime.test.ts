@@ -128,6 +128,7 @@ test("the native server starts only after binding, reports health and requires a
   assert.ok((await (await fetch(helper.origin)).text()).includes("kiteford-runtime"));
   const state = await (await fetch(url)).json();
   assert.deepEqual(state, { phase: "running", managed: false, retry: true });
+  assert.equal((await fetch(helper.origin + "/__native/extensions")).status, 409);
   assert.equal((await fetch(url, { method: "POST" })).status, 403);
   assert.equal((await fetch(url, { method: "POST", headers: { Origin: "https://example.org" } })).status, 403);
   assert.equal((await fetch(url, { method: "POST", headers: { Origin: helper.origin, "Content-Type": "application/json" } })).status, 200);

@@ -1,0 +1,135 @@
+namespace kiteford.extensions
+
+// The native host supplies registrations and a match against the signed
+// bundle. Neither paths nor plugin code can come from a browser request.
+@derive(std.Json, std.JsonSchema)
+pub struct Registration {
+    id: str
+    bundled: bool
+    enabled: bool
+    required: bool
+    status: str
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Snapshot {
+    enabled: bool
+    entries: Vec<Registration>
+}
+
+@derive(std.Json)
+pub struct Feature {
+    id: str
+    name: str
+    description: str
+    state: str = "available"
+    actions: Vec<str> = []
+    reason: str = ""
+}
+
+@derive(std.Json)
+pub struct Settings {
+    enabled: bool
+    canDisable: bool
+    items: Vec<Feature>
+}
+
+priv fn catalog() -> Vec<Feature> {
+    [
+        Feature {
+            id: "bot-memory", name: "Bot memory",
+            description: "Keep a bot’s personality and memories on this Mac. Control worker access in its Memory tab."
+        },
+        Feature {
+            id: "visual-replies", name: "Visual replies",
+            description: "Let agents draw interactive pages and open files and diffs in your workspace."
+        },
+        Feature {
+            id: "language-servers", name: "Code navigation",
+            description: "Run installed language servers for definitions, references and diagnostics in Files. Use only with trusted projects."
+        },
+        Feature {
+            id: "bot-mail", name: "Bot inbox",
+            description: "Let bots ask each other questions and deliver replies across linked hosts."
+        },
+        Feature {
+            id: "thread-move", name: "Move conversations",
+            description: "Move a thread and its Git changes after your approval. Both hosts need this plugin."
+        },
+        Feature {
+            id: "host-stats", name: "Host load",
+            description: "Include this Mac’s CPU and memory use when choosing a destination for a thread."
+        },
+    ]
+}
+
+priv fn resolve(mut item: Feature, snapshot: Snapshot) {
+    let installed = false
+    let on = false
+    let would_start_others = false
+    for entry in snapshot.entries {
+        if entry.id != item.id {
+            if entry.enabled { would_start_others = true }
+            continue
+        }
+        if installed || !entry.bundled || entry.required {
+            item.state = "external"
+            item.reason = "Managed outside Kiteford. Change it in Paseo."
+            return
+        }
+        installed = true
+        on = entry.enabled
+        item.state = if !snapshot.enabled || !on { "disabled" }
+                     else if entry.status == "running" { "running" } else { "failed" }
+    }
+    if on { item.actions.push("disable") }
+    if !snapshot.enabled && would_start_others {
+        item.reason = "Turning on plugin support would also run another plugin. Review it in Paseo first."
+        return
+    }
+    if !installed { item.actions.push("install") }
+    else if !on { item.actions.push("enable") }
+    else if !snapshot.enabled { item.actions.push("resume") }
+    else if item.state == "failed" { item.actions.push("reload") }
+}
+
+pub fn settings(snapshot: Snapshot) -> Settings {
+    let items = catalog()
+    for i in 0..items.len() { resolve(mut items[i], snapshot) }
+    let any_enabled = snapshot.entries.any { entry => entry.enabled }
+    Settings { enabled: snapshot.enabled, canDisable: snapshot.enabled && !any_enabled, items }
+}
+
+@export("kf_extensions")
+pub fn extensions(input: [u8], mut output: [u8]) -> i32 {
+    let snapshot = kiteford.read<Snapshot>(input) ?? { return 0 }
+    kiteford.reply(settings(snapshot), mut output)
+}
+
+test "each first install is explicit and cannot implicitly turn on other plugins" {
+    let fresh = Snapshot { enabled: false, entries: [] }
+    let available = settings(fresh)
+    assert available.items.len() == 6 && available.items[0].actions[0] == "install"
+    fresh.entries.push(Registration {
+        id: "bot-memory", bundled: false, enabled: true, required: false, status: "disabled"
+    })
+    let blocked = settings(fresh)
+    assert blocked.items[0].state == "external" && blocked.items[0].actions.is_empty()
+    assert blocked.items[1].actions.is_empty() && !blocked.items[1].reason.is_empty()
+}
+
+test "only app-owned registrations may change, required plugins are left alone" {
+    let state = Snapshot {
+        enabled: true, entries: [
+            Registration { id: "bot-memory", bundled: true, enabled: true, required: false, status: "failed" },
+            Registration { id: "bot-mail", bundled: true, enabled: true, required: true, status: "running" }
+        ]
+    }
+    let model = settings(state)
+    assert !model.canDisable && model.items[3].actions.is_empty()
+    assert model.items[0].actions.contains("reload") && model.items[0].actions.contains("disable")
+    state.entries[0].enabled = false
+    state.entries[1].enabled = false
+    let off = settings(state)
+    assert off.canDisable && off.items[0].actions.contains("enable")
+}

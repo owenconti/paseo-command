@@ -1,4 +1,5 @@
 import { currentScreen, useNavigation } from "./engine/application";
+import { usePluginCommands } from "./LocalDaemonSettings";
 import { bundled, useRuntime } from "./engine/runtime";
 import { modalOpen, useFocusTrap } from "./focus";
 import { isTyping } from "./worldShortcut";
@@ -1013,6 +1014,7 @@ function App() {
   );
 
   const runtime = useRuntime(online, refresh);
+  const pluginCommands = usePluginCommands();
   const sessionStatus = useCallback(
     (a: Agent) => {
       if (!online || a.stale) return "offline";
@@ -3949,6 +3951,14 @@ function App() {
       keywords: "files editor font text size line height spacing vim wrap code settings",
       run: () => openSettings("files"),
     },
+    ...(runtime.managed ? [{
+      id: "local-daemon-settings",
+      group: "App",
+      page: "Settings" as const,
+      label: "Local daemon settings…",
+      keywords: "local plugins extensions paseo bot memory host load thread move language servers code navigation visual replies inbox",
+      run: () => openSettings("runtime"),
+    }, ...pluginCommands] : []),
     // Access over Tailscale (Settings → Tailscale): the release app's only, switched on the Mac.
     ...(tailnet.status?.available
       ? [
@@ -4593,6 +4603,7 @@ function App() {
             )}
             {settingsShown && (
               <SettingsPage
+                localDaemon={runtime.managed}
                 notifications={attention.notifications}
                 onNotifications={() => void attention.requestNotifications()}
               />

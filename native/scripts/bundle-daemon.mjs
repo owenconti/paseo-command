@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 const native = fileURLToPath(new URL("..", import.meta.url));
 const runtime = join(native, "runtime");
 const target = process.argv[2];
+const release = process.argv[3] === "release";
 if (!target || basename(target) !== "daemon" || process.platform !== "darwin" || process.arch !== "arm64")
   throw new Error("Pass the Resources/daemon output folder on an Apple silicon Mac.");
 const json = path => JSON.parse(readFileSync(path, "utf8"));
@@ -30,8 +31,12 @@ for (const name of ["cli", "server", "protocol", "client"]) {
 
 const digest = createHash("sha256").update(JSON.stringify([manifest, lock])).digest("hex");
 const cache = join(native, ".cache", "runtime");
-const installed = join(cache, digest);
 mkdirSync(cache, { recursive: true });
+// A distributable build always stages a new, integrity-checked dependency
+// tree. Only dev builds can reuse the local install between iterations.
+const fresh = release ? mkdtempSync(join(cache, "release-")) : undefined;
+if (fresh) process.on("exit", () => rmSync(fresh, { recursive: true, force: true }));
+const installed = join(fresh ?? cache, digest);
 if (!existsSync(installed)) {
   const stage = mkdtempSync(join(cache, "install-"));
   try {
@@ -55,13 +60,42 @@ const filter = path => {
   if (/\.d\.(?:ts|mts|cts)$|\.map$|(^|\/)\.package-lock\.json$/.test(file)) return false;
   return true;
 };
-const build = createHash("sha256").update(digest).update(readFileSync(fileURLToPath(import.meta.url))).digest("hex");
+// Copy only the declared plugin sources. The daemon loads its own SDK and
+// Zod. No plugin installation scripts or development dependencies ship.
+const extensions = {
+  "bot-memory": [],
+  "visual-replies": [],
+  "host-stats": [],
+  "language-servers": ["server/session.ts"],
+  "bot-mail": ["server/context.ts", "server/delivery.ts", "server/mailbox.ts", "server/profile.ts", "shared/mail.ts"],
+  "thread-move": ["server/git.ts"],
+};
+const hash = createHash("sha256").update(digest).update(readFileSync(fileURLToPath(import.meta.url)));
+const content = new Map();
+for (const [id, extra] of Object.entries(extensions)) {
+  const base = id === "bot-mail" || id === "thread-move" ? "plugins" : "web/extensions";
+  const source = join(native, "..", base, id);
+  if (json(join(source, "paseo-plugin.json")).id !== id) throw new Error("Unexpected extension " + id);
+  for (const file of ["paseo-plugin.json", "index.server.ts", ...extra]) {
+    const path = join(source, file);
+    if (!lstatSync(path).isFile()) throw new Error("Expected an ordinary file " + file);
+    const bytes = readFileSync(path);
+    const destination = join("extensions", id, file);
+    hash.update(destination).update(bytes);
+    content.set(destination, bytes);
+  }
+}
+const build = hash.digest("hex");
 const previous = join(target, "lock.sha256");
-if (!(existsSync(previous) && readFileSync(previous, "utf8") === build && existsSync(copy))) {
+if (release || !(existsSync(previous) && readFileSync(previous, "utf8") === build && existsSync(copy))) {
   mkdirSync(dirname(target), { recursive: true });
   const stage = mkdtempSync(join(dirname(target), ".runtime-"));
   try {
     cpSync(modules, join(stage, "node_modules"), { recursive: true, filter });
+    for (const [name, bytes] of content) {
+      mkdirSync(dirname(join(stage, name)), { recursive: true });
+      writeFileSync(join(stage, name), bytes);
+    }
     const packages = [];
     for (const [path, row] of Object.entries(lock.packages)) {
       if (!path || !existsSync(join(stage, path, "package.json"))) continue;
@@ -94,6 +128,8 @@ for (const file of [
   "node-pty/prebuilds/darwin-arm64/spawn-helper", "node-pty/prebuilds/darwin-arm64/pty.node",
   "@esbuild/darwin-arm64/bin/esbuild", "sherpa-onnx-darwin-arm64/sherpa-onnx.node",
 ]) if (!existsSync(join(copy, file))) throw new Error("Missing daemon dependency " + file);
+for (const [name, bytes] of content)
+  if (!readFileSync(join(target, name)).equals(bytes)) throw new Error("Unexpected plugin content " + name);
 if (existsSync(join(copy, "@anthropic-ai/claude-agent-sdk-darwin-arm64")))
   throw new Error("A provider CLI was included. Check npm's optional dependency settings.");
 console.log("Paseo daemon " + version + " ready for signing.");

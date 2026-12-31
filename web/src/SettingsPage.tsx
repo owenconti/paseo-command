@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Bell, Bot, ChevronDown, FileCode2, Globe, Network, Plug, SquareTerminal, Volume2, X } from "lucide-react";
+import { Bell, Bot, ChevronDown, FileCode2, Globe, Network, Plug, Server, SquareTerminal, Volume2, X } from "lucide-react";
+import { LocalDaemonSettings } from "./LocalDaemonSettings";
 import { remotePage, setTailnetOn, useTailnet } from "./tailnetStore";
 import { copyText } from "./nativePlatform";
 import { setBrowserFollows, setBrowserTools, useBrowserFollows, useBrowserTools } from "./browser/settings";
@@ -35,6 +36,7 @@ const SECTIONS = [
   { id: "new-agent", label: "New agent", icon: <Bot size={14} aria-hidden="true" /> },
   { id: "files", label: "Files", icon: <FileCode2 size={14} aria-hidden="true" /> },
   { id: "terminal", label: "Terminal", icon: <SquareTerminal size={14} aria-hidden="true" /> },
+  { id: "runtime", label: "Local daemon", icon: <Server size={14} aria-hidden="true" /> },
   { id: "tailscale", label: "Tailscale", icon: <Network size={14} aria-hidden="true" /> },
 ] as const;
 type Section = (typeof SECTIONS)[number]["id"];
@@ -54,9 +56,11 @@ const SIDEBAR = { default: 220, min: 180, max: 360 };
  * beside it under its own heading.
  */
 export function SettingsPage({
+  localDaemon = false,
   notifications,
   onNotifications,
 }: {
+  localDaemon?: boolean;
   notifications: string;
   onNotifications: () => void;
 }) {
@@ -74,6 +78,7 @@ export function SettingsPage({
   const sections = SECTIONS.filter(
     (s) =>
       (s.id !== "notifications" || notifications !== "unsupported") &&
+      (s.id !== "runtime" || localDaemon) &&
       (s.id !== "tailscale" || !!tailnet.status?.available),
   );
   const [section, setSectionState] = useState<Section>(() => {
@@ -99,7 +104,7 @@ export function SettingsPage({
   useEffect(() => {
     // A section of its own (not an integration's key).
     const terminal =
-      request.target === "terminal" || request.target === "browser" || request.target === "files" || request.target === "tailscale"
+      request.target === "terminal" || request.target === "runtime" || request.target === "browser" || request.target === "files" || request.target === "tailscale"
         ? request.target
         : null;
     if (terminal) setSection(terminal);
@@ -287,6 +292,7 @@ export function SettingsPage({
               {macApp() ? <TerminalSettings /> : null}
             </SettingsGroup>
           )}
+          {shown.id === "runtime" && <LocalDaemonSettings />}
           {shown.id === "tailscale" && (
             <SettingsGroup note="Open Kiteford from your phone or another computer on your tailnet. The app has no login of its own: only your own Tailscale login is let in, over HTTPS, and only while this Mac's Kiteford runs. The terminal and the agent's browser stay the Mac app's.">
               <TailscaleSettings />

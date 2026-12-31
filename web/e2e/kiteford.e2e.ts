@@ -122,3 +122,58 @@ test("only a local retry asks the bundled runtime to start, and no desktop-only 
   await page.locator(".session").first().waitFor();
   assert.equal(await page.getByRole("button", { name: "Open in Paseo" }).count(), 0);
 });
+
+test("an app-managed daemon offers individual, reviewed plugins with current palette commands", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.route(app.url, async route => {
+    const index = await route.fetch();
+    return route.fulfill({ response: index, body: (await index.text()).replace("<head>",
+      '<head><meta name="kiteford-runtime" content="bundled">') });
+  });
+  await page.route("**/__native/runtime", route =>
+    route.fulfill({ json: { phase: "running", managed: true, retry: true } }));
+  const { extensionPlan } = await import("../src/engine/extensions");
+  const writes: unknown[] = [];
+  await page.route("**/__native/extensions", route => {
+    if (route.request().method() === "POST") writes.push(route.request().postDataJSON());
+    const enabled = writes.length === 1;
+    return route.fulfill({ json: extensionPlan({
+      enabled: writes.length > 0 && writes.length < 3,
+      entries: writes.length ? [{ id: "bot-memory", bundled: true, required: false, enabled, status: enabled ? "running" : "disabled" }] : [],
+    }) });
+  });
+  await mockApi(page, fleet);
+  await page.goto(app.url);
+  const palette = async (label: string) => {
+    await page.keyboard.press("Meta+k");
+    const dialog = page.getByRole("dialog", { name: "Command palette" });
+    await dialog.getByRole("combobox").fill(label);
+    await dialog.getByRole("option", { name: new RegExp("^" + label) }).first().click();
+  };
+  await page.getByRole("region", { name: "Needs you" }).waitFor();
+  await palette("Local daemon settings");
+  const plugins = page.getByRole("region", { name: "Local plugins" });
+  await plugins.getByText("Bot memory", { exact: true }).waitFor();
+  assert.equal(await plugins.locator(".plugin-row").count(), 6);
+  assert.equal(writes.length, 0);
+  await palette("Enable Bot memory");
+  const review = plugins.getByRole("region", { name: "Review Bot memory" });
+  await review.getByText(/without a sandbox/).waitFor();
+  await review.getByText(/also turns on plugin support/).waitFor();
+  await review.getByRole("button", { name: "Cancel" }).click();
+  assert.equal(writes.length, 0);
+  await plugins.getByRole("button", { name: "Enable Bot memory" }).click();
+  await review.getByRole("button", { name: "Allow and enable" }).click();
+  await plugins.getByText("Running", { exact: true }).waitFor();
+  assert.deepEqual(writes, [{ id: "bot-memory", action: "install", allowHost: true, confirmed: true }]);
+  await palette("Disable Bot memory");
+  await plugins.getByRole("button", { name: "Turn off", exact: true }).click();
+  await plugins.getByText("Off", { exact: true }).first().waitFor();
+  await plugins.locator('[aria-label="Enable Bot memory"]:enabled').waitFor();
+  assert.deepEqual(writes.slice(1), [
+    { id: "bot-memory", action: "disable", allowHost: false, confirmed: true },
+    { id: "", action: "turn-off", allowHost: false, confirmed: true },
+  ]);
+});
