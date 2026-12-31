@@ -185,6 +185,13 @@ for (const f of flavours) {
   const appEntitlements = execFileSync('sh', ['-c', 'codesign -d --entitlements - --xml "$0" 2>/dev/null', app], { encoding: 'utf8' });
   check('app may use the microphone', appEntitlements.includes('com.apple.security.device.audio-input'));
   check('NSMicrophoneUsageDescription', !['', '<missing>'].includes(key('NSMicrophoneUsageDescription')));
+  // Test the real CLI's launch and rediscovery in a throwaway runtime
+  // without a daemon worker. Its only supervisor is our test fixture.
+  if (requireRelease || f.flavour === "dev") {
+    execFileSync(join(root, "web/node_modules/.bin/tsx"), [
+      "--import", "./web/server/test-setup.ts", "native/scripts/test-standalone.ts", app,
+    ], { cwd: root, stdio: "inherit", timeout: 90000 });
+  }
   checked++;
 }
 if (failures.length) { console.error(failures.join('\n')); process.exit(1); }
