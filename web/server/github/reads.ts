@@ -14,6 +14,7 @@
  *   pr?repo=&number=   one PR: body, files (viewed or not), conversation, threads, commits, checks, reviewers, assignees, labels, merge box
  *   diff?repo=&number= its diff, parsed (GitHub's diff media type; its file patches when the diff is too large for it)
  */
+import { ciDetail } from "../../.blood/engine";
 import { parseUnifiedDiff } from "../../src/github/diff";
 import {
   LABEL_NAME,
@@ -783,12 +784,7 @@ export function checkOf(n: Raw): PrCheck | null {
   if (n.__typename === "CheckRun") {
     const name = str(n.name);
     if (!name) return null;
-    const conclusion = str(n.conclusion);
-    let state: PrCheck["state"];
-    if (str(n.status) !== "COMPLETED") state = "pending";
-    else if (["SUCCESS", "NEUTRAL"].includes(conclusion)) state = "passing";
-    else if (["SKIPPED", "STALE"].includes(conclusion)) state = "skipped";
-    else state = "failing";
+    const state = ciDetail<PrCheck["state"]>({ kind: "run", status: str(n.status), conclusion: str(n.conclusion) });
     const summary = str(n.title);
     const suite = rec(n.checkSuite);
     const source = str(rec(rec(rec(suite.workflowRun).workflow)).name) || str(rec(suite.app).name);
@@ -804,8 +800,7 @@ export function checkOf(n: Raw): PrCheck | null {
   if (n.__typename === "StatusContext") {
     const name = str(n.context);
     if (!name) return null;
-    const s = str(n.state);
-    const state: PrCheck["state"] = s === "SUCCESS" ? "passing" : s === "PENDING" || s === "EXPECTED" ? "pending" : "failing";
+    const state = ciDetail<PrCheck["state"]>({ kind: "context", status: str(n.state) });
     const summary = str(n.description);
     const source = str(rec(n.creator).login);
     return {

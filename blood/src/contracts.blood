@@ -17,6 +17,8 @@ priv struct Requests {
     kf_bot_roster: kiteford.bots.Roster
     kf_checkouts: kiteford.projects.Directory
     kf_checks: Vec<str>
+    kf_ci_detail: kiteford.review.Check
+    kf_ci_summary: kiteford.review.Build
     kf_cli: kiteford.cli.Invocation
     kf_conversations: Vec<kiteford.navigation.SortKey>
     kf_crew: kiteford.crew.Fleet
