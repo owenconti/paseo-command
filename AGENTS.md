@@ -13,6 +13,10 @@
 - Anything you ask the user to review, such as a plan, description or summary, must be in your visible reply,
   never only in your reasoning: the user does not see your thoughts.
 
+## Two independent apps
+
+This repository builds **Paseo Command**. Kiteford lives in a separate repository with its own history, data, ports, macOS identifiers and update path. Keep this app’s bundle name, settings, installer, release channel and ports independent of Kiteford. The two clients can use the same Paseo daemon.
+
 ## Checkout and worktrees
 
 - `paseo-command/` is the main checkout on local `main`.
