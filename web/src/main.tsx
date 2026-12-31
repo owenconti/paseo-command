@@ -1266,10 +1266,11 @@ function App() {
     return reconcileLayout(rawLayout, workspaceTabIds, primaryTabId, keepOpen);
   }, [rawLayout, primaryTabId, workspaceTabIds, wsAgents, pendingDispatched, forksLoaded]);
 
-  // Remember the first focused agent too, even when the user never rearranges the default layout.
+  // Only the open workspace knows its full list of tabs. A temporary switch
+  // to Settings hides bot tabs and must never remove them from the saved split.
   useEffect(() => {
-    if (!tilingWsKey || !rawLayout || !activeLayout) return;
-    if (activeLayout !== rawLayout || (tiledActive && !hasStoredWorkspaceLayout(tilingWsKey))) {
+    if (!tiledActive || !tilingWsKey || !rawLayout || !activeLayout) return;
+    if (activeLayout !== rawLayout || !hasStoredWorkspaceLayout(tilingWsKey)) {
       setWorkspaceLayout(tilingWsKey, activeLayout);
     }
   }, [tiledActive, tilingWsKey, rawLayout, activeLayout]);
@@ -4303,6 +4304,7 @@ function App() {
             const memoryLabels = hqProject ? hqThreadLabel(wsAgents[0] ?? agent, hqProject, wsAgents) : null;
             return (
               <BotMemory
+                localDaemon={runtime.managed}
                 botId={memoryBot}
                 host={agent.host}
                 botName={memoryLabels ? (memoryLabels.isDefault ? memoryLabels.heading : memoryLabels.threadLabel) : agentName(agent)}
@@ -4506,6 +4508,7 @@ function App() {
                 <CrashBoundary label="the Files tab" className="crew-files beside">
                   <React.Suspense fallback={null}>
                     <FilesPane
+                      localDaemon={runtime.managed}
                       key={`${githubWorkspace.host ?? ""}|${githubWorkspace.id}`}
                       workspace={{
                         id: githubWorkspace.id,
@@ -4642,6 +4645,7 @@ function App() {
               {runtime.failed ? "Check the daemon log in the app’s data folder, then retry." : placeText(errors[0], "A request failed.")}
               {!runtime.failed && errors.length > 1 && ` (+${errors.length - 1} more)`}
             </div>
+            {runtime.failed && copyDaemonStatus && <button className="secondary" onClick={copyDaemonStatus}>Copy status command</button>}
             <button
               aria-description="Retry the daemon connection"
               className="secondary"

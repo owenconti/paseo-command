@@ -1,4 +1,3 @@
-import { useDrawer } from "../crew/drawer";
 /**
  * The Files tab beside an agent's conversation (the user's ask: the workspace's files in the app itself, with diffs,
  * go to any file, a language server's features and vim keys), drawn by the page, unlike your editor's terminal.
@@ -12,6 +11,8 @@ import { useDrawer } from "../crew/drawer";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, Columns2, FileDiff, FileText, Folder, FolderOpen, PanelLeftClose, PanelLeftOpen, RefreshCw, Rows2, Save, X } from "lucide-react";
 import { onAppCommand } from "../appCommands";
+import { useDrawer } from "../crew/drawer";
+import { openSettings } from "../settingsStore";
 import { readStore, writeStore } from "../api";
 import { allPath, ensure, treePath, useFilesData } from "../files/api";
 import type { FileList, FileTree } from "../files/types";
@@ -72,7 +73,7 @@ const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const dir = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
 
-export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
+export function FilesPane({ workspace, localDaemon = false }: { workspace: FilesWorkspace; localDaemon?: boolean }) {
   useFilesStore();
   const f = filesOf(workspace);
   const host = useRef<HTMLDivElement>(null);
@@ -200,6 +201,12 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
 
   const lang = b ? languageOf(b.path) : null;
   const lsp = lspStateOf(f, b?.lsp?.group);
+  const canSetUp = localDaemon && !workspace.host;
+  useEffect(() => {
+    // The user may have enabled code navigation while the pane was away.
+    const group = b?.lsp?.group;
+    if (canSetUp && group && lspStateOf(f, group)?.phase === "ended") restartLsp(f, group);
+  }, [canSetUp, f, b]);
   const changes = mode ? changesNow(f, mode) : null;
   const changedHere = b && mode && changes?.data && !("available" in changes.data) ? changes.data.files.some((x) => x.path === b.path) : false;
 
@@ -246,7 +253,7 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
             </span>
             <UnsavedElsewhere f={f} />
             <span className="files-bar-tools">
-              {lang && <LspChip f={f} b={b} state={lsp} />}
+              {lang && <LspChip f={f} b={b} state={lsp} canSetUp={canSetUp} />}
               {b.diff && (
                 <span className="files-layout" role="radiogroup" aria-label="Diff layout">
                   <button role="radio" aria-checked={diffLayout() === "stacked"} aria-label="Stacked" data-tip="Stacked: what was removed shown above what replaced it" onClick={() => setDiffLayout("stacked")}>
@@ -304,7 +311,7 @@ export function FilesPane({ workspace }: { workspace: FilesWorkspace }) {
   );
 }
 
-function LspChip({ f, b, state }: { f: Files; b: Buffer; state: ReturnType<typeof lspStateOf> }) {
+function LspChip({ f, b, state, canSetUp }: { f: Files; b: Buffer; canSetUp: boolean; state: ReturnType<typeof lspStateOf> }) {
   const lang = languageOf(b.path)?.name;
   if (!b.lsp) return <span className="files-lsp" data-tip="No language server knows this kind of file: highlighting only">{lang}</span>;
   if (!state || state.phase === "connecting")
@@ -312,6 +319,13 @@ function LspChip({ f, b, state }: { f: Files; b: Buffer; state: ReturnType<typeo
       <span className="files-lsp" data-state="connecting" data-tip="Starting its language server on the workspace's host">
         {lang} · starting…
       </span>
+    );
+  if (state.phase === "ended" && canSetUp && /no language-servers plugin|plugins are off/i.test(state.reason))
+    return (
+      <button className="files-lsp" aria-label="Set up code navigation in local daemon settings"
+        data-tip="Enable Code navigation in Local daemon settings." onClick={() => openSettings("runtime")}>
+        {lang} · Set up
+      </button>
     );
   if (state.phase === "ended")
     return (

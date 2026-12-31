@@ -38,9 +38,9 @@ enum Mode: String, CaseIterable {
     var tip: String {
         switch self {
         case .command: "Your bots and sessions, the open conversation and its tools"
-        case .github: "Pull requests, in the map's place"
-        case .activity: "GitHub and Linear notifications together, in the map's place"
-        case .settings: "Settings: sounds, notifications, integrations, New agent, in the map's place"
+        case .github: "Pull requests, reviews and branch checks"
+        case .activity: "GitHub and Linear notifications"
+        case .settings: "App settings, integrations and agent profiles"
         }
     }
     /// Its keys, as the `index`th tab shown (from 0): ⌘1…⌘3, and ⌘` steps (Settings' gear only ⌘,).

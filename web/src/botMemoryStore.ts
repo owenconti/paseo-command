@@ -51,6 +51,17 @@ function set(key: string, next: Partial<BotMemoryState>) {
   emit();
 }
 
+/** A local plugin change invalidates the old availability flag as well as
+ * reads issued before the change. Other hosts keep their own settings. */
+export function invalidateLocalBotMemory() {
+  for (const key of states.keys()) {
+    if (!key.startsWith("local|")) continue;
+    inflight.delete(key);
+    states.delete(key);
+  }
+  emit();
+}
+
 export function loadBotMemory(botId: string, host?: string): Promise<void> {
   const key = botMemoryKey(botId, host);
   const running = inflight.get(key);
@@ -58,10 +69,12 @@ export function loadBotMemory(botId: string, host?: string): Promise<void> {
   set(key, { loading: true });
   const p = api<BotMemoryData>(`${base(botId)}/memory${hostParam(host)}`)
     .then(
-      (data) => set(key, { data, loading: false, error: undefined }),
-      (e: unknown) => set(key, { loading: false, error: e instanceof Error ? e.message : String(e) }),
+      data => { if (inflight.get(key) === p) set(key, { data, loading: false, error: undefined }); },
+      (e: unknown) => {
+        if (inflight.get(key) === p) set(key, { loading: false, error: e instanceof Error ? e.message : String(e) });
+      },
     )
-    .finally(() => inflight.delete(key));
+    .finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
   inflight.set(key, p);
   return p;
 }
@@ -111,8 +124,8 @@ export function useBotMemory(botId: string | undefined, host?: string) {
   const key = botId ? botMemoryKey(botId, host) : "";
   const state = useSyncExternalStore(subscribe, () => (key ? (states.get(key) ?? EMPTY) : EMPTY));
   useEffect(() => {
-    if (botId && !states.get(botMemoryKey(botId, host))?.data) void loadBotMemory(botId, host);
-  }, [botId, host]);
+    if (botId && state === EMPTY) void loadBotMemory(botId, host);
+  }, [botId, host, state]);
   const reload = useCallback(() => (botId ? loadBotMemory(botId, host) : Promise.resolve()), [botId, host]);
   return { ...state, reload };
 }

@@ -1,6 +1,6 @@
 /**
- * A Bot's personality and memories, kept by the bot-memory Paseo plugin
- * (github.com/owenconti/paseo-cc-plugins, `plugins/bot-memory`) on the bot's
+ * The bot-memory plugin in web/extensions/bot-memory or a compatible
+ * external plugin keeps personality and memories on the selected bot’s
  * host. The plugin names a bot by its agents' `paseo-command.bot` label (else
  * `paseo-command.hq`, a bot made before bots had one), gives its agents tools to
  * save memories and update their personality, and answers these RPCs, which the

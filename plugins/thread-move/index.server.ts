@@ -123,7 +123,7 @@ export default function contribute(server: PluginServerContext) {
     const move = defineAgentTool({
       name: "move_thread",
       description:
-        "When the user asks to move this conversation to another machine, propose a move in Paseo Command. Use auto to pick the least busy matching host or pass the exact requested name. End the turn after proposing. Only the user can approve the transfer.",
+        "When the user asks to move this conversation to another machine, propose a move in Kiteford. Use auto to pick the least busy matching host or pass the exact requested name. End the turn after proposing. Only the user can approve the transfer.",
       input: z.object({ target: z.string().trim().min(1).max(128).optional() }),
       async execute({ target }, { agent }) {
         if (agent.id !== request.agentId)
@@ -136,7 +136,7 @@ export default function contribute(server: PluginServerContext) {
           at: Date.now(),
         });
         return {
-          text: "Move proposed. Finish this turn with a short handoff including decisions and next steps. The user must confirm in Command. Do not move files or start another agent.",
+          text: "Move proposed. Finish this turn with a short handoff including decisions and next steps. The user must confirm in Kiteford. Do not move files or start another agent.",
         };
       },
     });

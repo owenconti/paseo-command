@@ -333,7 +333,7 @@ export function SettingsPage({
               <div className="settings-row presets-setting profiles-setting">
                 <span className="settings-row-text">
                   <b>Agent profiles</b>
-                  <small>Paseo’s named launch settings: provider, model, thinking and mode</small>
+                  <small>Save the provider, model, reasoning effort and mode for a new agent.</small>
                 </span>
                 <button className="secondary" onClick={() => openProfileEditor()}>
                   Edit profiles…
@@ -580,13 +580,13 @@ function BoardBrowserSettings() {
     <>
       <SwitchRow
         title="Agents’ browser tools open tabs here"
-        description={`Each agent has a browser of its own beside its conversation on Crew (B, or Browser above its message box). With this on, Paseo’s browser tools (browser_new_tab, browser_snapshot, browser_click…) open and drive tabs in the calling agent’s browser, instead of the Paseo app’s. The daemon’s browser tools must be on. Its pages keep logins of their own, apart from your browser’s; an agent on another host can’t open this Mac’s own addresses.${state ? ` ${state}` : ""}`}
+        description={`Each agent can open and control tabs beside its conversation. Press B to show its browser. Enable browser tools on the daemon first. Tabs use a separate login store. Remote agents cannot open this Mac’s local addresses.${state ? ` ${state}` : ""}`}
         checked={tools}
         onChange={setBrowserTools}
       />
       <SwitchRow
         title="Show the browser when its agent opens a tab"
-        description="While an agent's conversation is open on Crew, a tab it opens shows beside it at once. Off, its Browser button counts it."
+        description="Show new tabs beside the open conversation. Turn this off to see a count on the Browser button instead."
         checked={follows}
         onChange={setBrowserFollows}
       />

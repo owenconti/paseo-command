@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ShieldCheck, RefreshCw } from "lucide-react";
 import { onAppCommand, runAppCommand } from "./appCommands";
+import { invalidateLocalBotMemory } from "./botMemoryStore";
 import type { Command } from "./palette";
 import type { ExtensionAction, ExtensionChange, ExtensionSettings, Feature } from "./engine/extensions";
 
@@ -51,6 +52,7 @@ export function LocalDaemonSettings() {
       const result = await response.json();
       if (!response.ok || !Array.isArray(result.items))
         throw new Error(result.error || "Local daemon settings are unavailable.");
+      if (change?.id === "bot-memory") invalidateLocalBotMemory();
       setCurrent(result);
     } catch (e) {
       // A write can succeed even if the final status check times out. Don't
@@ -95,6 +97,7 @@ export function LocalDaemonSettings() {
     return () => { off(); publish([]); };
   }, [choices]);
 
+  const running = current?.items.filter(f => f.state === "running").length ?? 0;
   return (
     <section className="settings-group local-plugins" aria-label="Local plugins" aria-busy={busy}>
       <p className="settings-group-note">
@@ -105,7 +108,7 @@ export function LocalDaemonSettings() {
           <span className="settings-row-text" role="status">
             <b>Plugin support</b>
             <small>{busy ? current ? "Applying changes…" : "Checking the daemon…" : current ?
-              current.enabled ? "On · " + current.items.filter(f => f.state === "running").length + " bundled plugins running" : "Off" : "Unavailable"}</small>
+              current.enabled ? "On · " + running + (running === 1 ? " plugin running" : " plugins running") : "Off" : "Unavailable"}</small>
           </span>
           <div className="plugin-actions">
             {current?.canDisable && <button className="secondary" disabled={busy || !!review} onClick={() => choose("turn-off")}>Turn off</button>}

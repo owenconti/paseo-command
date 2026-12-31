@@ -96,6 +96,7 @@ test("only a local retry asks the bundled runtime to start, and no desktop-only 
   t.after(() => context.close());
   const page = await context.newPage();
   let starts = 0;
+  await page.setViewportSize({ width: 320, height: 690 });
   await page.route(app.url, async route => {
     const index = await route.fetch();
     return route.fulfill({ response: index, body: (await index.text()).replace("<head>",
@@ -108,12 +109,18 @@ test("only a local retry asks the bundled runtime to start, and no desktop-only 
       state.localDaemon = "running";
       state.connectedDaemon = "reachable";
     }
-    return route.fulfill({ json: { phase: starts ? "running" : "failed", managed: true, retry: true } });
+    return route.fulfill({ json: { phase: starts ? "running" : "failed", managed: true, retry: true,
+      command: "'/Applications/Kiteford.app/Contents/Resources/bin/kiteford' cli status --json" } });
   });
   await mockApi(page, { ...fleet, lists: { status: state } });
   await page.goto(app.url);
   const retry = page.locator(".connection-error").getByRole("button", { name: "Retry" });
   await retry.waitFor();
+  const alert = page.locator(".connection-error");
+  const copy = await alert.getByRole("button", { name: "Copy status command" }).boundingBox();
+  const detail = await alert.locator("div").boundingBox();
+  assert.ok(detail && copy && detail.width > 195 && copy.y >= detail.y + detail.height);
+  assert.ok(copy.x >= 0 && (await retry.boundingBox())!.x < 290);
   assert.equal(starts, 0);
   await retry.click();
   await page.getByRole("region", { name: "Needs you" }).waitFor();
@@ -262,4 +269,52 @@ test("a phone can change pages with a conversation selected, filter Activity and
   await mode.selectOption("command");
   await active.waitFor();
   assert.equal(await active.locator(".session-title > div").first().innerText(), name);
+});
+
+test("a local bot can reach plugin setup and returns to freshly loaded memory after explicit consent", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(7500);
+  const { extensionPlan } = await import("../src/engine/extensions");
+  const local = dungeon.agents.find(a => !a.host)!;
+  const bot = { ...local, id: "agent-scout", name: "Scout", botId: "bot_0123456789ab", hq: true, status: "idle", unread: false };
+  await mockApi(page, { ...fleet, agents: () => [bot] });
+  let available = false;
+  let reads = 0;
+  await page.route(app.url, async route => {
+    const index = await route.fetch();
+    return route.fulfill({ response: index, body: (await index.text()).replace("<head>",
+      '<head><meta name="kiteford-runtime" content="bundled">') });
+  });
+  await page.route("**/__native/runtime", route =>
+    route.fulfill({ json: { phase: "running", managed: true, retry: true } }));
+  await page.route("**/__native/extensions", route => {
+    if (route.request().method() === "POST") {
+      assert.deepEqual(route.request().postDataJSON(), { id: "bot-memory", action: "install", confirmed: true, allowHost: true });
+      available = true;
+    }
+    return route.fulfill({ json: extensionPlan({
+      enabled: available,
+      entries: available ? [{ id: "bot-memory", required: false, bundled: true, enabled: true, status: "running" }] : [],
+    }) });
+  });
+  await page.route("**/api/bots/*/memory*", route => {
+    reads++;
+    return route.fulfill({ json: { available, personality: "Write clearly.", memories: [], remote: false } });
+  });
+  await page.goto(app.url);
+  await page.locator(".crew-side-bot").first().click();
+  await page.locator('.wt-tab[data-tab-id="memory"] .wt-tab-btn').click();
+  const memory = page.getByRole("region", { name: "Bot memory" });
+  await memory.getByRole("button", { name: "Local daemon settings…" }).click();
+  const initial = reads;
+  const plugins = page.getByRole("region", { name: "Local plugins" });
+  await plugins.getByRole("button", { name: "Enable Bot memory" }).click();
+  assert.equal(available, false);
+  await plugins.getByRole("button", { name: "Allow and enable" }).click();
+  await plugins.getByText("Running", { exact: true }).waitFor();
+  await page.locator(".settings-sidebar").getByRole("button", { name: "Close settings" }).click();
+  await memory.getByRole("button", { name: /Add memory/ }).waitFor();
+  assert.ok(reads > initial);
 });
