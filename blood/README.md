@@ -1,6 +1,6 @@
 # Kiteford’s Blood engine
 
-Kiteford runs one [Blood](https://github.com/anomalyco/blood) program in three hosts. The target is freestanding WebAssembly, `wasm32-unknown-unknown`. This lets the same compiled logic run in a browser, on the desktop and inside the local server and CLI. The Mac app can run on macOS 14 without installing the newer compiler toolchain.
+Kiteford runs one [Blood](https://github.com/anomalyco/blood) program in four places. The target is freestanding WebAssembly, `wasm32-unknown-unknown`. This lets the same compiled logic run in a browser, on the desktop and inside the local server and CLI. The Mac app can run on macOS 14 without installing the newer compiler toolchain.
 
 ## Build
 
@@ -26,12 +26,13 @@ The normal app build compiles Blood first. The output in `blood/target/` and `we
 | HTTP request routing, command policy and invalidation | [router](src/router.blood), [commands](src/commands.blood) |
 | Selection, navigation and the active page | [application](src/application.blood), [navigation](src/navigation.blood), [palette](src/palette.blood) |
 | Agent state, crew grouping, the inbox, unread replies and notifications | [fleet](src/fleet.blood), [crew](src/crew.blood), [attention](src/attention.blood) |
-| Bots, workers, subagents and project scope | [bots](src/bots.blood), [ancestry](src/ancestry.blood), [projects](src/projects.blood) |
+| Bots, workers, subagents and project scope | [bots](src/bots.blood), [ancestry](src/ancestry.blood), [projects](src/projects.blood), [workspaces](src/workspaces.blood) |
 | Host order, thread moves, new agents and queued delivery | [hosts](src/hosts.blood), [dispatch](src/dispatch.blood), [delivery](src/delivery.blood) |
+| Question cards, inline answers and approval decisions | [questions](src/questions.blood) |
 | Live updates, revision tracking and history | [live](src/live.blood), [history](src/history.blood) |
 | Streamed text, reports and legacy agent logs | [transcript](src/transcript.blood), [logs](src/logs.blood) |
 | Pane layout, stored layouts, tab actions and geometry | [layout](src/layout.blood), [workbench](src/workbench.blood) |
-| File conflicts, reverse patches, diffs and Blood highlighting | [files](src/files.blood), [diff](src/diff.blood), [highlight](src/highlight.blood) |
+| File conflicts, reverse patches, diffs, Quick Open and Blood highlighting | [files](src/files.blood), [diff](src/diff.blood), [search](src/search.blood), [highlight](src/highlight.blood) |
 | Terminal replay, prompt recognition, query filtering and overlays | [terminal](src/terminal.blood), [vt](src/vt.blood) |
 | Pull request matching, merge eligibility, checks and notifications | [associations](src/associations.blood), [review](src/review.blood), [activity](src/activity.blood) |
 

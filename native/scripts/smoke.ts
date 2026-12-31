@@ -1,7 +1,8 @@
 /**
  * Exercise the actual WKWebView, menu keys and SwiftTerm together. This test
- * only starts a worktree's Dev app with a disposable data directory. Every
- * daemon call goes to the in-memory SDK fake and no provider is started.
+ * only starts a worktree's Dev app with a disposable data directory. The
+ * packaged CLI may only read status from empty test homes. Daemon starts and
+ * all SDK calls are simulated, and no provider is started.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -13,7 +14,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { fleet } from "../../web/server/fake-daemon";
 import { startNativeHelper, validateNativeConfig } from "../../web/server/native";
-import { BundledDaemon } from "../../web/server/runtime";
+import { bundledProcess, BundledDaemon } from "../../web/server/runtime";
 
 const root = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 const run = (file: string, ...args: string[]) =>
@@ -77,16 +78,24 @@ async function smoke() {
   delete process.env.PASEO_COMMAND_DAEMON;
   delete process.env.PASEO_HOST;
   delete process.env.PASEO_HOME;
+  const check = bundledProcess(join(app, "Contents/Resources/bin/paseo"), { HOME: temp, PATH: "/usr/bin:/bin" });
+  const checkedHomes: (string | undefined)[] = [];
   let starts = 0;
   const runtime = new BundledDaemon(data, async (args, home) => {
     if (args[0] === "daemon") {
+      assert.deepEqual(args, ["daemon", "start", "--timeout", "45"]);
       assert.equal(home, join(data, "daemon"));
       starts++;
       return "";
     }
     assert.deepEqual(args, ["status", "--json"]);
+    if (!starts) {
+      assert.equal(home, checkedHomes.length === 0 ? undefined : join(data, "daemon"));
+      checkedHomes.push(home);
+      return check(args, home);
+    }
     return JSON.stringify({ desktopManaged: false, configuredListen: "127.0.0.1:0",
-      localDaemon: starts ? "running" : "stopped", listen: starts ? "127.0.0.1:6767" : null, pid: starts ? 123 : null });
+      localDaemon: "running", listen: "127.0.0.1:6767", pid: 123 });
   });
   const server = await startNativeHelper(config, { runtime, connect: target => network.connect(String(target)) });
   let launched = false;
@@ -101,6 +110,7 @@ async function smoke() {
     });
     await visible(".overview-task");
     assert.match(await evaluate("return document.title"), /Kiteford/);
+    assert.deepEqual(checkedHomes, [undefined, join(data, "daemon")]);
     assert.equal(starts, 1);
     assert.equal(runtime.status.managed, true);
     await evaluate("document.querySelector('.overview-task').click(); return true");
