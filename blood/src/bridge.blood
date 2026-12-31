@@ -1,0 +1,15 @@
+namespace kiteford
+
+// Structured calls take a read-only UTF-8 request and a distinct output slice.
+// Zero is an invalid request. A negative result asks the caller to retry with
+// that many bytes. No pointer or payload survives a call into the engine.
+pub fn read<T: std.Json>(bytes: [u8]) -> T fails { std.Malformed, std.json.Bad } {
+    std.json.decode<T>(std.text.from_utf8_slice(bytes)?)?
+}
+
+pub fn reply<T: std.Json>(value: T, mut output: [u8]) -> i32 {
+    let result = std.json.encode(value)
+    if result.len() > 2147483647 { return 0 }
+    if result.len() > output.len() { return -result.len().to_i32() }
+    std.slice.copy_bytes(mut output, result).to_i32()
+}

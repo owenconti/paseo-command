@@ -1,0 +1,231 @@
+namespace kiteford.history
+
+// One history per conversation. The payload (Markdown, images and tool data)
+// never crosses the ABI. Only sequence numbers and version metadata do.
+// Covered ranges and absence certificates have different jobs: a gap does
+// not mean a deletion, and a late page cannot resurrect a deleted message.
+@derive(std.Json)
+pub struct Window {
+    ranges: Vec<Vec<i64>> = []
+    certified: Vec<Vec<i64>> = []
+    through: i64 = -1
+    since: i64 = 0
+    chain: Vec<i64> = []
+    start: bool = false
+}
+
+@derive(std.Json)
+pub struct Page {
+    from: i64
+    to: i64
+    as_of: i64
+    change: bool = false
+    complete: bool = true
+    bounded: bool = true
+    tail: bool = false
+    after: i64 = -1
+    older: bool = false
+    positions: Vec<i64> = []
+}
+
+@derive(std.Json)
+priv struct Input { window: Window, page: Page }
+
+@derive(std.Json)
+pub struct ResultPage { window: Window, absent: Vec<i64> }
+
+// Every read was issued against a generation. Unavailable is a side condition,
+// never a rewind. Once retired, an epoch cannot return, even on a pushed reset.
+@derive(std.Json)
+pub struct Epoch {
+    named: bool
+    same: bool
+    retired: bool
+    late: bool
+    unavailable: bool
+    lost: bool
+}
+
+pub fn epoch_action(e: Epoch) -> i32 {
+    if e.retired || (e.late && (!e.same || e.unavailable)) { return 0 }
+    if e.unavailable {
+        if e.named && !e.same { 2 } else { 1 }
+    } else if !e.same || e.lost { 2 } else { 1 }
+}
+
+@export("kf_epoch")
+pub fn epoch(input: [u8], mut output: [u8]) -> i32 {
+    let info = kiteford.read<Epoch>(input) ?? { return 0 }
+    kiteford.reply(epoch_action(info), mut output)
+}
+
+// An update to an older position wins only with a newer version. A missing
+// row has to beat both its tombstone and its position's absence certificate.
+@export("kf_offer")
+pub fn offer(version: f64, held: f64, deleted: f64, absent: f64) -> bool {
+    version > held && version > deleted && (held >= 0.0 || version > absent)
+}
+
+@export("kf_remove_row")
+pub fn remove_row(position: f64, version: f64, low: f64, high: f64) -> bool {
+    position >= low && position <= high && version <= high
+}
+
+priv fn append_range(mut ranges: Vec<Vec<i64>>, start: i64, end: i64) {
+    let n = ranges.len()
+    if n > 0 && start <= ranges[n - 1][1] + 1 {
+        if end > ranges[n - 1][1] { ranges[n - 1][1] = end }
+    } else {
+        ranges.push([start, end])
+    }
+}
+
+priv fn cover(mut window: Window, start: i64, end: i64) {
+    if end < start { return }
+    let result: Vec<Vec<i64>> = []
+    let added = false
+    for pair in window.ranges {
+        if !added && pair[0] >= start {
+            append_range(mut result, start, end)
+            added = true
+        }
+        append_range(mut result, pair[0], pair[1])
+    }
+    if !added { append_range(mut result, start, end) }
+    window.ranges = result
+}
+
+priv fn append_cert(mut out: Vec<Vec<i64>>, start: i64, end: i64, version: i64) {
+    if end < start { return }
+    let n = out.len()
+    if n > 0 && out[n - 1][2] == version && out[n - 1][1] + 1 == start {
+        out[n - 1][1] = end
+    } else {
+        out.push([start, end, version])
+    }
+}
+
+// Raise the certificate over just the range covered by this page. Split old
+// entries at the boundaries and coalesce adjacent identical versions as we go.
+priv fn certify(mut window: Window, start: i64, end: i64) {
+    if end < start { return }
+    let out: Vec<Vec<i64>> = []
+    let next = start
+    for entry in window.certified {
+        let a = entry[0]
+        let b = entry[1]
+        let v = entry[2]
+        if b < start {
+            append_cert(mut out, a, b, v)
+        } else if a > end {
+            append_cert(mut out, next, end, end)
+            next = end + 1
+            append_cert(mut out, a, b, v)
+        } else {
+            if a < start { append_cert(mut out, a, start - 1, v) }
+            if next < a { append_cert(mut out, next, a - 1, end) }
+            next = std.num.min(b, end) + 1
+            append_cert(mut out, std.num.max(a, start), next - 1, std.num.max(v, end))
+            if b > end { append_cert(mut out, end + 1, b, v) }
+        }
+    }
+    append_cert(mut out, next, end, end)
+    window.certified = out
+}
+
+priv fn certified_at(window: Window, seq: i64) -> i64 {
+    let lo = 0u64
+    let hi = window.certified.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let entry = window.certified[mid]
+        if seq < entry[0] { hi = mid }
+        else if seq > entry[1] { lo = mid + 1 }
+        else { return entry[2] }
+    }
+    -1
+}
+
+priv fn read_at(mut window: Window, version: i64) {
+    if window.through < 0 || version + 1 >= window.since { return }
+    if window.chain.is_empty() && window.through > version {
+        window.chain = [window.since, window.through]
+    }
+    window.through = std.num.min(window.through, version)
+    window.since = version + 1
+}
+
+// A tail that starts beyond our last continuous change is a separate chain.
+// Keep the newest chain while the feed fills the gap. Older pages alone can
+// never advance this cursor.
+priv fn know(mut window: Window, start: i64, end: i64) {
+    if end < start - 1 { return }
+    if window.through < 0 {
+        window.through = end
+        window.since = start
+    } else if start <= window.through + 1 {
+        window.through = std.num.max(window.through, end)
+    } else if window.chain.len() == 2 && start <= window.chain[1] + 1 && end >= window.chain[0] - 1 {
+        let a = std.num.min(window.chain[0], start)
+        let b = std.num.max(window.chain[1], end)
+        window.chain = [a, b]
+    } else if window.chain.is_empty() || start > window.chain[1] {
+        window.chain = [start, end]
+    }
+    if window.chain.len() == 2 && window.through >= window.chain[0] - 1 {
+        let joined = std.num.max(window.through, window.chain[1])
+        window.through = joined
+        window.chain.clear()
+    }
+}
+
+pub fn apply(move window: Window, page: Page) -> ResultPage {
+    let absent: Vec<i64> = []
+    for seq in page.positions { absent.push(certified_at(window, seq)) }
+    if page.complete {
+        read_at(mut window, page.as_of)
+        certify(mut window, page.from, page.to)
+    }
+    if page.bounded { cover(mut window, page.from, page.to) }
+    if page.change {
+        know(mut window, page.after + 1, page.to)
+    } else {
+        if page.tail && page.bounded { know(mut window, page.from, page.to) }
+        if page.complete && !page.older && !window.ranges.is_empty() && window.ranges[0][0] == page.from {
+            window.start = true
+        }
+    }
+    ResultPage { window, absent }
+}
+
+@export("kf_history")
+pub fn history(input: [u8], mut output: [u8]) -> i32 {
+    let args = kiteford.read<Input>(input) ?? { return 0 }
+    if !args.window.chain.is_empty() && args.window.chain.len() != 2 { return 0 }
+    if args.window.ranges.any({ range => range.len() != 2 }) ||
+       args.window.certified.any({ cert => cert.len() != 3 }) { return 0 }
+    let window = args.window
+    kiteford.reply(apply(move window, args.page), mut output)
+}
+
+test "late reads cannot erase a newer absence or skip a change-feed gap" {
+    let h = Window {}
+    h = apply(move h, Page { from: 10, to: 20, as_of: 20, tail: true }).window
+    h = apply(move h, Page { from: 25, to: 30, as_of: 30, tail: true }).window
+    assert h.through == 20 && h.chain[0] == 25
+    h = apply(move h, Page { from: 21, to: 24, as_of: 30, change: true, after: 20 }).window
+    assert h.chain.is_empty() && h.through == 30
+    let result = apply(move h, Page { from: 1, to: 15, as_of: 15, positions: [9, 10, 19, 24, 29] })
+    assert result.absent[0] == -1 && result.absent[1] == 20 && result.absent[3] == 24
+    assert result.window.certified[0][1] == 9 && result.window.certified[1][2] == 20
+    assert result.window.ranges.len() == 1
+}
+
+test "two overlapping old reads only reopen the gap the cache cannot vouch for" {
+    let h = Window {}
+    h = apply(move h, Page { from: 40, to: 60, as_of: 60, tail: true }).window
+    h = apply(move h, Page { from: 0, to: 8, as_of: 12 }).window
+    assert h.through == 12 && h.chain[0] == 40
+    h = apply(move h, Page { from: 13, to: 39, as_of: 60, after: 12, change: true }).window
+    assert h.through == 60 && h.chain.is_empty()
+}

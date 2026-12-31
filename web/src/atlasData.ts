@@ -1,3 +1,4 @@
+import { shownState } from "./engine/fleet";
 /** The fleet as Crew takes it (`AtlasData`): the world snapshot's rows with each agent's truthful state (a pending
  * request a question or an approval, an idle reply that waits on you, unread as done, stale as offline), and each
  * workspace's PR labels, Probe's verdict and auto-merge (src/crew/). */
@@ -46,18 +47,9 @@ export function atlasData(
       workspace: a.workspaceKey,
       name: a.name,
       model: a.model,
-      state: a.stale
-        ? "offline"
-        : a.state === "attention"
-          ? questions.has(a.clientId ?? a.id)
-            ? "question"
-            : "approval"
-          : (a.state === "unread" || a.state === "idle") &&
-              asking.has(a.clientId ?? a.id)
-            ? "asking"
-            : a.state === "unread"
-              ? "done"
-              : a.state,
+      state: shownState(
+        a.state, !!a.stale, questions.has(a.clientId ?? a.id), asking.has(a.clientId ?? a.id),
+      ),
       subagents: a.subagentCount,
       subagentModels: a.subagentModels,
       created: a.created,

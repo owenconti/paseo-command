@@ -1,5 +1,6 @@
 /** The crew list's groups (CrewSide.tsx), pure: its workspaces grouped by project (across hosts, by name), status, host or
  *  not at all, and sorted by recent activity or as created. */
+import { crew, groups } from "../../.blood/engine";
 import { STATE_PRIORITY, type State } from "../model/fleet";
 import type { SideGroup, SideSort } from "./sideStore";
 
@@ -26,64 +27,72 @@ export const STATUS_GROUPS: { key: string; label: string; states: State[] }[] = 
   { key: "status:offline", label: "Offline", states: ["offline"] },
 ];
 
-const time = (iso?: string) => {
+export const time = (iso?: string) => {
   const t = Date.parse(iso ?? "");
   return Number.isFinite(t) ? t : 0;
 };
-const recent = (item: SideItem) => item.prompted ?? item.active ?? item.created;
+export const recent = (item: Pick<SideItem, "prompted" | "active" | "created">) =>
+  item.prompted ?? item.active ?? item.created;
+
+export type Projection = {
+  rows: { host: number; workspace: number; agents: number[]; state: number; latest: number }[];
+  bots: number[];
+};
+export function projectCrew(
+  hosts: string[],
+  workspaces: { host: string; key: string }[],
+  members: { host: string; workspace?: string; bot: boolean; state: State; at: number }[],
+) {
+  return crew<Projection>({
+    hosts, workspaces: workspaces.map(({ host, key }) => ({ host, key })),
+    members: members.map(({ host, workspace, bot, state, at }) => ({
+      host, workspace: workspace ?? "", bot, state: STATE_PRIORITY.indexOf(state), recent: at,
+    })),
+  });
+}
 
 export function workspaceSummary(agents: SideItem[], updated?: string) {
-  // Compute from the entire workspace, even when search only shows one of its children.
-  const state = STATE_PRIORITY.find((state) => agents.some((a) => a.state === state)) ?? "idle";
-  const prompted = agents.reduce<string | undefined>((last, a) =>
-    time(recent(a)) > time(last) ? recent(a) : last, undefined);
-  return { state, prompted: prompted ?? updated };
+  const { rows: [row] } = projectCrew([""], [{ host: "", key: "ws" }], agents.map(a => ({
+    host: "", workspace: "ws", bot: false, state: a.state, at: time(recent(a)),
+  })));
+  return { state: STATE_PRIORITY[row.state], prompted: row.latest < 0 ? updated : recent(agents[row.latest]) };
 }
 
 export function sortItems<T extends SideItem>(items: T[], sort: SideSort): T[] {
-  return [...items].sort((a, b) => {
-    const byTime = sort === "recent"
-      ? time(recent(b)) - time(recent(a))
-      : time(a.created) - time(b.created);
-    return byTime || a.order - b.order;
-  });
+  return items.length < 2 ? [...items] : groupItems(items, "none", sort)[0].items;
 }
 
-/** One level's groups, unsorted inside, in that grouping's order. */
-function bucket<T extends SideItem>(items: T[], group: Exclude<SideGroup, "none">): { key: string; label: string; items: T[] }[] {
-  if (group === "status")
-    return STATUS_GROUPS.map((g) => ({ key: g.key, label: g.label, items: items.filter((i) => g.states.includes(i.state)) })).filter((g) => g.items.length);
-  const groups = new Map<string, { key: string; label: string; items: T[]; first: number }>();
-  for (const item of items) {
-    const [key, label] =
-      group === "host"
-        ? [`host:${item.host.key}`, item.host.name]
-        : item.project
-          ? [`project:${item.project.name.toLowerCase()}`, item.project.name]
-          : ["project:", "Without a project"];
-    const g = groups.get(key) ?? { key, label, items: [], first: item.order };
-    g.items.push(item);
-    g.first = Math.min(g.first, item.order);
-    groups.set(key, g);
-  }
-  // Projects by name (as the roster has them within a host), "Without a project" last; hosts in the user's order.
-  return [...groups.values()]
-    .sort((a, b) =>
-      group === "project" ? (a.key === "project:" ? 1 : b.key === "project:" ? -1 : a.label.localeCompare(b.label, undefined, { sensitivity: "base" })) : a.first - b.first,
-    )
-    .map(({ key, label, items }) => ({ key, label, items }));
-}
+type Bucket = { key: string; label: number; items: number[] };
+type Section = { group: Bucket; children: Bucket[] };
+const collate = new Intl.Collator(undefined, { sensitivity: "base" });
 
-/**
- * The groups, workspaces sorted within the innermost. With `then` (not "none", nor `group`), each group holds `groups` of
- * its own, keyed `<outer key>|<inner key>` so each folds alone (a project under one host, not under another); its
- * `items` are then all of its workspaces, in its inner groups' order.
- */
+/** Locale-specific collation and display labels stay with the platform. The
+ * Blood model returns indices, leaving the original daemon records untouched. */
 export function groupItems<T extends SideItem>(items: T[], group: SideGroup, sort: SideSort, then: SideGroup = "none"): SideGroupOf<T>[] {
-  if (group === "none") return [{ key: "all", label: "", items: sortItems(items, sort) }];
-  return bucket(items, group).map((g) => {
-    if (then === "none" || then === group) return { ...g, items: sortItems(g.items, sort) };
-    const groups = bucket(g.items, then).map((x) => ({ key: `${g.key}|${x.key}`, label: x.label, items: sortItems(x.items, sort) }));
-    return { ...g, items: groups.flatMap((x) => x.items), groups };
+  const projectNames = group === "project" || then === "project"
+    ? [...new Set(items.flatMap(i => i.project ? [i.project.name.toLowerCase()] : []))].sort(collate.compare)
+    : [];
+  const ranks = new Map(projectNames.map((project, i) => [project, i]));
+  const sections = groups<Section[]>({
+    group, then, recent: sort === "recent",
+    items: items.map(item => {
+      const project = item.project?.name.toLowerCase() ?? "";
+      return {
+        project, collation: ranks.get(project) ?? ranks.size, host: item.host.key,
+        state: STATE_PRIORITY.indexOf(item.state), recent: time(recent(item)),
+        created: time(item.created), order: item.order,
+      };
+    }),
   });
+  function restore(bucket: Bucket, by: SideGroup): SideGroupOf<T> {
+    const item = items[bucket.label];
+    const label = by === "none" ? "" : by === "host" ? item.host.name
+      : by === "project" ? item.project?.name ?? "Without a project"
+      : STATUS_GROUPS.find(g => g.states.includes(item.state))!.label;
+    return { key: bucket.key, label, items: bucket.items.map(i => items[i]) };
+  }
+  return sections.map(({ group: bucket, children }) => ({
+    ...restore(bucket, group),
+    ...(children.length ? { groups: children.map(child => restore(child, then)) } : {}),
+  }));
 }

@@ -1,0 +1,239 @@
+namespace kiteford.crew
+
+// Workspaces and agents travel as independent streams. Project the entire
+// snapshot first, including empty checkouts. Filtering a child must not hide
+// an approval or change the recency shown for its parent.
+@derive(std.Json)
+pub struct Member {
+    host: str
+    workspace: str
+    bot: bool
+    state: i32
+    recent: i64
+}
+
+@derive(std.Json)
+pub struct Workspace { host: str, key: str }
+
+@derive(std.Json)
+pub struct Fleet {
+    hosts: Vec<str>
+    workspaces: Vec<Workspace>
+    members: Vec<Member>
+}
+
+@derive(std.Json)
+pub struct Row {
+    host: u64
+    workspace: i64
+    agents: Vec<u64> = []
+    state: i32 = 6
+    latest: i64 = -1
+}
+
+@derive(std.Json)
+pub struct Projection { rows: Vec<Row>, bots: Vec<u64> }
+
+priv fn include(mut row: Row, members: Vec<Member>, i: u64) {
+    let member = members[i]
+    if row.agents.is_empty() || member.state < row.state { row.state = member.state }
+    let last = if row.latest < 0 { 0i64 } else { members[row.latest.to_u64()].recent }
+    if member.recent > last { row.latest = i.to_i64() }
+    row.agents.push(i)
+}
+
+pub fn project(fleet: Fleet) -> Projection {
+    let out = Projection { rows: [], bots: [] }
+    for h in 0..fleet.hosts.len() {
+        let host = fleet.hosts[h]
+        let parent = Map.new<str, u64>()
+        for i in 0..fleet.workspaces.len() {
+            let work = fleet.workspaces[i]
+            if work.host != host { continue }
+            parent.insert(work.key.clone(), out.rows.len())
+            out.rows.push(Row { host: h, workspace: i.to_i64() })
+        }
+        for i in 0..fleet.members.len() {
+            let member = fleet.members[i]
+            if member.host != host { continue }
+            if member.bot { out.bots.push(i); continue }
+            let index = parent.get(member.workspace) ?? out.rows.len()
+            if index == out.rows.len() {
+                out.rows.push(Row { host: h, workspace: -1 })
+            }
+            include(mut out.rows[index], fleet.members, i)
+        }
+    }
+    out
+}
+
+@export("kf_crew")
+pub fn crew(input: [u8], mut output: [u8]) -> i32 {
+    let fleet = kiteford.read<Fleet>(input) ?? { return 0 }
+    kiteford.reply(project(fleet), mut output)
+}
+
+// The host maps project names to collation ranks with the user's locale.
+// All IDs are opaque. They never figure into recency or status comparisons.
+@derive(std.Json)
+pub struct Item {
+    project: str
+    collation: u64
+    host: str
+    state: i32
+    recent: i64
+    created: i64
+    order: u64
+}
+
+@derive(std.Json)
+pub struct View { group: str, then: str, recent: bool, items: Vec<Item> }
+
+@derive(std.Json)
+pub struct Group { key: str, label: u64, priority: u64, items: Vec<u64> }
+
+@derive(std.Json)
+pub struct Section { group: Group, children: Vec<Group> }
+
+priv fn status(state: i32) -> (str, u64) {
+    if state <= kiteford.ASKING { return ("status:needs", 0) }
+    if state == kiteford.DONE { return ("status:done", 1) }
+    if state == kiteford.RUNNING { return ("status:running", 2) }
+    if state == kiteford.IDLE { return ("status:idle", 3) }
+    ("status:offline", 4)
+}
+
+priv fn identity(item: Item, by: str) -> (str, u64) {
+    match by {
+        "project" => ("project:${item.project}", item.collation)
+        "host" => ("host:${item.host}", item.order)
+        "status" => status(item.state)
+        _ => ("all", 0)
+    }
+}
+
+priv fn buckets(view: View, indices: Vec<u64>, by: str, prefix: str) -> Vec<Group> {
+    let groups: Vec<Group> = []
+    let slots = Map.new<str, u64>()
+    for i in indices {
+        let (name, priority) = identity(view.items[i], by)
+        let key = "$prefix$name"
+        let index = slots.get(key) ?? groups.len()
+        if index == groups.len() {
+            slots.insert(key.clone(), index)
+            groups.push(Group { key, label: i, priority, items: [] })
+        }
+        if groups[index].priority > priority { groups[index].priority = priority }
+        groups[index].items.push(i)
+    }
+    groups.sort_by { a, b => a.priority.cmp(b.priority) }
+    groups
+}
+
+priv fn sort_items(view: View, mut indices: Vec<u64>) {
+    indices.sort_by { i, j =>
+        let a = view.items[i]
+        let b = view.items[j]
+        let time = if view.recent { b.recent.cmp(a.recent) } else { a.created.cmp(b.created) }
+        if time == .Equal { a.order.cmp(b.order) } else { time }
+    }
+}
+
+pub fn groups(view: View) -> Vec<Section> {
+    let indices: Vec<u64> = []
+    for i in 0..view.items.len() { indices.push(i) }
+    if view.group == "none" {
+        sort_items(view, mut indices)
+        return [Section { group: Group { key: "all", label: 0, priority: 0, items: indices }, children: [] }]
+    }
+    let out: Vec<Section> = []
+    let top = buckets(view, indices, view.group, "")
+    for g in move top {
+        let children: Vec<Group> = []
+        if view.then == "none" || view.group == view.then {
+            sort_items(view, mut g.items)
+        } else {
+            children = buckets(view, g.items, view.then, "${g.key}|")
+            g.items.clear()
+            for child in mut children {
+                sort_items(view, mut child.items)
+                g.items.append_copy(child.items)
+            }
+        }
+        out.push(Section { group: g, children })
+    }
+    out
+}
+
+@export("kf_groups")
+pub fn group_view(input: [u8], mut output: [u8]) -> i32 {
+    let view = kiteford.read<View>(input) ?? { return 0 }
+    kiteford.reply(groups(view), mut output)
+}
+
+// The overview is a read-only inbox. Only selecting an entry acknowledges it.
+// Every actionable item stays reachable. Ordinary work follows by activity.
+@derive(std.Json)
+pub struct Task { state: i32, at: i64 }
+
+@derive(std.Json)
+pub struct Overview {
+    attention: Vec<u64> = []
+    replies: Vec<u64> = []
+    recent: Vec<u64> = []
+    running: u64 = 0
+    offline: u64 = 0
+}
+
+pub fn inbox(tasks: Vec<Task>) -> Overview {
+    let result = Overview {}
+    for i in 0..tasks.len() {
+        let state = tasks[i].state
+        if state == kiteford.OFFLINE { result.offline += 1; continue }
+        if state == kiteford.RUNNING { result.running += 1 }
+        if state <= kiteford.ASKING { result.attention.push(i) }
+        else if state == kiteford.DONE { result.replies.push(i) }
+        else { result.recent.push(i) }
+    }
+    result.attention.sort_by { i, j =>
+        if tasks[i].state != tasks[j].state { tasks[i].state.cmp(tasks[j].state) }
+        else { tasks[j].at.cmp(tasks[i].at) }
+    }
+    result.replies.sort_by { i, j => tasks[j].at.cmp(tasks[i].at) }
+    result.recent.sort_by { i, j => tasks[j].at.cmp(tasks[i].at) }
+    result
+}
+
+@export("kf_inbox")
+pub fn overview(input: [u8], mut output: [u8]) -> i32 {
+    let tasks = kiteford.read<Vec<Task>>(input) ?? { return 0 }
+    kiteford.reply(inbox(tasks), mut output)
+}
+
+test "a missing checkout leaves its agent loose on the correct host" {
+    let model = project(Fleet {
+        hosts: ["A", "B"],
+        workspaces: [Workspace { host: "A", key: "same" }],
+        members: [
+            Member { host: "B", workspace: "same", bot: false, state: 0, recent: 7 },
+            Member { host: "A", workspace: "same", bot: true, state: 1, recent: 3 },
+            Member { host: "A", workspace: "same", bot: false, state: 5, recent: 10 },
+            Member { host: "A", workspace: "same", bot: false, state: 2, recent: 4 },
+        ],
+    })
+    assert model.bots.len() == 1 && model.bots[0] == 1
+    assert model.rows.len() == 2
+    assert model.rows[0].state == 2 && model.rows[0].latest == 2
+    assert model.rows[1].workspace == -1 && model.rows[1].agents[0] == 0
+}
+
+test "offline items cannot masquerade as live work" {
+    let view = inbox([
+        Task { state: 7, at: 10 }, Task { state: 3, at: 4 }, Task { state: 0, at: 3 },
+        Task { state: 5, at: 5 }, Task { state: 4, at: 8 }, Task { state: 6, at: 6 }
+    ])
+    assert view.offline == 1 && view.running == 1
+    assert view.attention[0] == 2 && view.attention[1] == 1
+    assert view.replies.len() == 1 && view.replies[0] == 4
+    assert view.recent.len() == 2 && view.recent[0] == 5
+}

@@ -1,3 +1,4 @@
+import { backoff, patch, readChanges } from "../.blood/engine";
 import {
   agentClientId,
   agentIdParts,
@@ -146,29 +147,27 @@ export function applyPatch(
   const resource = msg?.resource as Resource;
   if (!msg || !RESOURCES.includes(resource)) return false;
   const host = String(msg.host ?? "");
-  if (msg.rev < revOf(state, resource, host)) return false;
+  if (!Number.isSafeInteger(msg.rev) || msg.rev < revOf(state, resource, host)) return false;
   const g = state.groups[resource].get(host) ?? {
     order: [],
     rows: new Map(),
     rev: -1,
   };
+  const incoming = msg.upsert ?? [];
+  const explicit = Array.isArray(msg.order);
+  const insert = incoming.map(row => {
+    const id = keyOf[resource](row) ?? "";
+    const excluded = resource === "agents" && agentExcluded(row as Agent);
+    if (excluded && id) archiveAgent(id, row.host || (host === "local" ? undefined : host));
+    return { id, excluded };
+  });
+  const { order, remove, upsert } = patch<{ order: string[]; remove: string[]; upsert: number[] }>({
+    known: [...g.rows.keys()], explicit, insert, remove: msg.remove ?? [],
+    order: explicit ? (msg.order as unknown[]).filter(id => typeof id === "string") : g.order,
+  });
   const rows = new Map(g.rows);
-  for (const id of msg.remove ?? []) rows.delete(id);
-  const added: string[] = [];
-  for (const r of msg.upsert ?? []) {
-    // The server keys every row it sends.
-    const id = keyOf[resource](r) as string;
-    if (resource === "agents" && agentExcluded(r as Agent)) {
-      archiveAgent(id, r.host || (host === "local" ? undefined : host));
-      rows.delete(id);
-      continue;
-    }
-    if (!rows.has(id)) added.push(id);
-    rows.set(id, r);
-  }
-  const order: string[] = Array.isArray(msg.order)
-    ? msg.order.filter((id: string) => rows.has(id))
-    : [...g.order.filter((id) => rows.has(id)), ...added];
+  for (const id of remove) rows.delete(id);
+  for (const i of upsert) rows.set(insert[i].id, incoming[i]);
   state.groups[resource] = new Map(state.groups[resource]).set(host, {
     order,
     rows,
@@ -197,33 +196,24 @@ export function applyRead(
     state.status = value;
     return true;
   }
-  const byHost: Record<string, LiveRow[]> = {};
+  const byHost = new Map<string, LiveRow[]>();
   const list: LiveRow[] = Array.isArray(value) ? value : [];
-  for (const r of list) (byHost[groupOf(resource, r)] ??= []).push(r);
+  for (const row of list) {
+    const key = groupOf(resource, row);
+    if (!byHost.has(key)) byHost.set(key, []);
+    byHost.get(key)!.push(row);
+  }
   const next = new Map(state.groups[resource]);
-  let changed = false;
-  for (const [host, rows] of Object.entries(byHost)) {
-    const rev = revs?.[host] ?? -1;
-    if (rev < revOf(state, resource, host)) continue;
-    next.set(host, group(resource, rows, rev));
-    changed = true;
-  }
-  // Hosts the read has a revision for but no rows: empty as of that revision.
-  for (const [host, rev] of Object.entries(revs ?? {})) {
-    if (host === "*" || byHost[host] || rev < revOf(state, resource, host))
-      continue;
-    next.set(host, group(resource, [], rev));
-    changed = true;
-  }
-  const hostsRev = revs?.["*"];
-  if (hostsRev !== undefined && hostsRev >= revOf(state, "hosts", ""))
-    for (const host of [...next.keys()])
-      if (!(host in (revs ?? {}))) {
-        next.delete(host);
-        changed = true;
-      }
+  const plan = readChanges<{ replace: { key: string; rev: number }[]; remove: string[] }>({
+    registry: revOf(state, "hosts", ""),
+    current: [...next].map(([key, group]) => ({ key, rev: group.rev })),
+    incoming: Object.entries(revs ?? {}).filter(([, rev]) => Number.isSafeInteger(rev)).map(([key, rev]) => ({ key, rev })),
+    present: [...byHost.keys()],
+  });
+  for (const { key, rev } of plan.replace) next.set(key, group(resource, byHost.get(key) ?? [], rev));
+  for (const key of plan.remove) next.delete(key);
   state.groups[resource] = next;
-  return changed;
+  return plan.replace.length > 0 || plan.remove.length > 0;
 }
 
 /**
@@ -504,10 +494,7 @@ export class LiveConnection {
     this.failures++;
     void this.refresh();
     this.schedulePoll();
-    const delay = Math.min(
-      LIVE_CLIENT.backoffMaxMs,
-      LIVE_CLIENT.backoffBaseMs * 2 ** Math.max(0, this.failures - 1),
-    );
+    const delay = backoff(this.failures, LIVE_CLIENT.backoffBaseMs, LIVE_CLIENT.backoffMaxMs);
     this.retry = setTimeout(() => {
       this.retry = undefined;
       this.open();

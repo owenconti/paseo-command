@@ -1,3 +1,4 @@
+import { backoff } from "../.blood/engine";
 import { publishedPage, shownInFiles, type FilesPlace } from "./visual";
 import { createHostClient } from "@getpaseo/client/node";
 import { redactText } from "./redact";
@@ -150,12 +151,7 @@ export async function daemon(
       const count = (failures.get(target)?.count ?? 0) + 1;
       failures.set(target, {
         count,
-        retryAt:
-          Date.now() +
-          Math.min(
-            CONNECT.backoffMaxMs,
-            CONNECT.backoffBaseMs * 2 ** (count - 1),
-          ),
+        retryAt: Date.now() + backoff(count, CONNECT.backoffBaseMs, CONNECT.backoffMaxMs),
       });
     },
   );

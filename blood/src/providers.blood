@@ -1,0 +1,60 @@
+namespace kiteford.providers
+
+// Match the earlier browser palette across upgrades, including UTF-16 high
+// surrogates for characters outside the BMP (JS for-of + charCodeAt(0)).
+@overflow(wrap)
+priv fn seed(key: str) -> u32 {
+    let value = 2166136261u32
+    for c in key.chars() {
+        let unit: u32 = if c < 65536 { c + 0u32 } else { 55296u32 + ((c - 65536) >> 10) }
+        value = (value ^ unit) * 16777619
+    }
+    value
+}
+
+@export("kf_seed")
+pub fn seed_for(input: [u8]) -> u32 {
+    seed(std.text.from_utf8_slice(input) ?? "")
+}
+
+priv fn word_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
+
+priv fn sol(name: str) -> bool {
+    let start = 0u64
+    while start < name.len() {
+        let at = name.find_from("sol", start) ?? { return false }
+        if (at == 0 || !word_byte(name.byte(at - 1))) &&
+           (at + 3 == name.len() || !word_byte(name.byte(at + 3))) { return true }
+        start = at + 3
+    }
+    false
+}
+
+priv fn maker(name: str) -> i32 {
+    for title in ["claude", "opus", "sonnet", "haiku", "fable", "anthropic"] {
+        if name.contains(title) { return 1 }
+    }
+    for title in ["gpt", "codex", "openai", "chatgpt", "astra"] {
+        if name.contains(title) { return 2 }
+    }
+    if sol(name) { return 2 }
+    for title in ["gemini", "google", "antigravity"] {
+        if name.contains(title) { return 3 }
+    }
+    0
+}
+
+@export("kf_provider")
+pub fn provider(input: [u8]) -> i32 {
+    maker(std.text.from_utf8_slice(input) ?? "")
+}
+
+test "specific models take precedence over the integration that hosts them" {
+    assert maker("antigravity/claude-sonnet") == 1
+    assert maker("opencode/gpt-6-sol") == 2
+    assert maker("another/sol-1") == 2
+    assert maker("google/solid") == 3
+    assert maker("anthropic/sol") == 1
+    assert maker("mistral/solid") == 0
+    assert seed("abc") == 440920331
+}

@@ -1,3 +1,5 @@
+import { dropZone, layout, ratio } from "../../.blood/engine";
+
 /**
  * Pure binary-split tiling layout model for a workspace's Command view.
  *
@@ -104,38 +106,71 @@ export function parseTabId(id: TabId): ParsedTab | null {
 export const isToolTab = (id: TabId): boolean => id.startsWith("tool:");
 export const isDraftTab = (id: TabId): boolean => id.startsWith("draft:");
 
-export function clampRatio(ratio: number): number {
-  if (!Number.isFinite(ratio)) return 0.5;
-  return Math.max(MIN_RATIO, Math.min(MAX_RATIO, Math.round(ratio * 1000) / 1000));
-}
+export const clampRatio = ratio;
 
-function collectIds(node: TileNode, out = new Set<string>()): Set<string> {
-  out.add(node.id);
-  if (node.type === "split") {
-    collectIds(node.a, out);
-    collectIds(node.b, out);
+export type OpenMode = "active" | "side" | "tool" | "fork";
+type Action =
+  | { op: "initial"; tab: string; tabs?: string[] }
+  | { op: "focus"; target: string }
+  | { op: "activate" | "replace"; target: string; tab: string }
+  | { op: "focusTab" | "close" | "hide"; tab: string }
+  | { op: "cycle"; delta: number; target?: string }
+  | { op: "open"; mode: OpenMode; tab: string }
+  | { op: "drop"; mode: DropZone; target: string; tab: string; index?: number }
+  | { op: "resize"; target: string; ratio: number }
+  | { op: "dock" | "closeTools" }
+  | { op: "reconcile"; tabs: string[]; keep?: string[]; tab: string };
+
+type Edges = {
+  root: string;
+  focus: string;
+  closed: TabId[];
+  panes: Omit<TilePane, "type">[];
+  splits: { id: string; dir: SplitDir; ratio: number; a: string; b: string }[];
+};
+const sameTabs = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((t, i) => t === b[i]);
+
+// The platform owns views and stored JSON. Blood owns every layout transition.
+// Pass pane IDs rather than a recursive graph across the boundary. Reuse
+// unchanged subtrees so React effects, editors and terminal overlays stay put.
+function change(previous: WorkspaceLayout | null, action: Action): WorkspaceLayout {
+  const tree: Edges = {
+    root: previous?.root.id ?? "", focus: previous?.focusedPane ?? "",
+    closed: previous?.closed ?? [], panes: [], splits: [],
+  };
+  const earlier = new Map<string, TileNode>();
+  function visit(node: TileNode) {
+    earlier.set(node.id, node);
+    if (node.type === "pane") {
+      tree.panes.push({ id: node.id, active: node.active, tabs: node.tabs });
+    } else {
+      const { id, dir, ratio, a, b } = node;
+      tree.splits.push({ id, dir, ratio, a: a.id, b: b.id });
+      visit(a);
+      visit(b);
+    }
   }
-  return out;
-}
-
-function freshId(node: TileNode | null, prefix: "p" | "s"): string {
-  const used = node ? collectIds(node) : new Set<string>();
-  let n = 1;
-  while (used.has(`${prefix}${n}`)) n++;
-  return `${prefix}${n}`;
-}
-
-function withClosed(root: TileNode, preferredFocus: string, closed?: TabId[]): WorkspaceLayout {
-  const pane = findPane(root, preferredFocus) ?? allPanes(root)[0];
-  const open = allOpenTabs(root);
-  const cleaned = closed?.filter((t, i, arr) => !open.has(t) && arr.indexOf(t) === i);
-  return cleaned && cleaned.length ? { root, focusedPane: pane.id, closed: cleaned } : { root, focusedPane: pane.id };
-}
-
-function withoutClosed(closed: TabId[] | undefined, tab: TabId): TabId[] | undefined {
-  if (!closed?.length || !closed.includes(tab)) return closed;
-  const next = closed.filter((t) => t !== tab);
-  return next.length ? next : undefined;
+  if (previous) visit(previous.root);
+  const next = layout<Edges>({ tree, action });
+  const panes = new Map(next.panes.map(p => [p.id, p]));
+  const splits = new Map(next.splits.map(s => [s.id, s]));
+  function restore(id: string): TileNode {
+    const old = earlier.get(id);
+    const pane = panes.get(id);
+    if (pane) {
+      if (old?.type === "pane" && old.active === pane.active && sameTabs(old.tabs, pane.tabs)) return old;
+      return { type: "pane", ...pane };
+    }
+    const split = splits.get(id)!;
+    const a = restore(split.a), b = restore(split.b);
+    if (old?.type === "split" && old.dir === split.dir && old.ratio === split.ratio && old.a === a && old.b === b) return old;
+    return { type: "split", ...split, a, b };
+  }
+  const root = restore(next.root);
+  if (previous && root === previous.root && next.focus === previous.focusedPane && sameTabs(next.closed, tree.closed))
+    return previous;
+  return { root, focusedPane: next.focus, ...(next.closed.length ? { closed: next.closed } : {}) };
 }
 
 /** Registered workspaces without a conversation start on Files. A saved layout takes precedence. */
@@ -144,21 +179,7 @@ export const workspacePrimaryTab = (agents: { id: string }[]): TabId =>
 
 /** Single-pane default layout containing `primaryTab` (active) plus any additional `initialTabs`. */
 export function defaultLayout(primaryTab: TabId, initialTabs?: TabId[]): WorkspaceLayout {
-  const tabs: TabId[] = [];
-  const seen = new Set<TabId>();
-  if (initialTabs?.length) {
-    for (const t of initialTabs) {
-      if (!seen.has(t)) {
-        seen.add(t);
-        tabs.push(t);
-      }
-    }
-  }
-  if (!seen.has(primaryTab)) tabs.unshift(primaryTab);
-  return {
-    root: { type: "pane", id: "p1", tabs, active: primaryTab },
-    focusedPane: "p1",
-  };
+  return change(null, { op: "initial", tab: primaryTab, tabs: initialTabs });
 }
 
 export function allPanes(node: TileNode, out: TilePane[] = []): TilePane[] {
@@ -195,464 +216,28 @@ export function activeTabInFocusedPane(layout: WorkspaceLayout): TabId {
   return pane.active;
 }
 
-function mapNode(node: TileNode, fn: (pane: TilePane) => TileNode): TileNode {
-  if (node.type === "pane") return fn(node);
-  const a = mapNode(node.a, fn);
-  const b = mapNode(node.b, fn);
-  return a === node.a && b === node.b ? node : { ...node, a, b };
-}
-
-/** Removes `tab` from whichever pane holds it, collapsing any pane that becomes empty. Returns null if the whole tree empties. */
-function removeTabFromNode(node: TileNode, tab: TabId): TileNode | null {
-  if (node.type === "pane") {
-    const idx = node.tabs.indexOf(tab);
-    if (idx < 0) return node;
-    const tabs = node.tabs.filter((t) => t !== tab);
-    if (!tabs.length) return null;
-    const active = node.active === tab ? tabs[Math.min(idx, tabs.length - 1)] : node.active;
-    return { ...node, tabs, active };
-  }
-  const a = removeTabFromNode(node.a, tab);
-  const b = removeTabFromNode(node.b, tab);
-  if (!a && !b) return null;
-  if (!a) return b;
-  if (!b) return a;
-  return a === node.a && b === node.b ? node : { ...node, a, b };
-}
-
-export function focusPane(layout: WorkspaceLayout, paneId: string): WorkspaceLayout {
-  if (layout.focusedPane === paneId || !findPane(layout.root, paneId)) return layout;
-  return { ...layout, focusedPane: paneId };
-}
-
-export function activateTab(layout: WorkspaceLayout, paneId: string, tab: TabId): WorkspaceLayout {
-  const target = findPane(layout.root, paneId);
-  if (!target || !target.tabs.includes(tab)) return layout;
-  if (target.active === tab && layout.focusedPane === paneId) return layout;
-  const root = mapNode(layout.root, (p) => (p.id === paneId ? { ...p, active: tab } : p));
-  return withClosed(root, paneId, layout.closed);
-}
-
-export function focusTab(layout: WorkspaceLayout, tab: TabId): WorkspaceLayout {
-  const pane = findPaneWithTab(layout.root, tab);
-  if (!pane) return layout;
-  return activateTab(layout, pane.id, tab);
-}
-
-/**
- * Rotates through tabs in the focused pane (`delta = 1` forward, `-1` backward), wrapping around.
- * When the focused pane holds only a single tab and other split panes exist, rotates focus to the
- * next/previous pane instead so ⌘E / ⇧⌘E stays useful in single-tab splits.
- */
-export function cycleTab(
-  layout: WorkspaceLayout,
-  delta: 1 | -1 = 1,
-  preferredPaneId?: string | null,
-): WorkspaceLayout {
-  const panes = allPanes(layout.root);
-  if (!panes.length) return layout;
-  const focused =
-    (preferredPaneId ? findPane(layout.root, preferredPaneId) : null) ??
-    findPane(layout.root, layout.focusedPane) ??
-    panes[0];
-  if (focused.tabs.length > 1) {
-    const idx = focused.tabs.indexOf(focused.active);
-    const nextIdx =
-      idx < 0
-        ? delta > 0
-          ? 0
-          : focused.tabs.length - 1
-        : (idx + delta + focused.tabs.length) % focused.tabs.length;
-    return activateTab(layout, focused.id, focused.tabs[nextIdx]);
-  }
-  if (panes.length > 1) {
-    const paneIdx = panes.findIndex((p) => p.id === focused.id);
-    const nextPane = panes[(paneIdx + delta + panes.length) % panes.length];
-    return focusPane(layout, nextPane.id);
-  }
-  return layout;
-}
-
-/** Split `targetPaneId` along `zone` with a new pane holding `tab`. */
-function splitPaneWithTab(
-  root: TileNode,
-  targetPaneId: string,
-  tab: TabId,
-  zone: Exclude<DropZone, "center">,
-  ratio = 0.5,
-): { root: TileNode; newPaneId: string } {
-  const newPaneId = freshId(root, "p");
-  const splitId = freshId(root, "s");
-  const dir: SplitDir = zone === "left" || zone === "right" ? "row" : "col";
-  const before = zone === "left" || zone === "top";
-  const created: TilePane = { type: "pane", id: newPaneId, tabs: [tab], active: tab };
-  const next = mapNode(root, (p) => {
-    if (p.id !== targetPaneId) return p;
-    return {
-      type: "split",
-      id: splitId,
-      dir,
-      ratio: clampRatio(ratio),
-      a: before ? created : p,
-      b: before ? p : created,
-    };
-  });
-  return { root: next, newPaneId };
-}
-
-export type OpenMode = "active" | "side" | "tool" | "fork";
-
-/**
- * Opens or focuses `tab` in the workspace layout, removing it from `closed` if dismissed.
- *  - "tool": shows `tab` beside the conversation — joins an existing tool pane if one is open,
- *    or pops `tab` out of a conversation pane into a right split (ratio 0.45).
- *  - "fork": shows `tab` beside its parent conversation — pops out of a lone/parent pane into
- *    a right split (ratio 0.54), or joins a non-parent pane if splits already exist.
- *  - "side": splits `tab` to the right of the focused pane (moving it if already stacked in a multi-tab pane).
- *  - "active": focuses `tab` where it lives, or adds it to the focused pane (preferring a non-tool pane).
- */
-export function openTab(layout: WorkspaceLayout, tab: TabId, mode: OpenMode = "active"): WorkspaceLayout {
-  const closed = withoutClosed(layout.closed, tab);
-  const existing = findPaneWithTab(layout.root, tab);
-  const panes = allPanes(layout.root);
-  const focused = findPane(layout.root, layout.focusedPane) ?? panes[0];
-
-  if (mode === "side") {
-    if (existing) {
-      if (existing.tabs.length === 1) return withClosed(layout.root, existing.id, closed);
-      const pruned = removeTabFromNode(layout.root, tab);
-      if (!pruned) return defaultLayout(tab);
-      const anchor = findPane(pruned, focused.id) ?? allPanes(pruned)[0];
-      const { root, newPaneId } = splitPaneWithTab(pruned, anchor.id, tab, "right", 0.5);
-      return withClosed(root, newPaneId, closed);
-    }
-    const { root, newPaneId } = splitPaneWithTab(layout.root, focused.id, tab, "right", 0.5);
-    return withClosed(root, newPaneId, closed);
-  }
-
-  if (mode === "tool") {
-    if (existing && (isToolTab(existing.active) || (panes.length > 1 && existing.tabs.every(isToolTab)))) {
-      return activateTab(withClosed(layout.root, layout.focusedPane, closed), existing.id, tab);
-    }
-    // Look for an existing dedicated tool pane to stack into.
-    const toolPane =
-      panes.find((p) => p.id !== existing?.id && isToolTab(p.active)) ??
-      panes.find((p) => p.id !== existing?.id && p.tabs.every(isToolTab));
-    if (toolPane) {
-      const pruned = existing ? removeTabFromNode(layout.root, tab) : layout.root;
-      if (!pruned) return defaultLayout(tab);
-      const root = mapNode(pruned, (p) =>
-        p.id === toolPane.id ? { ...p, tabs: [...p.tabs, tab], active: tab } : p,
-      );
-      return withClosed(root, toolPane.id, closed);
-    }
-    // Pop out into a side split if the tab lives inside a multi-tab pane (or wasn't open).
-    if (!existing) {
-      const { root, newPaneId } = splitPaneWithTab(layout.root, focused.id, tab, "right", 0.45);
-      return withClosed(root, newPaneId, closed);
-    }
-    if (existing.tabs.length > 1) {
-      const pruned = removeTabFromNode(layout.root, tab);
-      if (!pruned) return defaultLayout(tab);
-      const anchor = findPane(pruned, existing.id) ?? allPanes(pruned)[0];
-      const { root, newPaneId } = splitPaneWithTab(pruned, anchor.id, tab, "right", 0.45);
-      return withClosed(root, newPaneId, closed);
-    }
-    return activateTab(withClosed(layout.root, layout.focusedPane, closed), existing.id, tab);
-  }
-
-  if (mode === "fork") {
-    const parsed = parseTabId(tab);
-    const parentTab = parsed?.kind === "fork" ? agentTabId(parsed.agentId) : null;
-    if (existing && panes.length > 1 && (!parentTab || existing.active !== parentTab)) {
-      return activateTab(withClosed(layout.root, layout.focusedPane, closed), existing.id, tab);
-    }
-    // Remove from current pane first if it's stacked alongside its parent conversation.
-    const base = existing && existing.tabs.length > 1 ? removeTabFromNode(layout.root, tab) : existing ? null : layout.root;
-    if (existing && !base) {
-      return activateTab(withClosed(layout.root, layout.focusedPane, closed), existing.id, tab);
-    }
-    const baseRoot = base ?? layout.root;
-    const basePanes = allPanes(baseRoot);
-    if (basePanes.length === 1) {
-      const { root, newPaneId } = splitPaneWithTab(baseRoot, basePanes[0].id, tab, "right", 0.54);
-      return withClosed(root, newPaneId, closed);
-    }
-    const other =
-      basePanes.find((p) => (!parentTab || p.active !== parentTab) && p.tabs.some((t) => t.startsWith("fork:"))) ??
-      basePanes.find((p) => !parentTab || p.active !== parentTab);
-    if (other) {
-      const root = mapNode(baseRoot, (p) =>
-        p.id === other.id ? { ...p, tabs: [...p.tabs, tab], active: tab } : p,
-      );
-      return withClosed(root, other.id, closed);
-    }
-    const anchor = findPane(baseRoot, focused.id) ?? basePanes[0];
-    const { root, newPaneId } = splitPaneWithTab(baseRoot, anchor.id, tab, "right", 0.54);
-    return withClosed(root, newPaneId, closed);
-  }
-
-  // "active": focus where it lives, or open into the focused pane.
-  if (existing) return activateTab(withClosed(layout.root, layout.focusedPane, closed), existing.id, tab);
-  const root = mapNode(layout.root, (p) =>
-    p.id === focused.id ? { ...p, tabs: [...p.tabs, tab], active: tab } : p,
-  );
-  return withClosed(root, focused.id, closed);
-}
-
-/**
- * Drops `tab` onto `targetPaneId` at `zone`.
- *  - `zone === "center"`: stacks into `targetPaneId` (or reorders within it at `insertIndex`).
- *  - `zone === "left" | "right" | "top" | "bottom"`: splits `targetPaneId` in that direction.
- */
-export function dropTab(
-  layout: WorkspaceLayout,
-  tab: TabId,
-  targetPaneId: string,
-  zone: DropZone,
-  insertIndex?: number,
-): WorkspaceLayout {
-  const target = findPane(layout.root, targetPaneId);
-  if (!target) return layout;
-
-  const closed = withoutClosed(layout.closed, tab);
-  const source = findPaneWithTab(layout.root, tab);
-
-  // Dropping the sole tab of a pane onto that same pane is always a no-op (just focus it).
-  if (source && source.id === targetPaneId && source.tabs.length === 1) {
-    return focusPane(layout, targetPaneId);
-  }
-
-  if (zone === "center") {
-    if (source && source.id === targetPaneId) {
-      const from = source.tabs.indexOf(tab);
-      const without = source.tabs.filter((t) => t !== tab);
-      const rawIdx = insertIndex === undefined ? without.length : insertIndex > from ? insertIndex - 1 : insertIndex;
-      const at = Math.max(0, Math.min(without.length, rawIdx));
-      const tabs = [...without.slice(0, at), tab, ...without.slice(at)];
-      const root = mapNode(layout.root, (p) => (p.id === targetPaneId ? { ...p, tabs, active: tab } : p));
-      return withClosed(root, targetPaneId, closed);
-    }
-    const pruned = source ? removeTabFromNode(layout.root, tab) : layout.root;
-    if (!pruned) return withClosed(defaultLayout(tab).root, "p1", closed);
-    const root = mapNode(pruned, (p) => {
-      if (p.id !== targetPaneId) return p;
-      const at = insertIndex === undefined ? p.tabs.length : Math.max(0, Math.min(p.tabs.length, insertIndex));
-      const tabs = [...p.tabs.slice(0, at), tab, ...p.tabs.slice(at)];
-      return { ...p, tabs, active: tab };
-    });
-    return withClosed(root, targetPaneId, closed);
-  }
-
-  const pruned = source ? removeTabFromNode(layout.root, tab) : layout.root;
-  if (!pruned || !findPane(pruned, targetPaneId)) return withClosed(defaultLayout(tab).root, "p1", closed);
-  const { root, newPaneId } = splitPaneWithTab(pruned, targetPaneId, tab, zone, 0.5);
-  return withClosed(root, newPaneId, closed);
-}
-
-/** Closes `tab` from the tiling canvas and records it in `closed` so it stays reachable from the + menu (draft tabs discard cleanly). */
-export function closeTab(layout: WorkspaceLayout, tab: TabId): WorkspaceLayout {
-  if (totalTabs(layout.root) <= 1) return layout;
-  const pruned = removeTabFromNode(layout.root, tab);
-  if (!pruned) return layout;
-  const closed = isDraftTab(tab)
-    ? layout.closed
-    : layout.closed?.includes(tab)
-      ? layout.closed
-      : [...(layout.closed ?? []), tab];
-  return withClosed(pruned, layout.focusedPane, closed);
-}
-
-/**
- * Hides a currently visible tool tab (`F`, `B`) without removing it from the workspace's tab bar:
- * if it sits in a separate split pane, docks it back as an inactive tab in a conversation pane
- * (collapsing its split if emptied); if it's active in the sole pane, switches back to a non-tool tab.
- */
-export function hideToolTab(layout: WorkspaceLayout, tab: TabId): WorkspaceLayout {
-  const pane = findPaneWithTab(layout.root, tab);
-  if (!pane || pane.active !== tab) return layout;
-  const panes = allPanes(layout.root);
-  if (panes.length === 1) {
-    const other = pane.tabs.find((t) => !isToolTab(t));
-    return other ? activateTab(layout, pane.id, other) : layout;
-  }
-  const dest =
-    panes.find((p) => p.id !== pane.id && !isToolTab(p.active)) ??
-    panes.find((p) => p.id !== pane.id);
-  if (!dest) return layout;
-  const pruned = removeTabFromNode(layout.root, tab);
-  if (!pruned) return layout;
-  const root = mapNode(pruned, (p) =>
-    p.id === dest.id ? { ...p, tabs: [...p.tabs, tab] } : p,
-  );
-  return withClosed(root, dest.id, layout.closed);
-}
-
-/**
- * Hides every currently visible tool pane (`⌥⌘B`) while preserving the tool tabs as inactive tabs
- * inside the primary conversation pane, so the conversation reclaims full width without losing tabs.
- */
-export function hideTools(layout: WorkspaceLayout): WorkspaceLayout {
-  const panes = allPanes(layout.root);
-  const nonToolPane = panes.find((p) => !isToolTab(p.active)) ?? panes.find((p) => p.tabs.some((t) => !isToolTab(t)));
-  if (!nonToolPane) return layout;
-  let root = layout.root;
-  const docked: TabId[] = [];
-  for (const p of panes) {
-    if (p.id === nonToolPane.id) continue;
-    if (!isToolTab(p.active) && !p.tabs.every(isToolTab)) continue;
-    for (const t of p.tabs) {
-      if (isToolTab(t)) {
-        const next = removeTabFromNode(root, t);
-        if (next) {
-          root = next;
-          docked.push(t);
-        }
-      }
-    }
-  }
-  if (docked.length) {
-    root = mapNode(root, (p) => (p.id === nonToolPane.id ? { ...p, tabs: [...p.tabs, ...docked] } : p));
-  }
-  // If the remaining primary pane itself has a tool tab active, switch back to its first non-tool tab.
-  const primary = findPane(root, nonToolPane.id) ?? allPanes(root)[0];
-  if (isToolTab(primary.active)) {
-    const conv = primary.tabs.find((t) => !isToolTab(t));
-    if (conv) {
-      root = mapNode(root, (p) => (p.id === primary.id ? { ...p, active: conv } : p));
-    }
-  }
-  if (root === layout.root && layout.focusedPane === primary.id) return layout;
-  return withClosed(root, primary.id, layout.closed);
-}
-
-/** Closes every open tool tab (`tool:*`) into `closed`, keeping at least one tab open. */
-export function closeTools(layout: WorkspaceLayout): WorkspaceLayout {
-  let next = layout;
-  for (const tab of allOpenTabs(layout.root)) {
-    if (isToolTab(tab)) next = closeTab(next, tab);
-  }
-  return next;
-}
-
-/** Replaces `oldTab` with `newTab` in place (e.g., when a draft fork becomes a created fork). */
-export function replaceTab(layout: WorkspaceLayout, oldTab: TabId, newTab: TabId): WorkspaceLayout {
-  if (oldTab === newTab) return layout;
-  const closed = withoutClosed(withoutClosed(layout.closed, oldTab), newTab);
-  const oldPane = findPaneWithTab(layout.root, oldTab);
-  if (!oldPane) return focusTab(withClosed(layout.root, layout.focusedPane, closed), newTab);
-  const cleaned = findPaneWithTab(layout.root, newTab) ? removeTabFromNode(layout.root, newTab) : layout.root;
-  if (!cleaned) return withClosed(defaultLayout(newTab).root, "p1", closed);
-  const root = mapNode(cleaned, (p) => {
-    if (!p.tabs.includes(oldTab)) return p;
-    return {
-      ...p,
-      tabs: p.tabs.map((t) => (t === oldTab ? newTab : t)),
-      active: p.active === oldTab ? newTab : p.active,
-    };
-  });
-  return withClosed(root, oldPane.id, closed);
-}
-
-export function setSplitRatio(layout: WorkspaceLayout, splitId: string, ratio: number): WorkspaceLayout {
-  const clamped = clampRatio(ratio);
-  const walk = (node: TileNode): TileNode => {
-    if (node.type === "pane") return node;
-    if (node.id === splitId) return node.ratio === clamped ? node : { ...node, ratio: clamped };
-    const a = walk(node.a);
-    const b = walk(node.b);
-    return a === node.a && b === node.b ? node : { ...node, a, b };
-  };
-  const root = walk(layout.root);
-  return root === layout.root ? layout : { ...layout, root };
-}
-
-/**
- * Reconciles `layout` against the live ordered `availableTabs` for the workspace:
- *  - Drops tabs no longer in `availableTabs` (or `keepOpen`, e.g. still-loading forks).
- *  - Automatically surfaces newly-arrived workspace tabs (agents, forks, tools)
- *    that aren't open and weren't explicitly dismissed into `closed`, without stealing focus.
- *  - Returns the exact same `layout` reference when nothing changed (safe for React memo/effects).
- */
-export function reconcileLayout(
-  layout: WorkspaceLayout,
-  availableTabs: TabId[],
-  fallbackTab: TabId,
-  keepOpen?: Set<TabId>,
-): WorkspaceLayout {
-  const valid = new Set(availableTabs);
-  if (keepOpen) for (const t of keepOpen) valid.add(t);
-
-  const prune = (node: TileNode): TileNode | null => {
-    if (node.type === "pane") {
-      const tabs = node.tabs.filter((t) => valid.has(t));
-      if (!tabs.length) return null;
-      const active = tabs.includes(node.active) ? node.active : tabs[0];
-      if (tabs.length === node.tabs.length && active === node.active) return node;
-      return { ...node, tabs, active };
-    }
-    const a = prune(node.a);
-    const b = prune(node.b);
-    if (!a && !b) return null;
-    if (!a) return b;
-    if (!b) return a;
-    return a === node.a && b === node.b ? node : { ...node, a, b };
-  };
-
-  let root = prune(layout.root);
-  if (!root) {
-    const fresh = defaultLayout(fallbackTab, availableTabs);
-    const freshPane = fresh.root as TilePane;
-    if (
-      layout.root.type === "pane" &&
-      layout.root.id === "p1" &&
-      layout.focusedPane === "p1" &&
-      !layout.closed?.length &&
-      layout.root.active === freshPane.active &&
-      layout.root.tabs.length === freshPane.tabs.length &&
-      layout.root.tabs.every((t, i) => t === freshPane.tabs[i])
-    ) {
-      return layout;
-    }
-    return fresh;
-  }
-
-  const open = allOpenTabs(root);
-  const rawClosed = layout.closed ?? [];
-  const nextClosed = rawClosed.filter((t, i, arr) => valid.has(t) && !open.has(t) && arr.indexOf(t) === i);
-  const closedChanged = nextClosed.length !== rawClosed.length || nextClosed.some((t, i) => t !== rawClosed[i]);
-  const closedSet = new Set(nextClosed);
-
-  const missing = availableTabs.filter((t) => !open.has(t) && !closedSet.has(t));
-  if (!missing.length && root === layout.root && !closedChanged && findPane(root, layout.focusedPane)) {
-    return layout;
-  }
-
-  // Surface newly-available tabs as inactive tabs without disrupting existing splits, order, or active tabs.
-  for (const tab of missing) {
-    const panes = allPanes(root);
-    const parsed = parseTabId(tab);
-    const focused = findPane(root, layout.focusedPane) ?? panes[0];
-    // The first layout can be saved before the fork list arrives. Insert new threads beside
-    // their agent, after any existing siblings, without moving tabs the user already arranged.
-    const parent = parsed?.kind === "fork" ? agentTabId(parsed.agentId) : undefined;
-    const target = (parent && findPaneWithTab(root, parent)) || focused;
-    const tabs = [...target.tabs];
-    let at = tabs.length;
-    if (parent && parsed?.kind === "fork" && tabs.includes(parent)) {
-      at = tabs.indexOf(parent) + 1;
-      while (at < tabs.length) {
-        const sibling = parseTabId(tabs[at]);
-        if (sibling?.kind !== "fork" || sibling.agentId !== parsed.agentId) break;
-        at++;
-      }
-    }
-    tabs.splice(at, 0, tab);
-    root = mapNode(root, (p) => p.id === target.id ? { ...p, tabs } : p);
-  }
-
-  return withClosed(root, layout.focusedPane, nextClosed);
-}
+export const focusPane = (tree: WorkspaceLayout, target: string) =>
+  change(tree, { op: "focus", target });
+export const activateTab = (tree: WorkspaceLayout, target: string, tab: TabId) =>
+  change(tree, { op: "activate", target, tab });
+export const focusTab = (tree: WorkspaceLayout, tab: TabId) =>
+  change(tree, { op: "focusTab", tab });
+export const cycleTab = (tree: WorkspaceLayout, delta: 1 | -1 = 1, preferredPaneId?: string | null) =>
+  change(tree, { op: "cycle", delta, target: preferredPaneId ?? undefined });
+export const openTab = (tree: WorkspaceLayout, tab: TabId, mode: OpenMode = "active") =>
+  change(tree, { op: "open", tab, mode });
+export const dropTab = (tree: WorkspaceLayout, tab: TabId, target: string, mode: DropZone, index?: number) =>
+  change(tree, { op: "drop", tab, target, mode, index });
+export const closeTab = (tree: WorkspaceLayout, tab: TabId) => change(tree, { op: "close", tab });
+export const hideToolTab = (tree: WorkspaceLayout, tab: TabId) => change(tree, { op: "hide", tab });
+export const hideTools = (tree: WorkspaceLayout) => change(tree, { op: "dock" });
+export const closeTools = (tree: WorkspaceLayout) => change(tree, { op: "closeTools" });
+export const replaceTab = (tree: WorkspaceLayout, tab: TabId, target: TabId) =>
+  change(tree, { op: "replace", tab, target });
+export const setSplitRatio = (tree: WorkspaceLayout, target: string, value: number) =>
+  change(tree, { op: "resize", target, ratio: Number.isFinite(value) ? value : 0.5 });
+export const reconcileLayout = (tree: WorkspaceLayout, tabs: TabId[], fallback: TabId, keepOpen?: Set<TabId>) =>
+  change(tree, { op: "reconcile", tabs, tab: fallback, keep: keepOpen && [...keepOpen] });
 
 /** Validates untrusted JSON from localStorage into a clean, deduplicated WorkspaceLayout. */
 export function parseStoredLayout(raw: unknown): WorkspaceLayout | null {
@@ -711,7 +296,8 @@ export function parseStoredLayout(raw: unknown): WorkspaceLayout | null {
     }
   }
   const focused = typeof obj.focusedPane === "string" ? obj.focusedPane : "";
-  return withClosed(root, focused, closed);
+  const focusedPane = (findPane(root, focused) ?? allPanes(root)[0]).id;
+  return { root, focusedPane, ...(closed.length ? { closed } : {}) };
 }
 
 export type TileBox = { x: number; y: number; w: number; h: number };
@@ -761,19 +347,6 @@ export function dropZoneForPoint(
   x: number,
   y: number,
 ): DropZone {
-  if (rect.width <= 0 || rect.height <= 0) return "center";
-  const edgeX = Math.min(rect.width * 0.28, 120);
-  const edgeY = Math.min(rect.height * 0.28, 120);
-  const dLeft = x - rect.left;
-  const dRight = rect.left + rect.width - x;
-  const dTop = y - rect.top;
-  const dBottom = rect.top + rect.height - y;
-  const candidates: { zone: Exclude<DropZone, "center">; score: number }[] = [];
-  if (dLeft <= edgeX) candidates.push({ zone: "left", score: dLeft / edgeX });
-  if (dRight <= edgeX) candidates.push({ zone: "right", score: dRight / edgeX });
-  if (dTop <= edgeY) candidates.push({ zone: "top", score: dTop / edgeY });
-  if (dBottom <= edgeY) candidates.push({ zone: "bottom", score: dBottom / edgeY });
-  if (!candidates.length) return "center";
-  candidates.sort((a, b) => a.score - b.score);
-  return candidates[0].zone;
+  const zones = ["center", "left", "right", "top", "bottom"] as const;
+  return zones[dropZone(rect.width, rect.height, x - rect.left, y - rect.top)];
 }

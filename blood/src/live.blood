@@ -1,0 +1,230 @@
+namespace kiteford.live
+
+// Polls and pushes share the same revision clock for each (resource, host).
+// Never infer host removal from a list older than the current registry.
+@derive(std.Json)
+pub struct Revision { key: str, rev: i64 }
+
+@derive(std.Json)
+pub struct Read {
+    registry: i64
+    current: Vec<Revision>
+    incoming: Vec<Revision>
+    present: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Changes {
+    replace: Vec<Revision> = []
+    remove: Vec<str> = []
+}
+
+pub fn reconcile(read: Read) -> Changes {
+    let plan = Changes {}
+    let held = Map.new<str, i64>()
+    let versions = Map.new<str, i64>()
+    let seen = Set.new<str>()
+    for h in read.current { held.insert(h.key.clone(), h.rev) }
+    for h in read.incoming { versions.insert(h.key.clone(), h.rev) }
+    let registry = versions.get("*") ?? -2
+    let authoritative = registry >= read.registry
+    for key in read.present {
+        let rev = versions.get(key) ?? -1
+        let _ = seen.insert(key.clone())
+        if rev >= (held.get(key) ?? -1) {
+            plan.replace.push(Revision { key: key.clone(), rev })
+        }
+    }
+    for r in read.incoming {
+        if r.key != "*" && !seen.contains(r.key) && r.rev >= (held.get(r.key) ?? -1) {
+            plan.replace.push(r.clone())
+        }
+    }
+    if authoritative {
+        for r in read.current {
+            if !versions.contains(r.key) { plan.remove.push(r.key.clone()) }
+        }
+        for r in plan.replace {
+            if !versions.contains(r.key) && !held.contains(r.key) { plan.remove.push(r.key.clone()) }
+        }
+    }
+    plan
+}
+
+@export("kf_read_changes")
+pub fn read_changes(input: [u8], mut output: [u8]) -> i32 {
+    let request = kiteford.read<Read>(input) ?? { return 0 }
+    kiteford.reply(reconcile(request), mut output)
+}
+
+@derive(std.Json)
+pub struct Update { id: str, excluded: bool }
+
+@derive(std.Json)
+pub struct Patch {
+    known: Vec<str>
+    order: Vec<str>
+    remove: Vec<str>
+    insert: Vec<Update>
+    explicit: bool
+}
+
+@derive(std.Json)
+pub struct Diff {
+    order: Vec<str> = []
+    remove: Vec<str> = []
+    upsert: Vec<u64> = []
+}
+
+pub fn patch(data: Patch) -> Diff {
+    let keys = Set.new<str>()
+    let added: Vec<str> = []
+    let diff = Diff {}
+    for key in data.known { let _ = keys.insert(key.clone()) }
+    for key in data.remove {
+        let _ = keys.remove(key)
+        diff.remove.push(key.clone())
+    }
+    for i in 0..data.insert.len() {
+        let row = data.insert[i]
+        if row.id.is_empty() { continue }
+        if row.excluded {
+            let _ = keys.remove(row.id)
+            diff.remove.push(row.id.clone())
+        } else {
+            if keys.insert(row.id.clone()) { added.push(row.id.clone()) }
+            diff.upsert.push(i)
+        }
+    }
+    diff.upsert.retain { i => keys.contains(data.insert[i].id) }
+    let listed = Set.new<str>()
+    for id in data.order {
+        if keys.contains(id) && listed.insert(id.clone()) { diff.order.push(id.clone()) }
+    }
+    if !data.explicit {
+        for id in added {
+            if keys.contains(id) && listed.insert(id.clone()) { diff.order.push(id.clone()) }
+        }
+    }
+    diff
+}
+
+@export("kf_patch")
+pub fn patch_changes(input: [u8], mut output: [u8]) -> i32 {
+    let request = kiteford.read<Patch>(input) ?? { return 0 }
+    kiteford.reply(patch(request), mut output)
+}
+
+// The same bounded exponential delay is used by the SDK connector, each
+// daemon feed, session watches and the page's one live socket.
+@export("kf_backoff")
+pub fn backoff(failures: i32, base: f64, cap: f64) -> f64 {
+    if base <= 0.0 || cap <= 0.0 { return 0.0 }
+    let delay = base
+    let count = failures
+    while count > 1 && delay < cap { delay *= 2.0; count -= 1 }
+    std.num.min(delay, cap)
+}
+
+@derive(std.Json)
+pub struct Health {
+    registered: bool
+    live: bool
+    failed: bool
+    held: bool
+    failed_read: bool
+    slow: bool
+    expired: bool
+}
+
+pub fn health(h: Health) -> str {
+    if !h.registered || (h.failed && !h.held) { return "offline" }
+    if h.live && !h.failed { return "online" }
+    if h.failed || h.failed_read { return "stale" }
+    if h.slow { return "slow" }
+    if !h.held { return "loading" }
+    if h.expired { "stale" } else { "online" }
+}
+
+@export("kf_host_health")
+pub fn host_health(input: [u8], mut output: [u8]) -> i32 {
+    let h = kiteford.read<Health>(input) ?? { return 0 }
+    kiteford.reply(health(h), mut output)
+}
+
+@derive(std.Json)
+pub struct Snapshot {
+    contact: bool
+    live: bool
+    held: bool
+    dirty: bool
+    expired: bool
+    failed: bool
+    overdue: bool
+    remote: bool
+    pending: bool
+    backing_off: bool
+}
+
+@derive(std.Json)
+pub struct ReadPolicy { stale: bool, action: str }
+
+pub fn policy(s: Snapshot) -> ReadPolicy {
+    if !s.contact { return ReadPolicy { stale: true, action: "cache" } }
+    if s.live && s.held && !s.dirty { return ReadPolicy { stale: false, action: "cache" } }
+    let stale = s.dirty || s.expired || s.failed || s.overdue
+    let action =
+        if s.backing_off { "cache" }
+        else if s.remote && s.held && !s.pending && !stale { "refresh" }
+        else { "wait" }
+    ReadPolicy { stale, action }
+}
+
+@export("kf_snapshot_policy")
+pub fn snapshot_policy(input: [u8], mut output: [u8]) -> i32 {
+    let s = kiteford.read<Snapshot>(input) ?? { return 0 }
+    kiteford.reply(policy(s), mut output)
+}
+
+test "concurrent reads are fenced by the registry and each resource revision" {
+    let read = Read {
+        registry: 6,
+        current: [Revision { key: "a", rev: 4 }, Revision { key: "b", rev: 3 }],
+        incoming: [Revision { key: "a", rev: 2 }, Revision { key: "*", rev: 5 }],
+        present: ["a"],
+    }
+    let stale = reconcile(read)
+    assert stale.replace.is_empty() && stale.remove.is_empty()
+    read.incoming[1].rev = 6
+    let fresh = reconcile(read)
+    assert fresh.remove.len() == 1 && fresh.remove[0] == "b"
+}
+
+test "reordered patches do not duplicate an ID or resurrect an archived agent" {
+    let data = Patch {
+        known: ["a", "b"], order: ["a", "b"], remove: ["b"], explicit: false,
+        insert: [Update { id: "b", excluded: false }, Update { id: "c", excluded: true }],
+    }
+    let out = patch(data)
+    assert out.order.len() == 2 && out.order[1] == "b"
+    assert out.upsert.len() == 1 && out.remove.len() == 2
+}
+
+test "a subscription cannot vouch for a withdrawn host" {
+    let s = Snapshot {
+        contact: true, live: true, held: true, dirty: false, expired: true, failed: false,
+        overdue: false, remote: true, pending: false, backing_off: false,
+    }
+    assert !policy(s).stale && policy(s).action == "cache"
+    s.contact = false
+    assert policy(s).stale && policy(s).action == "cache"
+    s.contact = true
+    s.dirty = true
+    assert policy(s).stale && policy(s).action == "wait"
+}
+
+test "retry stops growing at the configured limit" {
+    assert backoff(0, 1000.0, 15000.0) == 1000.0
+    assert backoff(3, 1000.0, 15000.0) == 4000.0
+    assert backoff(999, 1000.0, 15000.0) == 15000.0
+}

@@ -1,3 +1,5 @@
+import { classify } from "./engine/fleet";
+
 export type Agent = {
   /** Host-qualified client identity (local IDs keep their legacy value). */
   id: string;
@@ -294,15 +296,15 @@ export type Selection = {
    *  `subagents`); the agent stays the selection. */
   subagent?: string;
 } | null;
-export const isRunning = (status: string) => /running|starting/.test(status);
+export const isRunning = (status: string) => !!(classify(status) & 1);
 /** Working: running itself, or waiting on a running subagent (as the Paseo app shows it). */
 export const isWorking = (a: { status: string; subagentsRunning?: boolean }) =>
   isRunning(a.status) || Boolean(a.subagentsRunning);
 export const isWaiting = (status: string) =>
-  /permission|waiting|approval/.test(status);
+  !!(classify(status) & 4);
 /** Archived. A closed agent (its session ended) is not: it reads as idle. */
 export const isArchived = (a: { status: string; archived?: boolean }) =>
-  Boolean(a.archived) || /archived/.test(a.status);
+  Boolean(a.archived) || !!(classify(a.status) & 8);
 /** The status to show: archived agents otherwise read as "idle", and ones
  *  waiting on a running subagent as running. */
 export const shownStatus = (a: {
@@ -317,7 +319,7 @@ export const shownStatus = (a: {
       : a.status === "closed"
         ? "idle"
         : a.status;
-export const isFailed = (status: string) => /error|failed/.test(status);
+export const isFailed = (status: string) => !!(classify(status) & 2);
 /** The status shown for an agent with a reply the user hasn't read. */
 export const UNREAD = "unread";
 export const tone = (status: string) =>

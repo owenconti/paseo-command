@@ -1,4 +1,6 @@
-/** The part of Paseo Command an entry belongs to, shown on its right. */
+import { rank } from "../.blood/engine";
+
+/** The part of Kiteford an entry belongs to, shown on its right. */
 export const PAGES = [
   "Command",
   "Activity",
@@ -34,14 +36,6 @@ export type Command = {
 /** Results shown at most: past this, the user narrows the search. */
 export const MAX_RESULTS = 60;
 
-/** Whether `needle`'s letters appear in order in `hay` ("nwag" in "new agent"). */
-const subsequence = (needle: string, hay: string) => {
-  let i = 0;
-  for (const ch of hay)
-    if (ch === needle[i] && ++i === needle.length) return true;
-  return false;
-};
-
 /** The commands for `query`: with none, every command not kept for search,
  * in their own order; otherwise those matching every word, best first (a
  * match at the label's start, then at a word's start, then anywhere in the
@@ -54,30 +48,16 @@ export function rankCommands(
   shown?: Page,
 ): Command[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return commands.filter((c) => !c.searchOnly);
-  const scored: { command: Command; score: number; index: number }[] = [];
-  commands.forEach((command, index) => {
-    const label = command.label.toLowerCase();
-    const hay = [label, command.detail, command.keywords, command.group]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    let score = 0;
-    for (const word of words) {
-      const at = label.indexOf(word);
-      if (at === 0) score += 8;
-      else if (at > 0 && /[^\p{L}\p{N}]/u.test(label[at - 1])) score += 6;
-      else if (at > 0) score += 4;
-      else if (hay.includes(word)) score += 2;
-      else if (subsequence(word, label)) score += 1;
-      else return;
-    }
-    // Under any step between kinds of match (1), so it only breaks ties.
-    if (command.page === shown) score += 0.5;
-    scored.push({ command, score, index });
+  // Leave closures, keyboard handling and original object identities here.
+  const indices = rank<number[]>({
+    words,
+    limit: MAX_RESULTS,
+    entries: commands.map(c => ({
+      label: c.label.toLowerCase(),
+      terms: [c.detail, c.keywords, c.group].filter(Boolean).join(" ").toLowerCase(),
+      current: c.page === shown,
+      searchable: !!c.searchOnly,
+    })),
   });
-  return scored
-    .sort((a, b) => b.score - a.score || a.index - b.index)
-    .slice(0, MAX_RESULTS)
-    .map((s) => s.command);
+  return indices.map(i => commands[i]);
 }

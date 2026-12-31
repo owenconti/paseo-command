@@ -1,0 +1,97 @@
+namespace kiteford
+
+// Daemon truth always takes priority over a local read receipt. A completion
+// remains acknowledged only while the daemon reports that exact turn.
+@export("kf_unread")
+pub fn unread(child: bool, viewing: bool, archived: bool, failed: bool, working: bool,
+              daemon: i32, cleared: bool, local: bool) -> bool {
+    if child || viewing || archived || failed || working { return false }
+    if daemon < 0 { local } else { daemon == 1 && !cleared }
+}
+
+test "a later completion invalidates the last local acknowledgement" {
+    assert !unread(false, false, false, false, false, 1, true, true)
+    assert unread(false, false, false, false, false, 1, false, false)
+    assert !unread(false, false, false, false, true, 1, false, true)
+    assert unread(false, false, false, false, false, -1, false, true)
+}
+
+// The low bits describe the daemon status. They are deliberately independent:
+// a host can report a composite status, e.g. "running:waiting_permission".
+@export("kf_status")
+pub fn status(input: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) ?? { return 0 }
+    let bits = 0i32
+    if text.contains("running") || text.contains("starting") { bits |= 1 }
+    if text.contains("error") || text.contains("failed") { bits |= 2 }
+    if text.contains("approval") || text.contains("waiting") || text.contains("permission") { bits |= 4 }
+    if text.contains("archived") { bits |= 8 }
+    if text.contains("initializing") { bits |= 16 }
+    bits
+}
+
+// Priority is the order in which a workspace surfaces competing states.
+// Keep the wire numbers stable. The browser translates them to presentation.
+pub const FAILED: i32 = 0
+pub const APPROVAL: i32 = 1
+pub const QUESTION: i32 = 2
+pub const ASKING: i32 = 3
+pub const DONE: i32 = 4
+pub const RUNNING: i32 = 5
+pub const IDLE: i32 = 6
+pub const OFFLINE: i32 = 7
+
+@export("kf_agent_state")
+pub fn agent_state(pending: bool, replied: bool, failed: bool, working: bool) -> i32 {
+    if pending { APPROVAL }
+    else if replied { DONE }
+    else if failed { FAILED }
+    else if working { RUNNING }
+    else { IDLE }
+}
+
+@export("kf_display_state")
+pub fn display_state(state: i32, stale: bool, question: bool, asking: bool) -> i32 {
+    if stale { return OFFLINE }
+    if state == APPROVAL && question { return QUESTION }
+    if asking && (state == DONE || state == IDLE) { return ASKING }
+    state
+}
+
+@export("kf_attention_rank")
+pub fn attention_rank(child: bool, pending: bool, replied: bool, failed: bool, working: bool, archived: bool) -> i32 {
+    if pending && !child { return 0 }
+    if replied && !child && !working { return 1 }
+    if failed { return 2 }
+    if working { return 3 }
+    if archived { 5 } else { 4 }
+}
+
+// 0 normal, 1 hidden, 2 dimmed search result, 3 dimmed and counted as tucked.
+@export("kf_bot_visibility")
+pub fn bot_visibility(state: i32, hidden: bool, selected: bool, searching: bool, reveal: bool) -> i32 {
+    if !hidden || selected || (state >= FAILED && state <= RUNNING) { return 0 }
+    if searching { return 2 }
+    if reveal { 3 } else { 1 }
+}
+
+@export("kf_bot_columns")
+pub fn bot_columns(inner: f64, count: i32, width: i32, gap: i32, cap: i32) -> i32 {
+    let fit = ((std.num.max(0.0, inner) + gap.to_f64()) / (width + gap).to_f64()).to_i32()
+    std.num.max(1, std.num.min(count, std.num.min(cap, fit)))
+}
+
+test "stale rows cannot surface a question or stale approval" {
+    assert display_state(APPROVAL, true, true, true) == OFFLINE
+    assert display_state(APPROVAL, false, true, true) == QUESTION
+    assert display_state(DONE, false, false, true) == ASKING
+    assert display_state(RUNNING, false, false, true) == RUNNING
+    assert attention_rank(true, true, true, false, true, false) == 3
+}
+
+test "a hidden bot always comes back when its user is needed" {
+    assert bot_visibility(QUESTION, true, false, false, false) == 0
+    assert bot_visibility(IDLE, true, false, false, false) == 1
+    assert bot_visibility(OFFLINE, true, false, true, false) == 2
+    assert bot_visibility(IDLE, true, false, false, true) == 3
+}

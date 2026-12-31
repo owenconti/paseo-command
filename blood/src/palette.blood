@@ -1,0 +1,75 @@
+namespace kiteford.palette
+
+@derive(std.Json)
+pub struct Entry {
+    label: str
+    terms: str
+    current: bool
+    searchable: bool
+}
+
+@derive(std.Json)
+pub struct Search {
+    entries: Vec<Entry>
+    words: Vec<str>
+    limit: u64
+}
+
+priv struct Hit { index: u64, score: u64 }
+
+// Tier widths leave one point for the current page, so a better textual
+// match always wins. Work on whole Unicode scalars even when typed out of order.
+priv fn score_word(word: str, label: str, terms: str) -> u64 {
+    let at = label.find(word) ?? label.len()
+    if at == 0 && !label.is_empty() { return 16 }
+    if at < label.len() {
+        let prev = std.text.char_start_before(label, at)
+        let boundary = !std.text.is_alphanumeric(std.text.decode_char(label, prev).c)
+        return if boundary { 12 } else { 8 }
+    }
+    if terms.contains(word) { return 4 }
+    let n = 0u64
+    for ch in label.chars() {
+        if n == word.len() { break }
+        let desired = std.text.decode_char(word, n)
+        if ch == desired.c { n += desired.len }
+    }
+    if n == word.len() { 2 } else { 0 }
+}
+
+pub fn rank(query: Search) -> Vec<u64> {
+    let result: Vec<u64> = []
+    let hits: Vec<Hit> = []
+    for i in 0..query.entries.len() {
+        let entry = query.entries[i]
+        if query.words.is_empty() {
+            if !entry.searchable { result.push(i) }
+            continue
+        }
+        let score = if entry.current { 1u64 } else { 0u64 }
+        for word in query.words {
+            let points = score_word(word, entry.label, entry.terms)
+            if points == 0 { score = 0; break }
+            score += points
+        }
+        if score > 0 { hits.push(Hit { index: i, score }) }
+    }
+    hits.sort_by { a, b =>
+        if a.score == b.score { a.index.cmp(b.index) } else { b.score.cmp(a.score) }
+    }
+    for i in 0..std.num.min(hits.len(), query.limit) { result.push(hits[i].index) }
+    result
+}
+
+@export("kf_rank")
+pub fn search(input: [u8], mut output: [u8]) -> i32 {
+    let query = kiteford.read<Search>(input) ?? { return 0 }
+    kiteford.reply(rank(query), mut output)
+}
+
+test "word boundaries respect non-ASCII names" {
+    assert score_word("git", "café git", "") == 12
+    assert score_word("git", "café짓git", "") == 8
+    assert score_word("🪁x", "a🪁 b x", "") == 2
+    assert score_word("🐦", "🪁", "") == 0
+}

@@ -10,7 +10,14 @@
     "bundle:server": "node scripts/bundle-server.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4310",
     "test": "tsx --test --import ./server/test-setup.ts \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
-    "e2e": "tsx --test --import ./server/test-setup.ts --test-concurrency=1 e2e/*.e2e.ts"
+    "e2e": "tsx --test --import ./server/test-setup.ts --test-concurrency=1 e2e/*.e2e.ts",
+    "predev": "node ../scripts/blood.mjs",
+    "prebuild": "node ../scripts/blood.mjs",
+    "pretypecheck": "node ../scripts/blood.mjs",
+    "pretest": "node ../scripts/blood.mjs",
+    "prebundle:server": "node ../scripts/blood.mjs",
+    "prepreview": "node ../scripts/blood.mjs",
+    "pree2e": "node ../scripts/blood.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

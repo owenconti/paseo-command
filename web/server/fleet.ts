@@ -1,3 +1,4 @@
+import { backoff, hostHealth as assessHost, snapshotPolicy } from "../.blood/engine";
 /**
  * Per-host isolation for everything that fans out across hosts.
  *
@@ -298,7 +299,7 @@ function failed(host: string, startedAt: number, error: unknown) {
   h.failedAt = Date.now();
   const max = host === "local" ? TUNING.localBackoffMaxMs : TUNING.backoffMaxMs;
   h.retryAt =
-    h.failedAt + Math.min(max, TUNING.backoffBaseMs * 2 ** (h.failures - 1));
+    h.failedAt + backoff(h.failures, TUNING.backoffBaseMs, max);
 }
 
 function succeeded(host: string, startedAt: number) {
@@ -445,27 +446,21 @@ export function view(host: string, resource: string, contact = true) {
   const key = `${host}|${resource}`;
   const s = snapshots.get(key);
   if (!s) return undefined;
-  return { rows: s.rows, stale: staleness(host, s, contact, key) };
+  return { rows: s.rows, stale: readPolicy(host, key, s, contact, host !== "local").stale };
 }
-function staleness(host: string, s: Snapshot, contact: boolean, key?: string) {
+type ReadPolicy = { stale: boolean; action: "cache" | "refresh" | "wait" };
+function readPolicy(host: string, key: string, s: Snapshot | undefined, contact: boolean, remote: boolean): ReadPolicy {
   const h = health.get(host);
-  if (live.has(host) && contact) return s.dirty;
-  // The local daemon is waited on for a bounded time: past it, what is
-  // shown instead is stale until the read lands.
-  const running = key ? pending.get(key) : undefined;
-  const overdue =
-    host === "local" &&
-    running !== undefined &&
-    (s.overdue === running ||
-      Date.now() - running.startedAt >= TUNING.localDeadlineMs);
-  return (
-    !contact ||
-    s.dirty ||
-    s.failed ||
-    overdue ||
-    (h?.failures ?? 0) > 0 ||
-    Date.now() - s.at >= TUNING.staleAfterMs
-  );
+  const running = pending.get(key);
+  const now = Date.now();
+  return snapshotPolicy<ReadPolicy>({
+    contact, live: live.has(host), held: !!s, dirty: !!s?.dirty,
+    expired: !!s && now - s.at >= TUNING.staleAfterMs,
+    failed: !!s?.failed || (h?.failures ?? 0) > 0,
+    overdue: host === "local" && !!running &&
+      (s?.overdue === running || now - running.startedAt >= TUNING.localDeadlineMs),
+    remote, pending: !!running, backing_off: !!h && h.retryAt > now,
+  });
 }
 
 /** Which cache keys each fan-out resource is built from. */
@@ -578,21 +573,12 @@ export async function fromHost(
 ): Promise<{ rows: unknown[]; stale: boolean }> {
   const key = `${host}|${resource}`;
   const h = healthOf(host);
-  const backingOff = h.retryAt > Date.now();
   const contact = options.fetch !== false;
   const snap = () => snapshots.get(key);
-  // A live subscription keeps this snapshot current: no fetch at all.
-  if (contact && live.has(host) && snap() && !snap()!.dirty)
+  const policy = readPolicy(host, key, snap(), contact, options.wait === "deadline");
+  if (policy.action === "cache" && snap() && !policy.stale)
     return { rows: snap()!.rows, stale: false };
-  const revalidateOnly =
-    options.wait === "deadline" &&
-    !pending.has(key) &&
-    snapshots.has(key) &&
-    !snap()!.dirty &&
-    !snap()!.failed &&
-    !h.failures &&
-    Date.now() - snap()!.at < TUNING.staleAfterMs;
-  if (contact && !backingOff && revalidateOnly) {
+  if (policy.action === "refresh") {
     // A current snapshot answers now; its refresh is spawned after this
     // response, never in its path.
     const began = epoch;
@@ -601,13 +587,13 @@ export async function fromHost(
     });
     return { rows: snap()!.rows, stale: false };
   }
-  const slot = !contact || backingOff ? undefined : start(host, resource, load);
+  const slot = policy.action === "wait" ? start(host, resource, load) : undefined;
   const attempt = slot?.value;
   attempt?.catch(() => {});
   // Anything other than a current answer from a reachable host is stale.
   const stale = () => {
     const s = snap();
-    return Boolean(s && staleness(host, s, contact, key));
+    return Boolean(s && readPolicy(host, key, s, contact, host !== "local").stale);
   };
   const current = () => Boolean(snap() && !stale());
   let fellBack = false;
@@ -668,13 +654,6 @@ export type HostState = "online" | "loading" | "slow" | "stale" | "offline";
 /** What a host chip should show, from the fan-outs' own experience of the host. */
 export function hostHealth(host: string, registryOnline: boolean) {
   const h = health.get(host);
-  if (registryOnline && live.has(host) && !h?.failures)
-    return {
-      state: "online" as HostState,
-      error: null,
-      lastOkAt: h?.lastOkAt || null,
-      retryAt: null,
-    };
   const now = Date.now();
   const prefix = `${host}|`;
   const snaps = [...snapshots].filter(([k]) => k.startsWith(prefix));
@@ -684,13 +663,12 @@ export function hostHealth(host: string, registryOnline: boolean) {
       .map(([, p]) => p.startedAt),
   );
   const oldestSnapshot = Math.min(...snaps.map(([, s]) => s.at));
-  let state: HostState;
-  if (!registryOnline || (h?.failures && !snaps.length)) state = "offline";
-  else if (h?.failures || snaps.some(([, s]) => s.failed)) state = "stale";
-  else if (now - oldestPending > TUNING.slowAfterMs) state = "slow";
-  else if (!snaps.length) state = "loading";
-  else if (now - oldestSnapshot > TUNING.staleAfterMs) state = "stale";
-  else state = "online";
+  const state = assessHost<HostState>({
+    registered: registryOnline, live: live.has(host), failed: !!h?.failures,
+    held: !!snaps.length, failed_read: snaps.some(([, s]) => s.failed),
+    slow: now - oldestPending > TUNING.slowAfterMs,
+    expired: now - oldestSnapshot > TUNING.staleAfterMs,
+  });
   return {
     state,
     error: h?.error || null,

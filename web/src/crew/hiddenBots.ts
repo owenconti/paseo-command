@@ -1,3 +1,5 @@
+import { states } from "../engine/fleet";
+import { botVisibility } from "../../.blood/engine";
 /** Bots tucked out of the crew list's Bots grid (the user's ask: hide rarely used bots without archiving them). Kept by
  *  the bot's page id (`Agent.id`, host-qualified: `SideCard.ids.client`, `HQSession.botId`) in localStorage as
  *  `crew:hiddenBots`, shared across the page (the grid's right-click menu, Bot options and ⌘K).
@@ -31,7 +33,7 @@ const subscribe = (l: () => void) => {
 export const useHiddenBots = () => useSyncExternalStore(subscribe, hiddenBots, hiddenBots);
 
 /** States that bring a hidden bot back into the grid: it's working, has an unread reply, or needs you. */
-export const SURFACES: readonly AgentState[] = ["running", "done", "approval", "question", "asking", "failed"];
+export const SURFACES: readonly AgentState[] = states.filter((_, i) => botVisibility(i, true, false, false, false) === 0);
 
 export type BotShown<T> = { bot: T; hidden: boolean };
 /** Which bots the grid shows, in order, each marked hidden or not, and how many are tucked away (hidden, not shown).
@@ -47,13 +49,9 @@ export function shownBots<T extends { key: string; state: AgentState }>(
   for (const bot of bots) {
     const id = idOf(bot);
     const hid = !!id && hiddenIds.includes(id);
-    const surfaced = SURFACES.includes(bot.state) || bot.key === opts.selected;
-    if (!hid) shown.push({ bot, hidden: false });
-    else if (surfaced || opts.searching) shown.push({ bot, hidden: !surfaced });
-    else {
-      tucked++;
-      if (opts.reveal) shown.push({ bot, hidden: true });
-    }
+    const mode = botVisibility(states.indexOf(bot.state), hid, bot.key === opts.selected, !!opts.searching, !!opts.reveal);
+    if (mode === 1 || mode === 3) tucked++;
+    if (mode !== 1) shown.push({ bot, hidden: mode !== 0 });
   }
   return { shown, tucked };
 }
