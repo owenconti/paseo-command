@@ -11,8 +11,9 @@ priv struct Requests {
     kf_ancestry: Vec<kiteford.ancestry.Entry>
     kf_base_text: kiteford.files.Reverse
     kf_bot_roster: kiteford.bots.Roster
-    kf_checks: Vec<str>
     kf_checkouts: kiteford.projects.Directory
+    kf_checks: Vec<str>
+    kf_conversations: Vec<kiteford.navigation.SortKey>
     kf_crew: kiteford.crew.Fleet
     kf_diff: kiteford.diff.Patch
     kf_dispatch: kiteford.dispatch.Registry
@@ -20,6 +21,7 @@ priv struct Requests {
     kf_epoch: kiteford.history.Epoch
     kf_extensions: kiteford.extensions.Snapshot
     kf_file_action: kiteford.files.Buffer
+    kf_geometry: Vec<kiteford.layout.Cut>
     kf_groups: kiteford.crew.View
     kf_highlight: kiteford.highlight.Input
     kf_history: kiteford.history.Input
@@ -27,8 +29,13 @@ priv struct Requests {
     kf_inbox: Vec<kiteford.crew.Task>
     kf_language: str
     kf_layout: kiteford.layout.Request
+    kf_move_guard: kiteford.hosts.Source
+    kf_move_host: kiteford.hosts.Reorder
+    kf_move_reason: kiteford.hosts.Move
     kf_navigate: kiteford.application.Step
+    kf_next_attention: kiteford.navigation.Attention
     kf_notification: kiteford.attention.Event
+    kf_order_hosts: kiteford.hosts.List
     kf_overlay_holes: kiteford.terminal.Stage
     kf_pages: kiteford.application.Capabilities
     kf_patch: kiteford.live.Patch
@@ -37,17 +44,23 @@ priv struct Requests {
     kf_queue_claim: kiteford.delivery.Request
     kf_queue_next: kiteford.delivery.Pass
     kf_rank: kiteford.palette.Search
+    kf_rank_hosts: Vec<kiteford.hosts.Destination>
     kf_read_changes: kiteford.live.Read
+    kf_restore_tiles: kiteford.layout.Saved
     kf_retention: kiteford.attention.Retention
     kf_review: kiteford.review.Pull
+    kf_review_index: kiteford.associations.Board
+    kf_review_keys: kiteford.associations.Pull
     kf_runtime_plan: kiteford.runtime.Probe
     kf_scope: kiteford.projects.Links
     kf_screen: kiteford.application.Surface
     kf_server_owner: kiteford.desktop.Probe
     kf_settle: kiteford.delivery.Receipt
     kf_shortcut: kiteford.desktop.Key
-    kf_startup: kiteford.desktop.Start
     kf_snapshot_policy: kiteford.live.Snapshot
+    kf_startup: kiteford.desktop.Start
+    kf_tab_menu: kiteford.layout.TabSelection
+    kf_visible_order: kiteford.navigation.Order
     kf_workspace_source: kiteford.dispatch.Workspace
 }
 

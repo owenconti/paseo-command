@@ -424,14 +424,9 @@ export function nextNeedingYou(
   selected: string | undefined,
   rank: (a: Agent) => number,
 ): Agent | undefined {
-  const need = new Set(needing.map((a) => a.id));
-  const seen = new Set<string>();
-  const cycle = [
-    ...listed.filter((a) => need.has(a.id)),
-    ...[...needing].sort((a, b) => rank(a) - rank(b)),
-  ].filter((a) => !seen.has(a.id) && seen.add(a.id));
-  if (!cycle.length) return undefined;
-  const at = cycle.findIndex((a) => a.id === selected);
-  const next = cycle[(at + 1) % cycle.length];
-  return next.id === selected ? undefined : next;
+  const id = engine.nextAttention<string>({
+    current: selected, listed: listed.map(a => a.id),
+    requests: needing.map(a => ({ id: a.id, rank: rank(a) })),
+  });
+  return id ? listed.find(a => a.id === id) ?? needing.find(a => a.id === id) : undefined;
 }

@@ -1,0 +1,106 @@
+namespace kiteford.associations
+
+// Build a lookup for every GitHub list, once per fleet. A workspace with an
+// explicit pull request never doubles as a different PR's branch match.
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Member {
+    child: bool = false
+    archived: bool = false
+    stale: bool = false
+    working: bool = false
+    at: f64 = -9007199254740991.0
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Workspace {
+    remote: str = ""
+    branch: str = ""
+    namedRepo: str = ""
+    number: i64 = 0
+    offline: bool = false
+    members: Vec<Member>
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Board { now: f64, workspaces: Vec<Workspace> }
+
+@derive(std.Json)
+pub struct Link {
+    workspace: u64
+    agent: i64 = -1
+    by: str
+    key: str
+    offline: bool
+    at: f64 = -9007199254740991.0
+}
+
+priv fn direct(repo: str, number: i64) -> str { "pr:$repo:$number" }
+priv fn head(repo: str, branch: str) -> str { "branch:$repo:$branch" }
+
+pub fn index(board: Board) -> Vec<Link> {
+    let links: Vec<Link> = []
+    for i in 0..board.workspaces.len() {
+        let ws = board.workspaces[i]
+        let named = !ws.namedRepo.is_empty() && ws.number > 0
+        if !named && (ws.remote.is_empty() || ws.branch.is_empty()) { continue }
+        let key = if named { direct(ws.namedRepo, ws.number) } else { head(ws.remote, ws.branch) }
+        let by = if named { "pr" } else { "branch" }
+        let link = Link { workspace: i, by, key, offline: ws.offline }
+        for j in 0..ws.members.len() {
+            let m = ws.members[j]
+            if m.child || m.archived { continue }
+            let at = if m.working && !m.stale { board.now } else { m.at }
+            if link.agent < 0 || at > link.at {
+                link.at = at
+                link.agent = j.to_i64()
+                link.offline = ws.offline || m.stale
+            }
+        }
+        links.push(move link)
+    }
+    links.sort_by { l, r =>
+        if l.at > r.at { .Less } else if l.at < r.at { .Greater } else { l.workspace.cmp(r.workspace) }
+    }
+    links
+}
+
+@export("kf_review_index")
+pub fn review_index(input: [u8], mut output: [u8]) -> i32 {
+    let board = kiteford.read<Board>(input) ?? { return 0 }
+    kiteford.reply(index(board), mut output)
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Pull { repo: str, number: i64, branch: str, headRepo: str }
+
+pub fn keys(pr: Pull) -> Vec<str> {
+    let out: Vec<str> = [direct(pr.repo, pr.number)]
+    // A deleted fork has no head repo. Never infer the base in its place.
+    if !pr.headRepo.is_empty() && !pr.branch.is_empty() { out.push(head(pr.headRepo, pr.branch)) }
+    out
+}
+
+@export("kf_review_keys")
+pub fn review_keys(input: [u8], mut output: [u8]) -> i32 {
+    let pull = kiteford.read<Pull>(input) ?? { return 0 }
+    kiteford.reply(keys(pull), mut output)
+}
+
+test "named PRs outrank branches and a stale working agent never jumps to the front" {
+    let links = index(Board {
+        now: 100.0,
+        workspaces: [
+            Workspace { remote: "acme/app", branch: "feature", namedRepo: "acme/app", number: 12, members: [] },
+            Workspace { remote: "fork/app", branch: "feature", members: [
+                Member { working: true, stale: true, at: 20.0 },
+                Member { working: true, child: true },
+                Member { at: 50.0 }
+            ] }
+        ]
+    })
+    let pr = Pull { repo: "acme/app", number: 12, branch: "feature", headRepo: "fork/app" }
+    assert links[0].agent == 2 && links[0].key == keys(pr)[1]
+    assert links[1].key == keys(pr)[0]
+    pr.headRepo = ""
+    assert keys(pr).len() == 1
+}

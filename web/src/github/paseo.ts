@@ -1,3 +1,4 @@
+import { reviewIndex, reviewKeys } from "../../.blood/engine";
 import { lastActive } from "../fleetView";
 import { hostText, placeText } from "../names";
 import { isArchived, isWorking, type Agent, type Host, type Workspace } from "../types";
@@ -24,10 +25,6 @@ export type PaseoMatch = {
   label: string;
 };
 
-/** When an agent was last active: now while it works (a stale row's last word aside), else its last activity. */
-const activeAt = (a: Agent, now: number) => (isWorking(a) && !a.stale ? now : lastActive(a, {}, now));
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
 /** `owner/name` from a workspace's repository page (`https://github.com/owner/name`). */
 export function repoOf(page: string | undefined): string | undefined {
   const m = page && /^https:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(page);
@@ -44,25 +41,56 @@ export function repoOf(page: string | undefined): string | undefined {
  * matches first, then by that agent's last activity.
  */
 export function paseoMatches(pr: PrHead, workspaces: Workspace[], agentsOf: (w: Workspace) => Agent[], hosts: Host[] = [], now = Date.now()): PaseoMatch[] {
-  const head = pr.headRepo === undefined ? pr.repo : pr.headRepo;
-  const out: PaseoMatch[] = [];
-  for (const workspace of workspaces) {
-    const named = workspace.pr ? prPlaceOf(workspace.pr.url) : null;
-    let by: PaseoMatch["by"] | null = null;
-    if (named && same(named.repo, pr.repo) && named.number === pr.number) by = "pr";
-    else if (!named && head && pr.headRef && workspace.branch === pr.headRef) {
-      const repo = repoOf(workspace.repo);
-      if (repo && same(repo, head)) by = "branch";
+  return workspaceMatches(workspaces, agentsOf, hosts, now)(pr);
+}
+
+type IndexedMatch = { key: string; workspace: number; agent: number; by: PaseoMatch["by"]; offline: boolean };
+
+/** The GitHub list asks once per visible PR. Prepare the associations lazily
+ * and keep them for this fleet revision, including for a newly opened PR. */
+export function workspaceMatches(workspaces: Workspace[], agentsOf: (w: Workspace) => Agent[], hosts: Host[], time?: number) {
+  let index: Map<string, PaseoMatch[]> | undefined;
+  function build() {
+    const now = time ?? Date.now();
+    const groups = workspaces.map(agentsOf);
+    const links = reviewIndex<IndexedMatch[]>({
+      now,
+      workspaces: workspaces.map((w, i) => {
+        const named = w.pr && prPlaceOf(w.pr.url);
+        const host = hosts.find(h => w.host ? h.serverId === w.host : h.local);
+        return {
+          remote: repoOf(w.repo)?.toLowerCase(), branch: w.branch || "",
+          namedRepo: named?.repo.toLowerCase(), number: named?.number,
+          offline: !!w.stale || host?.state === "offline" || host?.state === "stale" || host?.status === "offline",
+          members: groups[i].map(agent => {
+            const at = lastActive(agent, {}, now);
+            return {
+              archived: isArchived(agent), child: !!agent.child, working: isWorking(agent),
+              stale: !!agent.stale, at: Number.isFinite(at) ? at : undefined,
+            };
+          }),
+        };
+      }),
+    });
+    const result = new Map<string, PaseoMatch[]>();
+    for (const link of links) {
+      const workspace = workspaces[link.workspace];
+      const agent = groups[link.workspace][link.agent];
+      const rows = result.get(link.key) ?? [];
+      rows.push({ workspace, by: link.by, label: matchLabel(workspace, hosts),
+        ...(agent ? { agent } : {}), ...(link.offline ? { offline: true } : {}) });
+      result.set(link.key, rows);
     }
-    if (!by) continue;
-    const agents = agentsOf(workspace).filter((a) => !isArchived(a) && !a.child);
-    const agent = agents.reduce<Agent | undefined>((best, a) => (!best || activeAt(a, now) > activeAt(best, now) ? a : best), undefined);
-    const host = hosts.find((h) => workspace.host ? h.serverId === workspace.host : h.local);
-    const offline = workspace.stale || agent?.stale || host?.state === "offline" || host?.state === "stale" || host?.status === "offline";
-    out.push({ workspace, by, label: matchLabel(workspace, hosts), ...(agent ? { agent } : {}), ...(offline ? { offline } : {}) });
+    return result;
   }
-  const at = (m: PaseoMatch) => (m.agent ? activeAt(m.agent, now) : -Infinity);
-  return out.sort((a, b) => (a.by !== b.by ? (a.by === "pr" ? -1 : 1) : at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1));
+  return (pr: PrHead) => {
+    const head = pr.headRepo === undefined ? pr.repo : pr.headRepo;
+    const keys = reviewKeys<string[]>({
+      repo: pr.repo.toLowerCase(), number: pr.number, headRepo: head?.toLowerCase() ?? "", branch: pr.headRef || "",
+    });
+    const known = index ??= build();
+    return keys.flatMap(key => known.get(key) ?? []);
+  };
 }
 
 /** How a match is named in the chooser: host (by the hosts list's name, else the row's) · project · workspace. */

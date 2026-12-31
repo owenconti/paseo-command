@@ -1,0 +1,213 @@
+namespace kiteford.layout
+
+// Batch operations have one owner. Commands in the palette and the pane's
+// context menu agree on availability and on which tabs they can close.
+@derive(std.Json, std.JsonSchema)
+pub struct TabSelection {
+    tabs: Vec<str>
+    tab: str
+    divided: bool
+    reopen: bool
+}
+
+@derive(std.Json)
+pub struct Command { id: str, label: str, enabled: bool }
+
+priv fn group(tabs: Vec<str>, current: u64, mode: str) -> Vec<str> {
+    let targets: Vec<str> = []
+    for i in 0..tabs.len() {
+        // Drafts have no entry in the reopen stack. Only an individual,
+        // intentional close may discard an unsent one.
+        if i == current || tabs[i].starts_with("draft:") { continue }
+        if mode == "close-others" || (mode == "close-left" && i < current) ||
+           (mode == "close-right" && i > current) { targets.push(tabs[i].clone()) }
+    }
+    targets
+}
+
+pub fn commands(s: TabSelection) -> Vec<Command> {
+    let at = s.tabs.index_of(s.tab) ?? { return [] }
+    let multiple = s.tabs.len() > 1
+    [
+        Command { id: "close", label: "Close tab", enabled: multiple || s.divided },
+        Command { id: "close-others", label: "Close other tabs", enabled: !group(s.tabs, at, "close-others").is_empty() },
+        Command { id: "close-left", label: "Close tabs to the left", enabled: !group(s.tabs, at, "close-left").is_empty() },
+        Command { id: "close-right", label: "Close tabs to the right", enabled: !group(s.tabs, at, "close-right").is_empty() },
+        Command { id: "reopen", label: "Reopen closed tab", enabled: s.reopen },
+        Command { id: "split-right", label: "Split right", enabled: multiple },
+        Command { id: "split-down", label: "Split down", enabled: multiple },
+    ]
+}
+
+@export("kf_tab_menu")
+pub fn tab_menu(input: [u8], mut output: [u8]) -> i32 {
+    let s = kiteford.read<TabSelection>(input) ?? { return 0 }
+    kiteford.reply(commands(s), mut output)
+}
+
+priv fn perform(mut tree: Tree, action: Action) {
+    let .Some(i) = owner(tree, action.tab) else { return }
+    let at = tree.panes[i].tabs.index_of(action.tab) ?? { return }
+    match action.mode {
+        "close" => close(mut tree, action.tab)
+        "close-others" | "close-left" | "close-right" => {
+            let targets = group(tree.panes[i].tabs, at, action.mode)
+            for target in targets { close(mut tree, target) }
+        }
+        "reopen" => {
+            let tab = tree.closed.pop() ?? { return }
+            let target = tree.panes[i].id.clone()
+            drop(mut tree, Action { op: "drop", tab, target, mode: "center", index: at.to_i64() + 1 })
+        }
+        "split-right" | "split-down" => {
+            if tree.panes[i].tabs.len() < 2 { return }
+            let target = tree.panes[i].id.clone()
+            let mode = if action.mode == "split-right" { "right" } else { "bottom" }
+            drop(mut tree, Action { op: "drop", tab: action.tab.clone(), target, mode })
+        }
+        _ => {}
+    }
+}
+
+// Layout geometry uses a preorder stream of cuts. A leaf has no direction.
+// The stack is explicit so even long, unbalanced split trees take linear time.
+@derive(std.Json, std.JsonSchema)
+pub struct Cut { dir: str, ratio: f64 = 0.5 }
+
+@derive(std.Json, Copy)
+pub struct Box { x: f64 = 0.0, y: f64 = 0.0, w: f64 = 1.0, h: f64 = 1.0 }
+
+@derive(std.Json, Copy)
+pub struct Frame { box: Box, at: f64 = 0.0 }
+
+pub fn geometry(cuts: Vec<Cut>) -> Vec<Frame> {
+    let stack: Vec<Box> = [Box {}]
+    let frames: Vec<Frame> = []
+    for cut in cuts {
+        let box = stack.pop() ?? { return [] }
+        if cut.dir == "row" {
+            let width = box.w * cut.ratio
+            let at = box.x + width
+            frames.push(Frame { box, at })
+            stack.push(Box { x: at, y: box.y, w: box.w - width, h: box.h })
+            stack.push(Box { x: box.x, y: box.y, w: width, h: box.h })
+        } else if cut.dir == "col" {
+            let height = box.h * cut.ratio
+            let at = box.y + height
+            frames.push(Frame { box, at })
+            stack.push(Box { x: box.x, y: at, w: box.w, h: box.h - height })
+            stack.push(Box { x: box.x, y: box.y, w: box.w, h: height })
+        } else {
+            frames.push(Frame { box })
+        }
+    }
+    if stack.is_empty() { frames } else { [] }
+}
+
+@export("kf_geometry")
+pub fn frames(input: [u8], mut output: [u8]) -> i32 {
+    let cuts = kiteford.read<Vec<Cut>>(input) ?? { return 0 }
+    kiteford.reply(geometry(cuts), mut output)
+}
+
+// A stored tree is a postorder stream, including empty children. The browser
+// supplies only decodable tab IDs and primitive fields. A corrupt child cannot
+// erase a good sibling. IDs are allocated after pruning, in historical order.
+@derive(std.Json, std.JsonSchema)
+pub struct SavedNode {
+    id: str = ""
+    split: bool = false
+    dir: str = ""
+    ratio: f64 = 0.5
+    tabs: Vec<str> = []
+    active: str = ""
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Saved { nodes: Vec<SavedNode>, closed: Vec<str>, focus: str }
+
+priv struct Names {
+    ids: Set<str> = Set.new<str>()
+    tabs: Set<str> = Set.new<str>()
+    seq: u64 = 1
+}
+
+priv fn unique(mut seen: Names, key: str, prefix: str) -> str {
+    if !key.is_empty() && seen.ids.insert(key.clone()) { return key.clone() }
+    loop {
+        let id = "$prefix${seen.seq}"
+        seen.seq += 1
+        if seen.ids.insert(id.clone()) { return id }
+    }
+}
+
+pub fn restore(saved: Saved) -> Option<Tree> {
+    let names = Names {}
+    let stack: Vec<str> = []
+    let tree = Tree { root: "", focus: saved.focus.clone(), panes: [], splits: [], closed: [] }
+    for node in saved.nodes {
+        if node.split {
+            let b = stack.pop() ?? { return .None }
+            let a = stack.pop() ?? { return .None }
+            if a.is_empty() { stack.push(move b); continue }
+            if b.is_empty() { stack.push(move a); continue }
+            let id = unique(mut names, node.id, "s")
+            let dir = if node.dir == "col" { "col" } else { "row" }
+            stack.push(id.clone())
+            tree.splits.push(Split { id, dir, ratio: clamp_ratio(node.ratio), a, b })
+        } else {
+            let tabs: Vec<str> = []
+            for tab in node.tabs { if names.tabs.insert(tab.clone()) { tabs.push(tab.clone()) } }
+            if tabs.is_empty() { stack.push(""); continue }
+            let id = unique(mut names, node.id, "p")
+            let active = if tabs.contains(node.active) { node.active.clone() } else { tabs[0].clone() }
+            stack.push(id.clone())
+            tree.panes.push(Pane { id, active, tabs })
+        }
+    }
+    if stack.len() != 1 || tree.panes.is_empty() { return .None }
+    tree.root = stack.pop() ?? { return .None }
+    for tab in saved.closed {
+        if !tab.starts_with("draft:") && names.tabs.insert(tab.clone()) { tree.closed.push(tab.clone()) }
+    }
+    if find(tree, tree.focus).is_none() { focus(mut tree, 0) }
+    .Some(tree)
+}
+
+@export("kf_restore_tiles")
+pub fn restore_tiles(input: [u8], mut output: [u8]) -> i32 {
+    let saved = kiteford.read<Saved>(input) ?? { return 0 }
+    kiteford.reply(restore(saved), mut output)
+}
+
+test "a group close next to a draft and reopen both stay in the same pane" {
+    let tree = initial("agent:a", ["agent:a", "draft:d", "agent:b", "tool:files"])
+    reduce(mut tree, Action { op: "menu", mode: "close-others", tab: "agent:b" })
+    assert tree.panes[0].tabs.len() == 2 && tree.panes[0].tabs[0] == "draft:d"
+    assert tree.closed.len() == 2 && tree.closed[1] == "tool:files"
+    reduce(mut tree, Action { op: "menu", mode: "reopen", tab: "agent:b" })
+    assert tree.panes[0].active == "tool:files" && tree.closed.len() == 1
+}
+
+test "saved panes keep their first tab owner and discard empty branches" {
+    let saved = Saved {
+        nodes: [
+            SavedNode { id: "p1", tabs: ["agent:a"] },
+            SavedNode { id: "p1", tabs: ["agent:a", "memory"] },
+            SavedNode { id: "p1", split: true, ratio: 1.8 },
+            SavedNode {},
+            SavedNode { split: true }
+        ], closed: ["agent:a", "draft:d", "tool:files"], focus: "stale"
+    }
+    let .Some(tree) = restore(saved) else { assert false; return }
+    assert tree.panes.len() == 2 && tree.panes[1].id == "p2"
+    assert tree.panes[1].active == "memory" && tree.focus == "p1"
+    assert tree.splits.len() == 1 && tree.splits[0].ratio == 0.85
+    assert tree.closed.len() == 1 && tree.closed[0] == "tool:files"
+}
+
+test "nested cuts give a complete non-overlapping rectangle" {
+    let frames = geometry([Cut { dir: "row", ratio: 0.3 }, Cut { dir: "" }, Cut { dir: "col" }, Cut { dir: "" }, Cut { dir: "" }])
+    assert frames[2].box.x == 0.3 && frames[4].box.y == 0.5
+    assert frames[4].box.h == 0.5 && frames[1].box.w == 0.3
+}

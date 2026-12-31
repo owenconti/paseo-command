@@ -401,6 +401,7 @@ pub fn reduce(mut tree: Tree, a: Action) {
         "open" => open(mut tree, a.tab, a.mode)
         "drop" => drop(mut tree, a)
         "close" => close(mut tree, a.tab)
+        "menu" => perform(mut tree, a)
         "hide" => hide(mut tree, a.tab)
         "dock" => dock(mut tree)
         "closeTools" => {

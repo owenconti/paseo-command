@@ -1,3 +1,4 @@
+import { nextIndex } from "../.blood/engine";
 import { providerGuides, useLocalProviders } from "./ProviderSetup";
 import { shortcutCommand } from "./shortcutKey";
 import { currentScreen, useNavigation } from "./engine/application";
@@ -111,7 +112,7 @@ import { appTabs, modeKey, showMode, shownModes, useAppMode, type AppMode } from
 import type { ActivityViewState } from "./activity/ActivityView";
 import type { GithubViewState } from "./github/GitHubView";
 import { openGithubPlace, prPlaceOf } from "./github/place";
-import { paseoMatches, type PaseoMatch, type PrHead } from "./github/paseo";
+import { workspaceMatches, type PaseoMatch, type PrHead } from "./github/paseo";
 import { SCOPE_TITLE as PR_SCOPE_TITLE, TAB_LABEL as PR_TAB_LABEL } from "./github/names";
 import type { MergeAction } from "./github/merge";
 import { FILTERS as PR_FILTERS, fieldLabel as prFieldLabel, filtersSet as prFiltersSet, ME as PR_ME, PEOPLE_FIELDS as PR_PEOPLE_FIELDS, VALUE_FIELDS as PR_VALUE_FIELDS } from "./github/filters";
@@ -1369,12 +1370,7 @@ function App() {
     (delta: number) => {
       if (!navigationOrder.length) return;
       const index = navigationOrder.findIndex((a) => a.id === (resumed?.id ?? selection?.id));
-      const next =
-        index < 0
-          ? delta > 0
-            ? 0
-            : navigationOrder.length - 1
-          : (index + delta + navigationOrder.length) % navigationOrder.length;
+      const next = nextIndex(navigationOrder.length, index, delta);
       const id = navigationOrder[next].id;
       choose({ type: "agent", id });
       focusAgentTab(id);
@@ -1795,8 +1791,8 @@ function App() {
   // What the macOS app hears of the map’s place: the fleet is in, and where the place is.
   useMapBridge(!loading, worldFrame);
   // PR list indicators and Open linked workspace both use the fleet's registered workspaces.
-  const paseoFor = useCallback(
-    (pr: PrHead) => paseoMatches(pr, workspaces, (w) => agentsAt(workspaceKey(w)), hosts),
+  const paseoFor = useMemo(
+    () => workspaceMatches(workspaces, w => agentsAt(workspaceKey(w)), hosts),
     [workspaces, agentsAt, hosts],
   );
   // Its most recent agent (else the workspace) in the panel, on the map.

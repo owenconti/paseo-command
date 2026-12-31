@@ -1,4 +1,4 @@
-import { dropZone, layout, ratio } from "../../.blood/engine";
+import { dropZone, geometry, layout, ratio, restoreTiles } from "../../.blood/engine";
 
 /**
  * Pure binary-split tiling layout model for a workspace's Command view.
@@ -115,6 +115,7 @@ type Action =
   | { op: "activate" | "replace"; target: string; tab: string }
   | { op: "focusTab" | "close" | "hide"; tab: string }
   | { op: "cycle"; delta: number; target?: string }
+  | { op: "menu"; mode: string; tab: string }
   | { op: "open"; mode: OpenMode; tab: string }
   | { op: "drop"; mode: DropZone; target: string; tab: string; index?: number }
   | { op: "resize"; target: string; ratio: number }
@@ -152,7 +153,10 @@ function change(previous: WorkspaceLayout | null, action: Action): WorkspaceLayo
     }
   }
   if (previous) visit(previous.root);
-  const next = layout<Edges>({ tree, action });
+  return restoreEdges(layout<Edges>({ tree, action }), previous, earlier);
+}
+
+function restoreEdges(next: Edges, previous: WorkspaceLayout | null = null, earlier = new Map<string, TileNode>()): WorkspaceLayout {
   const panes = new Map(next.panes.map(p => [p.id, p]));
   const splits = new Map(next.splits.map(s => [s.id, s]));
   function restore(id: string): TileNode {
@@ -168,7 +172,7 @@ function change(previous: WorkspaceLayout | null, action: Action): WorkspaceLayo
     return { type: "split", ...split, a, b };
   }
   const root = restore(next.root);
-  if (previous && root === previous.root && next.focus === previous.focusedPane && sameTabs(next.closed, tree.closed))
+  if (previous && root === previous.root && next.focus === previous.focusedPane && sameTabs(next.closed, previous.closed ?? []))
     return previous;
   return { root, focusedPane: next.focus, ...(next.closed.length ? { closed: next.closed } : {}) };
 }
@@ -228,6 +232,8 @@ export const openTab = (tree: WorkspaceLayout, tab: TabId, mode: OpenMode = "act
   change(tree, { op: "open", tab, mode });
 export const dropTab = (tree: WorkspaceLayout, tab: TabId, target: string, mode: DropZone, index?: number) =>
   change(tree, { op: "drop", tab, target, mode, index });
+export const runTabAction = (tree: WorkspaceLayout, tab: TabId, mode: string) =>
+  change(tree, { op: "menu", tab, mode });
 export const closeTab = (tree: WorkspaceLayout, tab: TabId) => change(tree, { op: "close", tab });
 export const hideToolTab = (tree: WorkspaceLayout, tab: TabId) => change(tree, { op: "hide", tab });
 export const hideTools = (tree: WorkspaceLayout) => change(tree, { op: "dock" });
@@ -243,61 +249,33 @@ export const reconcileLayout = (tree: WorkspaceLayout, tabs: TabId[], fallback: 
 export function parseStoredLayout(raw: unknown): WorkspaceLayout | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
-  const seenTabs = new Set<TabId>();
-  const seenIds = new Set<string>();
-  let seq = 1;
-  const uniqueId = (rawId: unknown, prefix: "p" | "s") => {
-    if (typeof rawId === "string" && rawId && !seenIds.has(rawId)) {
-      seenIds.add(rawId);
-      return rawId;
-    }
-    while (seenIds.has(`${prefix}${seq}`)) seq++;
-    const id = `${prefix}${seq++}`;
-    seenIds.add(id);
-    return id;
-  };
-  const walk = (node: unknown): TileNode | null => {
-    if (!node || typeof node !== "object") return null;
-    const n = node as Record<string, unknown>;
-    if (n.type === "pane") {
-      if (!Array.isArray(n.tabs)) return null;
-      const tabs: TabId[] = [];
-      for (const t of n.tabs) {
-        if (typeof t === "string" && parseTabId(t) && !seenTabs.has(t)) {
-          seenTabs.add(t);
-          tabs.push(t);
-        }
-      }
-      if (!tabs.length) return null;
-      const active = typeof n.active === "string" && tabs.includes(n.active) ? n.active : tabs[0];
-      return { type: "pane", id: uniqueId(n.id, "p"), tabs, active };
-    }
-    if (n.type === "split") {
-      const dir: SplitDir = n.dir === "col" ? "col" : "row";
-      const ratio = clampRatio(typeof n.ratio === "number" ? n.ratio : 0.5);
-      const a = walk(n.a);
-      const b = walk(n.b);
-      if (!a && !b) return null;
-      if (!a) return b;
-      if (!b) return a;
-      return { type: "split", id: uniqueId(n.id, "s"), dir, ratio, a, b };
-    }
-    return null;
-  };
-  const root = walk(obj.root);
-  if (!root) return null;
-  const closed: TabId[] = [];
-  if (Array.isArray(obj.closed)) {
-    for (const t of obj.closed) {
-      if (typeof t === "string" && parseTabId(t) && !isDraftTab(t) && !seenTabs.has(t)) {
-        seenTabs.add(t);
-        closed.push(t);
-      }
-    }
+  type SavedNode = Parameters<typeof restoreTiles>[0]["nodes"][number];
+  const nodes: SavedNode[] = [];
+  const text = (value: unknown) => typeof value === "string" ? value : "";
+  const ids = (values: unknown) => Array.isArray(values)
+    ? values.filter((v): v is string => typeof v === "string" && !!parseTabId(v)) : [];
+  // Postorder keeps the wire format flat. Browser-specific URI decoding
+  // stays here. Blood prunes, deduplicates and restores a valid focus.
+  const visit: { value: unknown; after?: boolean }[] = [{ value: obj.root }];
+  const seen = new WeakSet<object>();
+  while (visit.length) {
+    const { value, after } = visit.pop()!;
+    if (!value || typeof value !== "object") { nodes.push({}); continue; }
+    const n = value as Record<string, unknown>;
+    const id = text(n.id);
+    if (after) {
+      const ratio = typeof n.ratio === "number" && Number.isFinite(n.ratio) ? n.ratio : .5;
+      nodes.push({ split: true, id, dir: text(n.dir), ratio });
+    } else if (seen.has(n)) {
+      nodes.push({});
+    } else if (n.type === "split") {
+      seen.add(n);
+      visit.push({ value, after: true }, { value: n.b }, { value: n.a });
+    } else if (n.type === "pane") nodes.push({ id, tabs: ids(n.tabs), active: text(n.active) });
+    else nodes.push({});
   }
-  const focused = typeof obj.focusedPane === "string" ? obj.focusedPane : "";
-  const focusedPane = (findPane(root, focused) ?? allPanes(root)[0]).id;
-  return { root, focusedPane, ...(closed.length ? { closed } : {}) };
+  const next = restoreTiles<Edges | null>({ nodes, closed: ids(obj.closed), focus: text(obj.focusedPane) });
+  return next && restoreEdges(next);
 }
 
 export type TileBox = { x: number; y: number; w: number; h: number };
@@ -313,26 +291,21 @@ export type SplitGeom = { split: TileSplit; box: TileBox; at: number };
 export function computeGeometry(root: TileNode): { panes: PaneGeom[]; splits: SplitGeom[] } {
   const panes: PaneGeom[] = [];
   const splits: SplitGeom[] = [];
-  const walk = (node: TileNode, box: TileBox) => {
-    if (node.type === "pane") {
-      panes.push({ pane: node, box });
-      return;
-    }
-    if (node.dir === "row") {
-      const aw = box.w * node.ratio;
-      const bw = box.w - aw;
-      splits.push({ split: node, box, at: box.x + aw });
-      walk(node.a, { x: box.x, y: box.y, w: aw, h: box.h });
-      walk(node.b, { x: box.x + aw, y: box.y, w: bw, h: box.h });
-    } else {
-      const ah = box.h * node.ratio;
-      const bh = box.h - ah;
-      splits.push({ split: node, box, at: box.y + ah });
-      walk(node.a, { x: box.x, y: box.y, w: box.w, h: ah });
-      walk(node.b, { x: box.x, y: box.y + ah, w: box.w, h: bh });
-    }
-  };
-  walk(root, { x: 0, y: 0, w: 1, h: 1 });
+  const nodes: TileNode[] = [];
+  const stack = [root];
+  while (stack.length) {
+    const node = stack.pop()!;
+    nodes.push(node);
+    if (node.type === "split") stack.push(node.b, node.a);
+  }
+  const frames = geometry<{ box: TileBox; at: number }[]>(
+    nodes.map(node => node.type === "split" ? { dir: node.dir, ratio: node.ratio } : { dir: "" }),
+  );
+  nodes.forEach((node, index) => {
+    const { box, at } = frames[index];
+    if (node.type === "pane") panes.push({ pane: node, box });
+    else splits.push({ split: node, box, at });
+  });
   panes.sort((a, b) => a.pane.id.localeCompare(b.pane.id));
   return { panes, splits };
 }
