@@ -4,12 +4,13 @@ import {
   images as validImages,
 } from "../daemon";
 import { AGENT_SYSTEM_PROMPT, HANDOFF_LABEL } from "../agentPrompt";
-import { dispatch as planDispatch, token } from "../../.blood/engine";
+import { apiCatalog, dispatch as planDispatch, token } from "../../.blood/engine";
 
 /** A request body: a JSON object, its fields not yet validated. */
 export type Body = Record<string, unknown>;
 
-export const MAX_PROMPT = 100000;
+const contract = apiCatalog<{ maxPrompt: number; commands: string[] }>(1);
+export const MAX_PROMPT = contract.maxPrompt;
 export function text(v: unknown, label: string, max = 12000) {
   if (typeof v !== "string" || !v.trim() || v.length > max || v.includes("\0"))
     throw new Error(`Invalid ${label}`);
@@ -280,21 +281,7 @@ export function featureValues(v: unknown) {
 }
 
 /** Agent commands, all over the daemon's socket. */
-export const AGENT_COMMANDS = [
-  "send",
-  "cancel",
-  "stop",
-  "archive",
-  "mode",
-  "allow",
-  "deny",
-  "respond",
-  "model",
-  "thinking",
-  "feature",
-  "read",
-  "rename",
-];
+export const AGENT_COMMANDS = contract.commands;
 /**
  * Everything a command's body can be refused for without asking the daemon,
  * checked before anything is issued or invalidated.
