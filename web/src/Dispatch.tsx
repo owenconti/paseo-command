@@ -162,16 +162,6 @@ export const providerModes = (provider: string) => {
   const seen = readStore<Mode[]>(`modes:${provider}`, []);
   return seen.length ? seen : (KNOWN_MODES[provider] ?? []);
 };
-/** New dispatches run without permission prompts: the provider's bypass mode
- * (Claude "Bypass", Codex "Full Access"), or its default when it has none. */
-export function bypassMode(provider: string) {
-  const modes = providerModes(provider);
-  return (
-    modes.find((m) => /^(bypassPermissions|full-access|bypass)$/i.test(m.id))?.id ??
-    modes.find((m) => /bypass|full access/i.test(m.label))?.id ??
-    ""
-  );
-}
 
 /** A compact picker in the composer's row, as the agent's own controls are. */
 function Pick({
@@ -447,7 +437,7 @@ export function NewAgent({
     setProvider(p.provider);
     setModel(p.model);
     setThinking(p.thinking);
-    setMode(p.mode || bypassMode(p.provider));
+    setMode(p.mode || "");
   };
   // The last launch's profile comes back, unless a cleared agent's settings
   // were carried over; one on another host or since removed is dropped.
@@ -473,7 +463,8 @@ export function NewAgent({
           : readStore<Prefs>("dispatch", {}).byProvider?.[provider] || {};
     setModel(r.model || "");
     setThinking(r.thinking || "");
-    setMode(r.mode || bypassMode(provider));
+    // An empty choice asks the provider to use its own permission policy.
+    setMode(r.mode || "");
     if (profile && profile.provider !== provider) setProfile(null);
     setModels([]);
     if (!provider) return;
@@ -502,7 +493,7 @@ export function NewAgent({
     profile.provider === provider &&
     profile.model === model &&
     profile.thinking === thinking &&
-    (profile.mode || bypassMode(provider)) === mode
+    (profile.mode || "") === mode
       ? profile
       : null;
 

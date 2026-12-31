@@ -10,7 +10,7 @@ Kiteford is a macOS workspace for coding agents. Open a project, give an agent a
 
 1. Use an **Apple silicon Mac running macOS 14 or later**. When a [GitHub release](https://github.com/owenconti/paseo-command/releases) contains `Kiteford-<version>.dmg`, open it and drag **Kiteford** to **Applications**. If the latest release still says Paseo Command, [build this version from source](#build-from-source).
 2. Open Kiteford. **Overview** shows the local connection and the coding providers the daemon found. Install and sign in to a provider such as [Codex](https://developers.openai.com/codex/cli/) or [Claude Code](https://code.claude.com/docs/en/quickstart) if needed. Use **Check again** on the welcome screen or **Check local providers** in ⌘K.
-3. Choose **Add project** to open a folder or clone a repository. Choose **New agent** to work in the checkout or create a separate worktree. Pick the provider, model and permissions before sending the first message.
+3. Choose **Add project** to open a folder or clone a repository. Choose **New agent** to work in the checkout or create a separate worktree. Pick the provider, model and permissions before sending the first message. Kiteford starts with the provider’s default permissions and remembers your last choice for that provider.
 4. Give the agent a concrete task. For example, “Trace how the app saves a draft and show me the tests that cover it.” Use **Files** to inspect the code and changes beside the conversation.
 
 If you already use Paseo Command, your settings, conversations and linked hosts stay in place. A copy installed under the old filename can keep that filename after updating.
