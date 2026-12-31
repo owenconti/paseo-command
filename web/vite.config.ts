@@ -28,6 +28,10 @@ export default defineConfig({
         landing: fileURLToPath(new URL("landing/index.html", import.meta.url)),
       },
       output: {
+        // Keep the compiled program cacheable across unrelated React edits.
+        manualChunks(id) {
+          if (id.endsWith("/.blood/engine.ts") || id.endsWith("/src/engine/bridge.ts")) return "kiteford-engine";
+        },
         // Interface sounds (src/sounds.ts) keep their set in the name:
         // assets/sounds/galaxy-select-<hash>.wav.
         assetFileNames: (asset) => {
