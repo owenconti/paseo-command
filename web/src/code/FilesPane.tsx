@@ -9,7 +9,8 @@
  * the editor), hover (K), completion, signatures, errors, rename (F2, <space>rn) and format (⇧⌥F).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ChevronDown, ChevronRight, Columns2, FileDiff, FileText, Folder, FolderOpen, PanelLeftClose, PanelLeftOpen, RefreshCw, Rows2, Save, X } from "lucide-react";
+import { openSearchPanel } from "@codemirror/search";
+import { ChevronDown, ChevronRight, Columns2, FileDiff, FileText, Folder, FolderOpen, PanelLeftClose, PanelLeftOpen, RefreshCw, Rows2, Save, Search, X } from "lucide-react";
 import { onAppCommand } from "../appCommands";
 import { useDrawer } from "../crew/drawer";
 import { openSettings } from "../settingsStore";
@@ -73,7 +74,11 @@ const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const dir = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
 
-export function FilesPane({ workspace, localDaemon = false }: { workspace: FilesWorkspace; localDaemon?: boolean }) {
+export function FilesPane({ workspace, localDaemon = false, onFileTools }: {
+  workspace: FilesWorkspace;
+  localDaemon?: boolean;
+  onFileTools: (state: { retry?: string } | null) => void;
+}) {
   useFilesStore();
   const f = filesOf(workspace);
   const host = useRef<HTMLDivElement>(null);
@@ -95,6 +100,15 @@ export function FilesPane({ workspace, localDaemon = false }: { workspace: Files
   useEffect(() => onAppCommand("files-sidebar", toggleSide), [toggleSide]);
   useEffect(() => { if (compact) setPhoneHidden(!!b); }, [b, compact]);
   const picked = useCallback(() => { if (compact) setPhoneHidden(true); }, [compact]);
+  const find = useCallback(() => {
+    if (!b) return;
+    picked();
+    // Wait until the drawer or command palette gives the editor focus again.
+    requestAnimationFrame(() => {
+      if (b.view.dom.isConnected && activeBuffer(f) === b) openSearchPanel(b.view);
+    });
+  }, [picked, b, f]);
+  useEffect(() => onAppCommand("files-find", find), [find]);
   const mode = diffModeOf(f.side);
 
   useEffect(() => {
@@ -202,6 +216,16 @@ export function FilesPane({ workspace, localDaemon = false }: { workspace: Files
   const lang = b ? languageOf(b.path) : null;
   const lsp = lspStateOf(f, b?.lsp?.group);
   const canSetUp = localDaemon && !workspace.host;
+  const setupNeeded = canSetUp && lsp?.phase === "ended" && /no language-servers plugin|plugins are off/i.test(lsp.reason);
+  const retry = !setupNeeded && lsp?.phase === "ended" ? lang?.name : undefined;
+  const hasFile = !!b;
+  useEffect(() => {
+    onFileTools(hasFile ? { retry } : null);
+    return () => onFileTools(null);
+  }, [hasFile, retry, onFileTools]);
+  useEffect(() => onAppCommand("files-retry-lsp", () => {
+    if (retry && b?.lsp) restartLsp(f, b.lsp.group);
+  }), [retry, f, b]);
   useEffect(() => {
     // The user may have enabled code navigation while the pane was away.
     const group = b?.lsp?.group;
@@ -253,7 +277,10 @@ export function FilesPane({ workspace, localDaemon = false }: { workspace: Files
             </span>
             <UnsavedElsewhere f={f} />
             <span className="files-bar-tools">
-              {lang && <LspChip f={f} b={b} state={lsp} canSetUp={canSetUp} />}
+              <button type="button" className="files-icon-btn" aria-label="Find in the open file" data-tip="Find in the open file (⌘F)" onClick={find}>
+                <Search size={14} aria-hidden="true" />
+              </button>
+              {lang && <LspChip f={f} b={b} state={lsp} setupNeeded={setupNeeded} />}
               {b.diff && (
                 <span className="files-layout" role="radiogroup" aria-label="Diff layout">
                   <button role="radio" aria-checked={diffLayout() === "stacked"} aria-label="Stacked" data-tip="Stacked: what was removed shown above what replaced it" onClick={() => setDiffLayout("stacked")}>
@@ -311,7 +338,7 @@ export function FilesPane({ workspace, localDaemon = false }: { workspace: Files
   );
 }
 
-function LspChip({ f, b, state, canSetUp }: { f: Files; b: Buffer; canSetUp: boolean; state: ReturnType<typeof lspStateOf> }) {
+function LspChip({ f, b, state, setupNeeded }: { f: Files; b: Buffer; setupNeeded: boolean; state: ReturnType<typeof lspStateOf> }) {
   const lang = languageOf(b.path)?.name;
   if (!b.lsp) return <span className="files-lsp" data-tip="No language server knows this kind of file: highlighting only">{lang}</span>;
   if (!state || state.phase === "connecting")
@@ -320,17 +347,17 @@ function LspChip({ f, b, state, canSetUp }: { f: Files; b: Buffer; canSetUp: boo
         {lang} · starting…
       </span>
     );
-  if (state.phase === "ended" && canSetUp && /no language-servers plugin|plugins are off/i.test(state.reason))
+  if (setupNeeded)
     return (
       <button className="files-lsp" aria-label="Set up code navigation in local daemon settings"
         data-tip="Enable Code navigation in Local daemon settings." onClick={() => openSettings("runtime")}>
-        {lang} · Set up
+        <span className="files-lsp-prefix">{lang} · </span>Set up
       </button>
     );
   if (state.phase === "ended")
     return (
-      <button className="files-lsp" data-state="ended" data-tip={`${state.reason} Click to try again.`} onClick={() => restartLsp(f, b.lsp!.group)}>
-        {lang} · no language server
+      <button className="files-lsp" data-state="ended" aria-label={"Retry " + lang + " language server"} data-tip={`${state.reason} Click to try again.`} onClick={() => restartLsp(f, b.lsp!.group)}>
+        <span className="files-lsp-prefix">{lang} · </span>Retry
       </button>
     );
   return (

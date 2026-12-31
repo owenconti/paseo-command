@@ -643,6 +643,47 @@ test("edits made while a clean buffer is reloading are kept for a conflict decis
   }
 });
 
+test("Find in the open file works from the palette, file bar and keyboard in narrow panes", async t => {
+  const context = await newContext(browser);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(7500);
+  const { writes } = await openFilesTab(page);
+  const files = page.locator(".files-view");
+  const open = () => page.keyboard.press("Meta+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const item = palette.getByRole("option", { name: /^Find in the open file/ });
+  await open();
+  await palette.getByRole("combobox").fill("Find in the open file");
+  assert.equal(await item.count(), 0);
+  await page.keyboard.press("Escape");
+  await files.getByRole("radio", { name: "All files" }).click();
+  await files.locator(".files-tree").getByText("src", { exact: true }).click();
+  await files.locator(".files-tree").getByText("app.ts", { exact: true }).click();
+  await editor(page).waitFor();
+  await open();
+  await palette.getByRole("combobox").fill("Find in the open file");
+  await item.click();
+  const panel = files.locator(".cm-search");
+  const find = panel.getByRole("textbox", { name: "Find" });
+  await find.waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "search");
+  await find.pressSequentially("helper");
+  await find.press("Enter");
+  await files.locator(".cm-searchMatch-selected").first().waitFor();
+  await find.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  await files.getByRole("button", { name: "Find in the open file" }).click();
+  await find.waitFor();
+  await panel.getByRole("button", { name: "Close search" }).click();
+  await editor(page).focus();
+  await page.keyboard.press("Meta+f");
+  await find.waitFor();
+  const fit = await panel.evaluate(node => node.scrollWidth <= node.clientWidth);
+  assert.ok(fit);
+  assert.equal(writes.length, 0);
+});
+
 test("phone workspace switches between a full-width editor and conversation without destroying desktop splits", async t => {
   const context = await newContext(browser);
   t.after(() => context.close());
@@ -670,6 +711,10 @@ test("phone workspace switches between a full-width editor and conversation with
   await editor(page).waitFor();
   await files.locator(".files-side").waitFor({ state: "hidden" });
   assert.ok((await files.locator(".files-editor").boundingBox())!.width >= 375);
+  await files.getByRole("button", { name: "Find in the open file" }).click();
+  await files.locator(".cm-search [name=search]").waitFor();
+  assert.ok(await files.locator(".cm-search").evaluate(node => node.scrollWidth <= node.clientWidth));
+  await files.getByRole("button", { name: "Close search" }).click();
   await files.getByRole("button", { name: "Show the sidebar" }).click();
   await files.getByRole("button", { name: "Hide the sidebar" }).click();
   const strip = page.locator(".wt-pane:visible .wt-pane-head");

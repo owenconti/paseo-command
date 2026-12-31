@@ -740,6 +740,7 @@ function App() {
   const shownFork = useShownForkAnywhere();
   const forkLayout = useForkLayout();
   const filesWrap = useWrapSetting();
+  const [fileTools, setFileTools] = useState<{ retry?: string } | null>(null);
   const crewSideHidden = crewSide.hidden;
   const foldTarget = crewSide.foldTarget;
   // The selected agent (a Bot's lit tile stays selected while one of its workers is viewed), and the worker from the
@@ -2878,6 +2879,16 @@ function App() {
                 },
                 { id: "files-diff-split", group: "Navigate", page: tiledPage, label: "Show diffs side by side in Files", keywords: "files diff split side by side two columns layout base", run: () => void import("./code/store").then((m) => m.setDiffLayout("split")) },
                 { id: "files-diff-stacked", group: "Navigate", page: tiledPage, label: "Show diffs stacked in Files", keywords: "files diff stacked unified inline one column layout", run: () => void import("./code/store").then((m) => m.setDiffLayout("stacked")) },
+                ...(fileTools?.retry ? [{
+                  id: "files-retry-lsp", group: "Actions", page: tiledPage,
+                  label: "Retry " + fileTools.retry + " language server", keywords: "files lsp editor restart code navigation diagnostics definition",
+                  run: () => runAppCommand("files-retry-lsp"),
+                }] : []),
+                ...(fileTools ? [{
+                  id: "files-find", group: "Navigate", page: tiledPage, label: "Find in the open file",
+                  keys: [["⌘", "F"]], keywords: "files search text replace match editor regex",
+                  run: () => runAppCommand("files-find"),
+                }] : []),
                 { id: "files-go-to-file", group: "Navigate", page: tiledPage, label: "Go to file…", keys: [["⌘", "P"]], keywords: "files quick open find file path fuzzy jump", run: () => window.dispatchEvent(new CustomEvent("paseo:files-quick-open")) },
                 { id: "files-side-uncommitted", group: "Navigate", page: tiledPage, label: "Show the uncommitted changes in Files", keywords: "files diff changes uncommitted working tree head sidebar", run: filesSide("uncommitted") },
                 { id: "files-side-branch", group: "Navigate", page: tiledPage, label: "Show the branch’s changes in Files", keywords: "files diff changes branch base main committed sidebar", run: filesSide("branch") },
@@ -4510,6 +4521,7 @@ function App() {
                 <CrashBoundary label="the Files tab" className="crew-files beside">
                   <React.Suspense fallback={null}>
                     <FilesPane
+                      onFileTools={setFileTools}
                       localDaemon={runtime.managed}
                       key={`${githubWorkspace.host ?? ""}|${githubWorkspace.id}`}
                       workspace={{

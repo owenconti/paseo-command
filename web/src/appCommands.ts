@@ -7,6 +7,8 @@ export type AppCommand =
   | "command-palette"
   | "tools-files"
   | "files-sidebar"
+  | "files-find"
+  | "files-retry-lsp"
   | "crew-sidebar"
   | "tools-terminal"
   | "tools-browser"

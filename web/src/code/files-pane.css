@@ -27,7 +27,7 @@
   background: var(--fill-soft, var(--fill));
 }
 .files-side-modes button {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   padding: 4px 6px;
   border: 0;
@@ -273,6 +273,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+button.files-lsp { cursor: pointer; }
+button.files-lsp:hover { background: var(--fill); }
 .files-lsp[data-state="ready"]::before {
   content: "";
   display: inline-block;
@@ -350,6 +352,74 @@
 .files-editor > .cm-editor.cm-focused,
 .files-split-side > .cm-editor.cm-focused {
   outline: none;
+}
+/* Style CodeMirror's own find panel. Each half of a split has its own
+   available width, even when the surrounding window is wide. */
+.files-editor .cm-panels-top {
+  container: file-toolbar / inline-size;
+}
+.files-editor .cm-panels .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 40px 8px 10px;
+  background: var(--panel-2, var(--panel));
+  font: var(--fs-xs)/1.3 var(--font-sans);
+}
+.files-editor .cm-panel.cm-search :is(input, button, label) {
+  margin: 0;
+  font: inherit;
+}
+.files-editor .cm-panel.cm-search .cm-textfield,
+.files-editor .cm-panel.cm-search .cm-button {
+  min-height: 28px;
+  border: 1px solid var(--line-mid);
+  border-radius: var(--radius-sm);
+  background: var(--panel-raised);
+  color: var(--text);
+  padding: 4px 8px;
+}
+.files-editor .cm-panel.cm-search .cm-textfield {
+  flex: 0 1 215px;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-mono);
+}
+.files-editor .cm-panel.cm-search .cm-textfield:invalid { border-color: var(--red-text); }
+.files-editor .cm-panel.cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-inline: 3px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.files-editor .cm-panel.cm-search input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.files-editor .cm-panel.cm-search button[name="close"] {
+  top: 8px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: 18px;
+  color: var(--text-2);
+}
+.files-editor .cm-panel.cm-search button { cursor: pointer; }
+.files-editor .cm-panel.cm-search button:hover { background: var(--fill-strong); color: var(--text-strong); }
+.files-editor .cm-panel.cm-search :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.files-editor .cm-panel.cm-search br { flex-basis: 100%; height: 0; }
+@container file-toolbar (max-width: 535px) {
+  .files-editor .cm-panel.cm-search .cm-textfield { flex-basis: 100%; min-height: 32px; }
+  .files-editor .cm-panel.cm-search .cm-button { min-height: 32px; }
+  .files-editor .cm-panel.cm-search br { display: none; }
 }
 /* The split diff (split.ts): the base, read only, beside the file. */
 .files-split {
@@ -636,7 +706,9 @@
 .files-view[data-compact] .files-row { min-height: 38px; }
 .files-view[data-compact] .files-icon-btn { min-width: 34px; min-height: 34px; }
 .files-view[data-compact] .files-bar { flex-wrap: wrap; gap: 4px; padding: 3px 6px; }
-.files-view[data-compact] .files-path { min-width: min(35%, 144px); }
+.files-view[data-compact] .files-path { min-width: min(25%, 110px); }
+.files-view[data-compact] .files-lsp-prefix { display: none; }
+.files-view[data-compact] button.files-lsp { min-height: 32px; }
 .files-view[data-compact] .files-bar-tools { flex-wrap: wrap; max-width: 100%; margin-left: auto; }
 .files-view[data-compact] .files-lsp { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
 .files-return {

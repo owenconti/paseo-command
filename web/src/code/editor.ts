@@ -354,6 +354,11 @@ export function bufferState(text: string, parts: Parts, options: { vim: boolean;
       crosshairCursor(),
       highlightActiveLine(),
       highlightSelectionMatches(),
+      EditorState.phrases.of({
+        next: "Next", previous: "Previous", all: "Select all",
+        "match case": "Match case", regexp: "Regex", "by word": "Whole words",
+        replace: "Replace", "replace all": "Replace all", close: "Close search",
+      }),
       search({ top: true }),
       paneKeys,
       cursorHover,
