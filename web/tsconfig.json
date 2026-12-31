@@ -26,6 +26,7 @@
     "landing",
     "extensions",
     "../native/scripts/smoke.ts",
+    "../native/scripts/test-standalone.ts",
     "server",
     "vite.config.ts"
   ]
