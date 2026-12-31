@@ -11,6 +11,7 @@ priv struct Requests {
     kf_affected: kiteford.commands.Change
     kf_agent_operation: kiteford.commands.Agent
     kf_ancestry: Vec<kiteford.ancestry.Entry>
+    kf_archive_plan: Vec<kiteford.ancestry.Owner>
     kf_base_text: kiteford.files.Reverse
     kf_blocks: Vec<kiteford.transcript.Entry>
     kf_bot_roster: kiteford.bots.Roster

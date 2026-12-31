@@ -41,6 +41,21 @@ const label = (agent: AgentRecord | null | undefined, name: string) => {
   const v = agent?.labels?.[name];
   return typeof v === "string" ? v.trim() : "";
 };
+/** The displayed forest and the archive planner must agree on ownership.
+ * A child requested directly can serve as the root of its own archive scope. */
+export function agentForest(snapshot: AgentEntry[], serverId?: string, anchor?: string) {
+  return ancestry<{
+    roots: number[];
+    entries: { listed: boolean; child: boolean; working: boolean; sole: boolean; owner: number; depth: number }[];
+    hidden: string[];
+  }>(snapshot.map(({ agent }) => ({
+    id: agent.id,
+    parent: agent.id !== anchor && childAgent(agent, serverId) ? label(agent, "paseo.parent-agent-id") : "",
+    workspace: String(agent.workspaceId ?? ""), orchestrated: !!label(agent, ORCHESTRATED_LABEL),
+    status: String(agent.status ?? ""), created: atOf(agent.createdAt),
+  })));
+}
+
 /** A parent label can outlive its agent, or name one on another host. */
 function liveParent(
   agent: AgentRecord,
@@ -171,16 +186,7 @@ export function hostRows(input: {
     if (label(e.agent, FORK_LABEL) || backgroundHelperAgent(e.agent))
       byId.delete(id);
   const snapshot = [...byId.values()];
-  const tree = ancestry<{
-    roots: number[];
-    entries: { listed: boolean; child: boolean; working: boolean; sole: boolean; owner: number }[];
-    hidden: string[];
-  }>(snapshot.map(({ agent }) => ({
-    id: agent.id,
-    parent: childAgent(agent, input.serverId) ? label(agent, "paseo.parent-agent-id") : "",
-    workspace: String(agent.workspaceId ?? ""), orchestrated: !!label(agent, ORCHESTRATED_LABEL),
-    status: String(agent.status ?? ""), created: atOf(agent.createdAt),
-  })));
+  const tree = agentForest(snapshot, input.serverId);
   const entries = tree.roots.map(i => snapshot[i]);
   // Each listed agent's subagents, as the Paseo app's subagent dropdown
   // lists them (running and finished, until archived): its own provider

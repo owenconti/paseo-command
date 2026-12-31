@@ -1,0 +1,120 @@
+namespace kiteford.ancestry
+
+// A provider subagent lives inside one daemon agent. Only that agent can
+// be archived on the daemon. A finished provider entry is locally hidden.
+// Unknown states remain visible until their provider confirms completion.
+priv fn status_code(value: str) -> i32 {
+    if value.contains("running") || value.contains("starting") || value.contains("initializing") { return 1 }
+    match value {
+        "completed" | "failed" | "canceled" => 2
+        "idle" | "error" => 3
+        _ => 0
+    }
+}
+
+@export("kf_subagent_state")
+pub fn subagent_state(input: [u8]) -> i32 {
+    status_code(std.text.from_utf8_slice(input) ?? "")
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Owner {
+    id: str
+    parent: str = ""
+    depth: u64 = 0
+    status: str = ""
+    providers: Vec<str> = []
+    unavailable: bool = false
+}
+
+@derive(std.Json)
+pub struct Retained {
+    index: u64
+    provider: bool
+    reason: str
+}
+
+@derive(std.Json)
+pub struct Plan {
+    archive: Vec<u64> = []
+    dismiss: Vec<u64> = []
+    keep: Vec<Retained> = []
+}
+
+priv const RUNNING: str = "a subagent of it is running"
+priv const UNKNOWN: str = "a subagent’s status could not be confirmed"
+
+// Slot zero is the selected conversation. Every other owner is a hidden
+// descendant from the same forest the crew list displays. Only IDs,
+// depths and states cross this boundary. Keep names and content in the SDK.
+pub fn archive(owners: Vec<Owner>) -> Plan {
+    let result = Plan {}
+    let order: Vec<u64> = []
+    let slots = Map.new<str, u64>()
+    let protected_by = Vec.filled<str>(owners.len(), "")
+    let item = 0u64
+    for i in 0..owners.len() {
+        let owner = owners[i]
+        slots.insert(owner.id.clone(), i)
+        if i != 0 { order.push(i) }
+        if owner.unavailable { protected_by[i] = UNKNOWN }
+        for status in owner.providers {
+            let code = status_code(status)
+            if code == 2 { result.dismiss.push(item) }
+            else {
+                result.keep.push(Retained { index: item, provider: true, reason: status.clone() })
+                protected_by[i] = if code == 1 { RUNNING } else { UNKNOWN }
+            }
+            item += 1
+        }
+    }
+    // Visit children before parents. A running or unconfirmed branch marks
+    // each ancestor exactly once per edge, even for a very deep agent tree.
+    order.sort_by { a, b =>
+        if owners[a].depth == owners[b].depth { a.cmp(b) }
+        else { owners[b].depth.cmp(owners[a].depth) }
+    }
+    for i in order {
+        let owner = owners[i]
+        let code = status_code(owner.status)
+        let reason = if code == 3 { protected_by[i].clone() } else { owner.status.clone() }
+        if code == 3 && reason.is_empty() {
+            result.archive.push(i)
+        } else {
+            result.keep.push(Retained { index: i, provider: false, reason })
+            let parent = slots.get(owner.parent) ?? 0
+            if parent != 0 {
+                let running = code == 1 || protected_by[i] == RUNNING
+                if running || protected_by[parent].is_empty() {
+                    protected_by[parent] = if running { RUNNING } else { UNKNOWN }
+                }
+            }
+        }
+    }
+    result
+}
+
+@export("kf_archive_plan")
+pub fn archive_plan(input: [u8], mut output: [u8]) -> i32 {
+    let owners = kiteford.read<Vec<Owner>>(input) ?? { return 0 }
+    kiteford.reply(archive(owners), mut output)
+}
+
+test "daemon children go deepest first and a busy provider protects all its owners" {
+    let owners: Vec<Owner> = [
+        Owner { id: "root", status: "idle", providers: ["completed", "running"] },
+        Owner { id: "a", parent: "root", status: "idle", depth: 1 },
+        Owner { id: "b", parent: "a", status: "error", depth: 2, providers: ["running", "failed"] },
+        Owner { id: "c", parent: "root", status: "idle", depth: 1 },
+    ]
+    let a = archive(owners)
+    assert a.archive.len() == 1 && a.archive[0] == 3
+    assert a.dismiss.len() == 2 && a.dismiss[0] == 0 && a.dismiss[1] == 3
+    assert a.keep.len() == 4 && a.keep[2].reason == RUNNING && a.keep[3].index == 1
+    owners[2].providers = ["canceled"]
+    let b = archive(owners)
+    assert b.archive.len() == 3 && b.archive[0] == 2 && b.archive[1] == 1 && b.archive[2] == 3
+    owners[2].unavailable = true
+    let c = archive(owners)
+    assert c.archive.len() == 1 && c.keep[1].reason == UNKNOWN
+}

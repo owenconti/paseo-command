@@ -14,6 +14,7 @@
  * only replaces an older one (by the daemon's `updatedAt`), and a listing only
  * drops a held record that arrived before the listing was requested.
  */
+import { subagentState } from "../../.blood/engine";
 import { fieldOf, isRecord } from "./client";
 
 /** A provider subagent as the daemon reports it (read defensively). */
@@ -76,7 +77,7 @@ export function subagentOf(value: unknown): SubagentRecord | undefined {
 }
 
 export const runningSubagent = (s: { status?: unknown }) =>
-  /running|starting|initializing/.test(text(s.status));
+  subagentState(text(s.status)) === 1;
 /**
  * Whether the Paseo app's "Archive finished subagents" takes it
  * (`isFinishedSubagent`): a provider subagent that completed, failed or was
@@ -86,9 +87,7 @@ export const finishedSubagent = (s: {
   status?: unknown;
   source: "provider" | "agent";
 }) =>
-  s.source === "agent"
-    ? /^(idle|error)$/.test(text(s.status))
-    : /^(completed|failed|canceled)$/.test(text(s.status));
+  subagentState(text(s.status)) === (s.source === "agent" ? 3 : 2);
 
 /** A provider subagent, as its parent's row carries it. */
 export function subagentRow(s: SubagentRecord): SubagentRow {

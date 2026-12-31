@@ -10,7 +10,7 @@
  *   daemon keeps it until the parent goes, and the Paseo app only hides it
  *   from its own dropdown (`hideFromTrack`). This app hides it the same way,
  *   in a small file in its data directory (`archived-subagents.json`), so
- *   the browser, the native app and `npm run subagents:archive` agree, and a
+ *   the browser and native app agree, and a
  *   reload keeps it hidden. A hidden one that runs again shows again, as in
  *   the Paseo app.
  *
@@ -27,13 +27,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { archivePlan } from "../.blood/engine";
 import { FORK_LABEL } from "../src/forks/types";
 import type { AgentRecord } from "./live/client";
 import {
   archivedAgent,
   backgroundHelperAgent,
   backgroundHelperSubagent,
-  childAgent,
+  agentForest,
   rootAgent,
   unarchivedAgents,
 } from "./live/hostRows";
@@ -200,97 +201,67 @@ const parentOf = (a: AgentRecord) => text(a.labels?.["paseo.parent-agent-id"]);
  * descendant is its own agent and is left alone. Provider subagents already
  * hidden are skipped.
  */
-export function planArchive(input: {
+type ArchiveInput = {
   parent: string;
-  /** The host's unarchived agents. */
   agents: AgentRecord[];
   provider: (agentId: string) => SubagentRecord[];
   hidden?: (s: SubagentRecord) => boolean;
   serverId?: string;
-}): Plan {
+  unavailable?: ReadonlySet<string>;
+};
+type Owner = { id: string; depth: number; candidate?: Candidate };
+
+function archiveScope({ parent, agents, serverId }: Pick<ArchiveInput, "parent" | "agents" | "serverId">) {
   const byId = new Map<string, AgentEntry>();
-  for (const a of input.agents)
-    // A reply fork's helper is the panel's own, closed or reopened there;
-    // short-lived background metadata helpers manage their own lifecycle.
-    if (
-      a?.id &&
-      !archivedAgent(a) &&
-      !a.labels?.[FORK_LABEL] &&
-      !backgroundHelperAgent(a)
-    )
+  for (const a of agents) {
+    if (a?.id && !archivedAgent(a) && !a.labels?.[FORK_LABEL] && !backgroundHelperAgent(a))
       byId.set(a.id, { agent: a });
-  // Hidden descendants: every agent whose parents up to `parent` are hidden.
-  const depth = new Map<string, number>();
-  const depthOf = (a: AgentRecord): number => {
-    const known = depth.get(a.id);
-    if (known !== undefined) return known;
-    depth.set(a.id, -1);
-    let d = -1;
-    if (
-      childAgent(a, input.serverId) &&
-      !rootAgent(a, byId, input.serverId) &&
-      a.id !== input.parent
-    ) {
-      const up = parentOf(a);
-      if (up === input.parent) d = 1;
-      else {
-        const p = byId.get(up)?.agent;
-        const pd = p ? depthOf(p) : -1;
-        d = pd > 0 ? pd + 1 : -1;
-      }
-    }
-    depth.set(a.id, d);
-    return d;
-  };
-  const hiddenKids = [...byId.values()]
-    .map((e) => e.agent)
-    .filter((a) => depthOf(a) > 0);
-  const owners = [input.parent, ...hiddenKids.map((a) => a.id)];
-  const provider = new Map(
-    owners.map((id) => [
-      id,
-      input
-        .provider(id)
-        .filter((s) => !input.hidden?.(s) && !backgroundHelperSubagent(s)),
-    ]),
-  );
-  // Whether anything under a hidden child (at any depth) is running.
-  const kidsOf = (id: string) => hiddenKids.filter((a) => parentOf(a) === id);
-  const busy = (id: string, seen = new Set<string>()): boolean => {
-    if (seen.has(id)) return false;
-    seen.add(id);
-    return (
-      (provider.get(id) ?? []).some(runningSubagent) ||
-      kidsOf(id).some((k) => runningSubagent(k) || busy(k.id, seen))
-    );
-  };
-  const plan: Plan = { archive: [], dismiss: [], keep: [] };
-  for (const owner of owners)
-    for (const s of provider.get(owner) ?? []) {
-      const c: Candidate = {
-        id: s.id,
-        owner,
-        name: text(s.description) || text(s.title) || "Subagent",
-        status: text(s.status) || "running",
-        source: "provider",
-      };
-      if (finishedSubagent(c)) plan.dismiss.push(c);
-      else plan.keep.push({ ...c, reason: c.status });
-    }
-  for (const a of hiddenKids.sort((x, y) => depthOf(y) - depthOf(x))) {
-    const c: Candidate = {
-      id: a.id,
-      owner: parentOf(a),
-      name: text(a.title) || "Subagent",
-      status: text(a.status),
-      source: "agent",
-    };
-    if (!finishedSubagent(c)) plan.keep.push({ ...c, reason: c.status });
-    else if (busy(a.id))
-      plan.keep.push({ ...c, reason: "a subagent of it is running" });
-    else plan.archive.push(c);
   }
-  return plan;
+  const owners: Owner[] = [{ id: parent, depth: 0 }];
+  const snapshot = [...byId.values()];
+  const root = snapshot.findIndex(row => row.agent.id === parent);
+  if (root >= 0) {
+    const tree = agentForest(snapshot, serverId, parent);
+    tree.entries.forEach((row, index) => {
+      if (row.owner !== root || row.listed) return;
+      const a = snapshot[index].agent;
+      owners.push({ id: a.id, depth: row.depth, candidate: {
+        id: a.id, owner: parentOf(a), source: "agent", name: text(a.title) || "Subagent", status: text(a.status),
+      } });
+    });
+  }
+  return { byId, owners };
+}
+
+function planner(owners: Owner[], input: Pick<ArchiveInput, "provider" | "hidden" | "unavailable">): Plan {
+  const providers: Candidate[] = [];
+  const result = archivePlan<{
+    archive: number[];
+    dismiss: number[];
+    keep: { index: number; provider: boolean; reason: string }[];
+  }>(owners.map(({ id, depth, candidate }) => ({
+    id, depth, parent: candidate?.owner, status: candidate?.status,
+    unavailable: input.unavailable?.has(id),
+    providers: input.provider(id)
+      .filter(s => !input.hidden?.(s) && !backgroundHelperSubagent(s))
+      .map(s => {
+        const status = text(s.status) || "running";
+        providers.push({ id: s.id, owner: id, name: text(s.description) || text(s.title) || "Subagent", status, source: "provider" });
+        return status;
+      }),
+  })));
+  return {
+    archive: result.archive.map(i => owners[i].candidate!),
+    dismiss: result.dismiss.map(i => providers[i]),
+    keep: result.keep.map(({ index, provider, reason }) => ({
+      ...(provider ? providers[index] : owners[index].candidate!), reason,
+    })),
+  };
+}
+
+/** Pure preview using the same plan as the SDK action below. */
+export function planArchive(input: ArchiveInput): Plan {
+  return planner(archiveScope(input).owners, input);
 }
 
 // ── Archiving ──────────────────────────────────────────────────────────────
@@ -366,16 +337,11 @@ export async function archiveFinishedSubagents(input: {
   }
   const serverId = client.getLastServerInfoMessage?.()?.serverId ?? undefined;
   // Provider subagents of the parent and of its hidden daemon subagents.
-  const shape = planArchive({ parent, agents, provider: () => [], serverId });
-  const owners = [
-    parent,
-    ...[...shape.archive, ...shape.keep]
-      .filter((c) => c.source === "agent")
-      .map((c) => c.id),
-  ];
+  const { owners, byId } = archiveScope({ parent, agents, serverId });
+  const unavailable = new Set<string>();
   const listed = new Map<string, SubagentRecord[]>();
   if (typeof client.listProviderSubagents === "function")
-    for (const id of owners) {
+    for (const { id } of owners) {
       const r = await bounded(
         client.listProviderSubagents(id, { timeout: ms }),
         ms,
@@ -383,6 +349,7 @@ export async function archiveFinishedSubagents(input: {
       );
       if (r?.error) {
         if (id === parent) throw new Error(r.error);
+        unavailable.add(id);
         continue;
       }
       listed.set(
@@ -392,13 +359,11 @@ export async function archiveFinishedSubagents(input: {
           .filter((s): s is SubagentRecord => !!s && s.parentAgentId === id),
       );
     }
-  const plan = planArchive({
-    parent,
-    agents,
+  const plan = planner(owners, {
+    unavailable,
     provider: (id) => listed.get(id) ?? [],
     hidden: (s) =>
       !runningSubagent(s) && store.has(host, s.parentAgentId, s.id),
-    serverId,
   });
   if (input.only) {
     const only = input.only;
@@ -418,32 +383,42 @@ export async function archiveFinishedSubagents(input: {
     report.archived = plan.archive;
     return report;
   }
-  // Children that started again keep every ancestor of theirs too.
-  const up = new Map(agents.map((a) => [a.id, parentOf(a)]));
-  const startedAgain = new Set<string>();
-  const above = (id: string, ancestor: string) => {
-    for (let at = up.get(id), n = 0; at && n < 100; at = up.get(at), n++)
-      if (at === ancestor) return true;
-    return false;
+  // A late start, a move or a failed check protects the entire branch.
+  // Each ancestor is marked once, without an arbitrary depth limit.
+  const protectedBy = new Map<string, string>();
+  const preserve = (id: string, reason: string) => {
+    let at = byId.get(id)?.agent;
+    while (at) {
+      const up = parentOf(at);
+      if (!up || up === parent || protectedBy.has(up)) break;
+      protectedBy.set(up, reason);
+      at = byId.get(up)?.agent;
+    }
   };
   for (const c of plan.archive) {
     try {
-      if ([...startedAgain].some((id) => above(id, c.id))) {
-        report.skipped.push({ ...c, reason: "a subagent of it is running" });
-        startedAgain.add(c.id);
+      const reason = protectedBy.get(c.id);
+      if (reason) {
+        report.skipped.push({ ...c, reason });
         continue;
       }
       // Read it again now: never archive one that started running again.
       const now = (await bounded(client.fetchAgent(c.id), ms, "The daemon"))
         ?.agent;
       if (!now || archivedAgent(now)) continue;
+      if (now.id !== c.id || parentOf(now) !== c.owner || rootAgent(now, byId, serverId) ||
+          backgroundHelperAgent(now) || now.labels?.[FORK_LABEL]) {
+        report.skipped.push({ ...c, reason: "its workspace or parent changed" });
+        preserve(c.id, "a subagent changed while archiving");
+        continue;
+      }
       if (!finishedSubagent({ status: now.status, source: "agent" })) {
         report.skipped.push({
           ...c,
           status: text(now.status),
           reason: text(now.status),
         });
-        startedAgain.add(c.id);
+        preserve(c.id, "a subagent of it is running");
         continue;
       }
       const r = await bounded(client.archiveAgent(c.id), ms, "The daemon");
@@ -451,6 +426,7 @@ export async function archiveFinishedSubagents(input: {
       if (refused) throw new Error(String(refused));
       report.archived.push(c);
     } catch (error) {
+      preserve(c.id, "a subagent could not be archived");
       report.failed.push({
         ...c,
         error: error instanceof Error ? error.message : String(error),

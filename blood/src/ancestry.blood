@@ -20,6 +20,7 @@ pub struct Placement {
     working: bool = false
     sole: bool = false
     owner: u64
+    depth: u64 = 0
 }
 
 @derive(std.Json, std.JsonSchema)
@@ -91,7 +92,7 @@ pub fn group(rows: Vec<Entry>) -> Forest {
         let row = rows[i]
         // Mark all ancestors busy. Stop where an earlier walk already
         // propagated its state to the rest of the path.
-        if row.status.contains("running") || row.status.contains("starting") {
+        if status_code(row.status) == 1 {
             let at = links[i]
             while at < n && !model.entries[at].working {
                 model.entries[at].working = true
@@ -108,12 +109,16 @@ pub fn group(rows: Vec<Entry>) -> Forest {
             // Compress the path to the closest visible ancestor. Each hidden
             // agent remains individually addressable in the subagent tree.
             let at = i
-            while at < n && model.entries[at].owner == n { at = links[at] }
+            let depth = 0u64
+            while at < n && model.entries[at].owner == n { depth += 1; at = links[at] }
             if at >= n { continue }
             let owner = model.entries[at].owner
+            depth += model.entries[at].depth
             at = i
             while at < n && model.entries[at].owner == n {
                 model.entries[at].owner = owner
+                model.entries[at].depth = depth
+                depth -= 1
                 at = links[at]
             }
         }
