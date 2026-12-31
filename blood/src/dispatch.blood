@@ -2,7 +2,7 @@ namespace kiteford.dispatch
 
 // Shape of the public dispatch request. Prompt text, API keys and attachments
 // stay on their host. These fields are the only inputs to routing decisions.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Form {
     @std.Json(omit_empty) host: str = ""
     @std.Json(omit_empty) projectId: str = ""
@@ -18,7 +18,7 @@ pub struct Form {
     @std.Json(omit_empty) bot: str = ""
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Draft {
     form: Form
     worktree: bool
@@ -56,7 +56,7 @@ pub fn draft(input: [u8], mut output: [u8]) -> i32 {
     kiteford.reply(prepare(move request), mut output)
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Choice {
     provider: str
     model: str = ""
@@ -82,10 +82,10 @@ pub fn provider_choice(input: [u8], mut output: [u8]) -> i32 {
     kiteford.reply(resolve(request.provider, request.model), mut output)
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Location { id: str, cwd: str }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Registry {
     form: Form
     projects: Vec<Location>
@@ -93,7 +93,7 @@ pub struct Registry {
     available: Vec<str>
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Workspace {
     kind: str
     @std.Json(omit_empty) workspaceId: str = ""
@@ -105,7 +105,7 @@ pub struct Workspace {
     @std.Json(omit_empty) head: str = ""
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Plan {
     workspace: Workspace
     provider: str = ""
@@ -223,10 +223,10 @@ test "identifier, option and ref grammars stay distinct" {
 
 // SDK vocabulary for a new checkout. Checkout by pull request always carries
 // the forge descriptor, even when the user entered only a PR number.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 priv struct PullRequest { kind: str = "change_request", forge: str = "github", number: i64 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 priv struct Source {
     kind: str
     @std.Json(omit_empty) path: str = ""

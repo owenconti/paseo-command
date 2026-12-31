@@ -2,14 +2,14 @@ namespace kiteford.layout
 
 // Panes in visual order plus named edges keep the reducer iterative. A split
 // can be collapsed without touching the IDs of any surviving native views.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Pane {
     id: str
     active: str
     tabs: Vec<str>
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Split {
     id: str
     dir: str
@@ -18,7 +18,7 @@ pub struct Split {
     b: str
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Tree {
     root: str
     focus: str
@@ -27,7 +27,7 @@ pub struct Tree {
     closed: Vec<str>
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Action {
     op: str
     tab: str = ""
@@ -40,8 +40,8 @@ pub struct Action {
     keep: Vec<str> = []
 }
 
-@derive(std.Json)
-priv struct Request { tree: Tree, action: Action }
+@derive(std.Json, std.JsonSchema)
+pub struct Request { tree: Tree, action: Action }
 
 @export("kf_ratio")
 pub fn ratio_value(ratio: f64) -> f64 { clamp_ratio(ratio) }

@@ -1,3 +1,4 @@
+import { day } from "../../.blood/engine";
 /** The Activity feed's rows: which items a filter shows, their day groups, and the words for what happened. */
 import type { ActivityItem, ActivitySource } from "./types";
 
@@ -16,14 +17,9 @@ export type DayGroup = "Today" | "Yesterday" | "This week" | "Older";
 
 /** An item's day group, by local days from `now`: today, yesterday, the six days before, else older. */
 export function dayGroup(at: string, now: Date): DayGroup {
-  const t = Date.parse(at);
-  if (!Number.isFinite(t)) return "Older";
-  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  if (t >= midnight) return "Today";
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
-  if (t >= yesterday) return "Yesterday";
-  const week = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7).getTime();
-  return t >= week ? "This week" : "Older";
+  const boundary = (ago: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago).getTime();
+  return (["Today", "Yesterday", "This week", "Older"] as const)[day(Date.parse(at), boundary(0), boundary(1), boundary(7))];
+
 }
 
 /** The items in their day groups, in order (the items are newest first). */

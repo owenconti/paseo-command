@@ -13,7 +13,7 @@ pub fn bot_id(input: [u8]) -> bool {
 
 // No transcripts, absolute paths or tool payloads enter this model. The
 // caller materializes only the returned indices into a bot's context.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Worker {
     host: str
     project: str
@@ -25,10 +25,10 @@ pub struct Worker {
     unread: bool
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Target { host: str, project: str, online: bool }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Roster {
     home: str
     host: str
@@ -38,11 +38,11 @@ pub struct Roster {
     targets: Vec<Target>
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Session { index: u64, status: str }
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Route { index: u64, server: str, count: u64 }
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Report {
     total: u64 = 0
     multi: bool = false

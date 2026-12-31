@@ -4,7 +4,7 @@ namespace kiteford.history
 // never crosses the ABI. Only sequence numbers and version metadata do.
 // Covered ranges and absence certificates have different jobs: a gap does
 // not mean a deletion, and a late page cannot resurrect a deleted message.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Window {
     ranges: Vec<Vec<i64>> = []
     certified: Vec<Vec<i64>> = []
@@ -14,7 +14,7 @@ pub struct Window {
     start: bool = false
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Page {
     from: i64
     to: i64
@@ -28,15 +28,15 @@ pub struct Page {
     positions: Vec<i64> = []
 }
 
-@derive(std.Json)
-priv struct Input { window: Window, page: Page }
+@derive(std.Json, std.JsonSchema)
+pub struct Input { window: Window, page: Page }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct ResultPage { window: Window, absent: Vec<i64> }
 
 // Every read was issued against a generation. Unavailable is a side condition,
 // never a rewind. Once retired, an epoch cannot return, even on a pushed reset.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Epoch {
     named: bool
     same: bool

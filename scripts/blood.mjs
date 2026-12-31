@@ -22,6 +22,32 @@ function run(...args) {
   if (status !== 0) process.exit(status ?? 1);
 }
 
+// Compile-time only. JSON schema comes from the very same records the
+// guest decodes. This covers defaulted fields, nested arrays and Options
+// without a second handwritten catalog of TypeScript request shapes.
+function requestTypes() {
+  const tool = join(target, "contracts");
+  run("build", "kiteford.contracts.main", "--dev", "-o", tool);
+  const result = spawnSync(tool, [], { cwd, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+  if (result.error || result.status !== 0) throw result.error ?? new Error(result.stderr);
+  const { properties } = JSON.parse(result.stdout);
+  return new Map(Object.entries(properties));
+}
+function typeOf(schema) {
+  if (Array.isArray(schema.type)) return schema.type.map(type => typeOf({ ...schema, type })).join(" | ");
+  switch (schema.type) {
+    case "integer": case "number": return "number";
+    case "string": case "boolean": case "null": return schema.type;
+    case "array": return "ReadonlyArray<" + typeOf(schema.items) + ">";
+    case "object": {
+      const fields = Object.entries(schema.properties ?? {}).map(([key, field]) =>
+        JSON.stringify(key) + (schema.required?.includes(key) ? "" : "?") + ": " + typeOf(field));
+      return "{ " + fields.join("; ") + " }";
+    }
+    default: throw new Error("Unsupported Blood schema " + JSON.stringify(schema));
+  }
+}
+
 const action = process.argv[2] || "build";
 if (action === "test") {
   run("test", ...process.argv.slice(3));
@@ -31,6 +57,7 @@ if (action === "test") {
 } else if (action === "build") {
   mkdirSync(target, { recursive: true });
   mkdirSync(generated, { recursive: true });
+  const requests = requestTypes();
   // Xcode's clang doesn't include WebAssembly. Prefer Homebrew LLVM on Mac.
   if (process.platform === "darwin") {
     env.BLOOD_CC ||= bin("clang", ["/opt/homebrew/opt/llvm/bin/clang", "/usr/local/opt/llvm/bin/clang"]);
@@ -54,23 +81,35 @@ if (action === "test") {
     const name = symbol.slice(3).replace(/_(\w)/g, (_, c) => c.toUpperCase());
     const prefix = "export const " + name + " = ";
     const fn = JSON.stringify(symbol);
+    const cast = expression => {
+      if (type === "bool") return "!!" + expression;
+      if (type === "uint32_t") return expression + " >>> 0";
+      if (type === "int32_t" || type === "double") return expression;
+      throw new Error("Unsupported result for " + symbol);
+    };
     if (args === slice + ", uint8_t *output_ptr, size_t output_len" && type === "int32_t") {
-      lines.push(prefix + '<T>(request: unknown): T => runtime.query<T>(' + fn + ', request);');
+      const schema = requests.get(symbol);
+      if (!schema) throw new Error("Declare the request for " + symbol + " in contracts.blood");
+      requests.delete(symbol);
+      lines.push(prefix + "<T>(request: " + typeOf(schema) + "): T => runtime.query<T>(" + fn + ", request);");
     } else if (args === slice) {
-      lines.push(prefix + '(input: string) => ' + (type === "bool" ? "!!" : "") + 'runtime.text(' + fn + ', input);');
+      lines.push(prefix + '(input: string) => ' + cast('runtime.text(' + fn + ', input)') + ';');
     } else {
-      if (!["bool", "int32_t", "uint32_t", "double"].includes(type)) throw new Error("Unsupported result for " + symbol);
       const params = args === "void" ? [] : args.split(", ").map(arg => {
         const [, kind, key] = /^(bool|int32_t|uint32_t|double) (\w+)$/.exec(arg) ?? [];
         if (!key) throw new Error("Unsupported Blood argument " + arg + " in " + symbol);
         return [key, kind === "bool" ? "boolean" : "number"];
       });
-      const signature = params.map(([key, t]) => key + ": " + t).join(", ");
-      const values = params.map(([key, t]) => t === "boolean" ? "+" + key : key);
-      lines.push(prefix + '(' + signature + ') => ' + (type === "bool" ? "!!" : "") +
-        'runtime.scalar(' + [fn, ...values].join(", ") + ')' + (type === "uint32_t" ? " >>> 0" : "") + ';');
+      // Consecutive boolean parameters look identical at a JS call site.
+      // Keep their names on the host while preserving the scalar Wasm ABI.
+      const named = params.filter(([, t]) => t === "boolean").length > 1;
+      const fields = params.map(([key, t]) => key + ": " + t).join(", ");
+      const signature = named ? "args: { " + fields + " }" : fields;
+      const values = params.map(([key, t]) => (t === "boolean" ? "+" : "") + (named ? "args." : "") + key);
+      lines.push(prefix + "(" + signature + ") => " + cast("runtime.scalar(" + [fn, ...values].join(", ") + ")") + ";");
     }
   }
+  if (requests.size) throw new Error("No Blood exports for " + [...requests.keys()]);
   if (names.size || lines.length === 3) throw new Error("Incomplete Blood bindings " + [...names]);
   const out = join(generated, "engine.ts");
   const source = lines.join("\n") + "\n";

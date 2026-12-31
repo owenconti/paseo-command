@@ -1,0 +1,48 @@
+namespace kiteford.contracts
+
+// Build-time catalog of structured requests. The same std.JsonSchema derives
+// that describe the accepted fields supply the checked TypeScript bindings.
+// This executable is not linked into the browser or the packaged server.
+@derive(std.JsonSchema)
+priv struct Requests {
+    kf_activity: kiteford.activity.Feed
+    kf_affected: kiteford.commands.Change
+    kf_agent_operation: kiteford.commands.Agent
+    kf_ancestry: Vec<kiteford.ancestry.Entry>
+    kf_bot_roster: kiteford.bots.Roster
+    kf_checks: Vec<str>
+    kf_checkouts: kiteford.projects.Directory
+    kf_crew: kiteford.crew.Fleet
+    kf_diff: kiteford.diff.Patch
+    kf_dispatch: kiteford.dispatch.Registry
+    kf_draft: kiteford.dispatch.Draft
+    kf_epoch: kiteford.history.Epoch
+    kf_groups: kiteford.crew.View
+    kf_history: kiteford.history.Input
+    kf_host_health: kiteford.live.Health
+    kf_inbox: Vec<kiteford.crew.Task>
+    kf_layout: kiteford.layout.Request
+    kf_navigate: kiteford.application.Step
+    kf_notification: kiteford.attention.Event
+    kf_pages: kiteford.application.Capabilities
+    kf_patch: kiteford.live.Patch
+    kf_provider_choice: kiteford.dispatch.Choice
+    kf_queue_claim: kiteford.delivery.Request
+    kf_queue_next: kiteford.delivery.Pass
+    kf_rank: kiteford.palette.Search
+    kf_read_changes: kiteford.live.Read
+    kf_retention: kiteford.attention.Retention
+    kf_review: kiteford.review.Pull
+    kf_runtime_plan: kiteford.runtime.Probe
+    kf_scope: kiteford.projects.Links
+    kf_screen: kiteford.application.Surface
+    kf_settle: kiteford.delivery.Receipt
+    kf_snapshot_policy: kiteford.live.Snapshot
+    kf_workspace_source: kiteford.dispatch.Workspace
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out(Requests.json_schema().encode())?
+    }
+}

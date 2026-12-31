@@ -1,0 +1,82 @@
+namespace kiteford.activity
+
+// Apply pending writes in issue order. The original feed stays immutable so
+// a rejected request can disappear without rolling back other in-flight work.
+@derive(std.Json, std.JsonSchema)
+pub struct Item { key: str, github: bool, unread: bool }
+@derive(std.Json, std.JsonSchema)
+pub struct Write { name: str, keys: Vec<str> }
+@derive(std.Json, std.JsonSchema)
+pub struct Feed { items: Vec<Item>, writes: Vec<Write> }
+@derive(std.Json, std.JsonSchema)
+pub struct Overlay { states: Vec<i32> = [], github: u64 = 0, linear: u64 = 0 }
+
+priv fn after(state: i32, github: bool, change: str) -> i32 {
+    if state < 0 || change == "done" { return -1 }
+    if change == "read" { return 0 }
+    if change == "unread" && !github { return 1 }
+    state
+}
+
+pub fn overlay(feed: Feed) -> Overlay {
+    let out = Overlay {}
+    let index = Map.new<str, u64>()
+    for i in 0..feed.items.len() {
+        index.insert(feed.items[i].key.clone(), i)
+        out.states.push(if feed.items[i].unread { 1 } else { 0 })
+    }
+    for write in feed.writes {
+        for key in write.keys {
+            if index.get_view(key) is .Some(i) {
+                let value = after(out.states[i], feed.items[i].github, write.name)
+                out.states[i] = value
+            }
+        }
+    }
+    for i in 0..out.states.len() {
+        if out.states[i] <= 0 { continue }
+        if feed.items[i].github { out.github += 1 } else { out.linear += 1 }
+    }
+    out
+}
+
+@export("kf_activity")
+pub fn activity(input: [u8], mut output: [u8]) -> i32 {
+    let feed = kiteford.read<Feed>(input) ?? { return 0 }
+    kiteford.reply(overlay(feed), mut output)
+}
+
+// The host supplies local calendar boundaries so daylight saving time is
+// handled by the operating system. Invalid timestamps are grouped as older.
+@export("kf_day")
+pub fn day(at: f64, today: f64, yesterday: f64, week: f64) -> i32 {
+    if !std.f64.is_finite(at) { return 3 }
+    if at >= today { 0 } else if at >= yesterday { 1 } else if at >= week { 2 } else { 3 }
+}
+
+@export("kf_activity_action")
+priv fn activity_action(action: i32, github: bool, unread: bool) -> bool {
+    match action {
+        0 => unread
+        1 => !github && !unread
+        2 => true
+        _ => false
+    }
+}
+
+test "done stays gone through a late mark and GitHub cannot be marked unread" {
+    let view = overlay(Feed {
+        items: [
+            Item { key: "g", github: true, unread: true },
+            Item { key: "l", github: false, unread: false },
+            Item { key: "x", github: false, unread: true },
+        ],
+        writes: [
+            Write { name: "read", keys: ["g"] },
+            Write { name: "done", keys: ["x"] },
+            Write { name: "unread", keys: ["l", "g", "x", "missing"] },
+        ],
+    })
+    assert view.states[0] == 0 && view.states[1] == 1 && view.states[2] == -1
+    assert view.github == 0 && view.linear == 1
+}

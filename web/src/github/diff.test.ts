@@ -119,3 +119,22 @@ test("lines are numbered in the old and new files", () => {
   );
   assert.deepEqual(diffStats(parseUnifiedDiff(DIFF).files), { files: 6, additions: 5, deletions: 5 });
 });
+
+test("multiple plain patches, CRLF and misplaced metadata keep the right file boundaries", () => {
+  const text = "--- a/one\tbefore\r\n+++ b/one\tafter\r\n@@ -1 +1 @@\r\n--- old\r\n+++ new\r\n" +
+    "--- a/second\r\n+++ b/second\r\n@@ -8,0 +9 @@\r\n+🐝\r\n";
+  const result = parseUnifiedDiff(text);
+  assert.deepEqual(result.files.map(file => file.path), ["one", "second"]);
+  assert.deepEqual(result.files[0].hunks[0].lines.slice(1).map(l => l.content), ["-- old", "++ new"]);
+  assert.equal(result.files[1].hunks[0].lines[1].content, "🐝");
+});
+
+test("malformed and ambiguous path headers stay bounded, and identical paths remain intact", () => {
+  const file = parseUnifiedDiff("diff --git a/a b/path b/a b/path\nBinary files x and y differ").files[0];
+  assert.equal(file.path, "a b/path");
+  assert.equal(file.status, "binary");
+  assert.equal(file.oldPath, undefined);
+  const untrusted = 'diff --git "a/🍉 b/一\n@@ -999999999999999999999999 +0 @@\n-body\n';
+  assert.equal(parseUnifiedDiff(untrusted).files[0].hunks.length, 0);
+  assert.equal(parseUnifiedDiff(DIFF, { files: 1 }).files.length, 1);
+});

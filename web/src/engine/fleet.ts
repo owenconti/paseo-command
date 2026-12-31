@@ -12,10 +12,10 @@ const snapshotStates = Object.fromEntries(
 ) as Record<number, SnapshotState>;
 
 export function snapshotState(pending: boolean, replied: boolean, failed: boolean, working: boolean) {
-  return snapshotStates[agentState(pending, replied, failed, working)];
+  return snapshotStates[agentState({ pending, replied, failed, working })];
 }
 export function shownState(state: SnapshotState, stale: boolean, question: boolean, asking: boolean) {
-  return states[displayState(snapshotCodes[state], stale, question, asking)];
+  return states[displayState({ state: snapshotCodes[state], stale, question, asking })];
 }
 
 // Daemons reuse the same handful of status words across a large snapshot.

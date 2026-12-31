@@ -1,0 +1,61 @@
+namespace kiteford.runtime
+
+// Never turn a failed status request into permission to launch a daemon.
+// Only the private app home can be started. An existing daemon in the standard
+// home is reused. External CLI, home and endpoint overrides bypass this flow.
+@derive(std.Json, std.JsonSchema)
+pub struct Probe {
+    managed: bool
+    verifying: bool
+    state: str
+    listen: str
+    configured: str
+    stopped: bool
+    desktop: bool
+}
+
+priv fn loopback(address: str, allow_random: bool) -> bool {
+    let parts = address.split(":")
+    if parts.len() != 2 || (parts[0] != "127.0.0.1" && parts[0] != "localhost") { return false }
+    if parts[1].is_empty() || parts[1].len() > 5 { return false }
+    for c in parts[1].chars() { if c < '0' || c > '9' { return false } }
+    let port = std.num.parse_u64(parts[1]) ?? { return false }
+    port <= 65535 && (port != 0 || allow_random)
+}
+
+pub fn plan(p: Probe) -> str {
+    if p.state == "running" && loopback(p.listen, false) { return "connect" }
+    if p.verifying || p.desktop || !p.stopped || p.state != "stopped" || !p.listen.is_empty() {
+        return "unavailable"
+    }
+    if !p.managed { return "prepare" }
+    if loopback(p.configured, true) { "start" } else { "unavailable" }
+}
+
+@export("kf_runtime_plan")
+pub fn runtime_plan(input: [u8], mut output: [u8]) -> i32 {
+    let probe = kiteford.read<Probe>(input) ?? { return 0 }
+    kiteford.reply(plan(probe), mut output)
+}
+
+test "only a stopped private daemon can be launched, once per attempt" {
+    let p = Probe {
+        managed: false, verifying: false, state: "stopped", listen: "",
+        configured: "127.0.0.1:0", stopped: true, desktop: false
+    }
+    assert plan(p) == "prepare"
+    p.managed = true
+    assert plan(p) == "start"
+    p.configured = "0.0.0.0:6767"
+    assert plan(p) == "unavailable"
+    p.configured = "127.0.0.1:6767"
+    p.verifying = true
+    assert plan(p) == "unavailable"
+    p.state = "running"
+    p.listen = "127.0.0.1:50143"
+    assert plan(p) == "connect"
+    p.listen = "127.0.0.1:0"
+    assert plan(p) == "unavailable"
+    p.listen = "untrusted.example:6767"
+    assert plan(p) == "unavailable"
+}

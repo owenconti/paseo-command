@@ -1,6 +1,6 @@
 namespace kiteford.palette
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Entry {
     label: str
     terms: str
@@ -8,13 +8,14 @@ pub struct Entry {
     searchable: bool
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Search {
     entries: Vec<Entry>
     words: Vec<str>
     limit: u64
 }
 
+@derive(Copy)
 priv struct Hit { index: u64, score: u64 }
 
 // Tier widths leave one point for the current page, so a better textual

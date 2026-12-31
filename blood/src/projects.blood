@@ -1,22 +1,22 @@
 namespace kiteford.projects
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Checkout { host: str, cwd: str }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Project { host: str, id: str, path: str }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Agent { host: str, cwd: str, id: str, project: str }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Directory {
     workspaces: Vec<Checkout>
     projects: Vec<Project>
     agents: Vec<Agent>
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Extra {
     agent: u64
     project: u64
@@ -64,10 +64,10 @@ pub fn checkouts(input: [u8], mut output: [u8]) -> i32 {
     kiteford.reply(extras(data), mut output)
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Repository { key: str, repo: str }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Links {
     home: str
     projects: Vec<str>
@@ -75,7 +75,7 @@ pub struct Links {
     linked: Vec<str>
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Scope { automatic: Vec<str>, explicit: Vec<str> }
 
 // A bot follows the same remote across hosts. Explicit links are retained

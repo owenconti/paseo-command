@@ -2,7 +2,7 @@ namespace kiteford.commands
 
 // Cache invalidation happens only in the affected daemon's scope. A suffix
 // colon means a prefix (all history pages), never a glob over other hosts.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Change {
     action: str
     subject: str = ""
@@ -53,7 +53,7 @@ pub fn mutation(input: [u8], mut output: [u8]) -> i32 {
 
 // Stop and archive require a fresh agent snapshot. A read can never dismiss
 // a permission. These decisions precede all side effects in the SDK adapter.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Agent {
     action: str
     running: bool = false

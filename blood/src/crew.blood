@@ -3,7 +3,7 @@ namespace kiteford.crew
 // Workspaces and agents travel as independent streams. Project the entire
 // snapshot first, including empty checkouts. Filtering a child must not hide
 // an approval or change the recency shown for its parent.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Member {
     host: str
     workspace: str
@@ -12,17 +12,17 @@ pub struct Member {
     recent: i64
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Workspace { host: str, key: str }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Fleet {
     hosts: Vec<str>
     workspaces: Vec<Workspace>
     members: Vec<Member>
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Row {
     host: u64
     workspace: i64
@@ -31,7 +31,7 @@ pub struct Row {
     latest: i64 = -1
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Projection { rows: Vec<Row>, bots: Vec<u64> }
 
 priv fn include(mut row: Row, members: Vec<Member>, i: u64) {
@@ -75,7 +75,7 @@ pub fn crew(input: [u8], mut output: [u8]) -> i32 {
 
 // The host maps project names to collation ranks with the user's locale.
 // All IDs are opaque. They never figure into recency or status comparisons.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Item {
     project: str
     collation: u64
@@ -86,13 +86,13 @@ pub struct Item {
     order: u64
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct View { group: str, then: str, recent: bool, items: Vec<Item> }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Group { key: str, label: u64, priority: u64, items: Vec<u64> }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Section { group: Group, children: Vec<Group> }
 
 priv fn status(state: i32) -> (str, u64) {
@@ -173,10 +173,10 @@ pub fn group_view(input: [u8], mut output: [u8]) -> i32 {
 
 // The overview is a read-only inbox. Only selecting an entry acknowledges it.
 // Every actionable item stays reachable. Ordinary work follows by activity.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Task { state: i32, at: i64 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Overview {
     attention: Vec<u64> = []
     replies: Vec<u64> = []

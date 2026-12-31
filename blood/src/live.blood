@@ -2,10 +2,10 @@ namespace kiteford.live
 
 // Polls and pushes share the same revision clock for each (resource, host).
 // Never infer host removal from a list older than the current registry.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Revision { key: str, rev: i64 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Read {
     registry: i64
     current: Vec<Revision>
@@ -13,7 +13,7 @@ pub struct Read {
     present: Vec<str>
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Changes {
     replace: Vec<Revision> = []
     remove: Vec<str> = []
@@ -57,10 +57,10 @@ pub fn read_changes(input: [u8], mut output: [u8]) -> i32 {
     kiteford.reply(reconcile(request), mut output)
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Update { id: str, excluded: bool }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Patch {
     known: Vec<str>
     order: Vec<str>
@@ -69,7 +69,7 @@ pub struct Patch {
     explicit: bool
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Diff {
     order: Vec<str> = []
     remove: Vec<str> = []
@@ -126,7 +126,7 @@ pub fn backoff(failures: i32, base: f64, cap: f64) -> f64 {
     std.num.min(delay, cap)
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Health {
     registered: bool
     live: bool
@@ -152,7 +152,7 @@ pub fn host_health(input: [u8], mut output: [u8]) -> i32 {
     kiteford.reply(health(h), mut output)
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Snapshot {
     contact: bool
     live: bool
@@ -166,7 +166,7 @@ pub struct Snapshot {
     backing_off: bool
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct ReadPolicy { stale: bool, action: str }
 
 pub fn policy(s: Snapshot) -> ReadPolicy {

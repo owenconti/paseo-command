@@ -219,13 +219,13 @@ export function dispatchPlan(
     workspace: DispatchPlan["workspace"]; provider: string; model: string; error: string;
   }>({
     form: {
-      projectId: hasProject ? body.projectId : undefined,
+      projectId: typeof body.projectId === "string" ? body.projectId : undefined,
       workspaceId: hasWorkspace ? id(body.workspaceId) : undefined,
       branch: present(body.branch) ? ref(body.branch, "branch name") : undefined,
       base: present(body.base) ? ref(body.base, "base ref") : undefined,
       pr: pull,
       prHead: pull && present(body.prHead) ? ref(body.prHead, "branch name") : undefined,
-      provider: present(body.provider) ? body.provider : undefined,
+      provider: typeof body.provider === "string" ? body.provider : undefined,
       model: present(body.model) ? option(body.model, "model") : undefined,
     },
     projects: projects.map(p => ({ id: p.projectId, cwd: p.path })),

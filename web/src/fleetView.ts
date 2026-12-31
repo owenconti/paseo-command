@@ -87,12 +87,12 @@ export function unreadAgents(
 ) {
   const out = new Set<string>();
   for (const a of agents) {
-    if (engine.unread(
-      !!a.child, a.id === viewing, isArchived(a), isFailed(a.status), isWorking(a),
-      typeof a.unread === "boolean" ? Number(a.unread) : -1,
-      Object.hasOwn(cleared, a.id) && cleared[a.id] === (a.attentionTimestamp ?? null),
-      local.has(a.id),
-    )) out.add(a.id);
+    if (engine.unread({
+      child: !!a.child, viewing: a.id === viewing, archived: isArchived(a), failed: isFailed(a.status),
+      working: isWorking(a), daemon: typeof a.unread === "boolean" ? Number(a.unread) : -1,
+      cleared: Object.hasOwn(cleared, a.id) && cleared[a.id] === (a.attentionTimestamp ?? null),
+      local: local.has(a.id),
+    })) out.add(a.id);
   }
   return out;
 }
@@ -167,10 +167,10 @@ export function attentionRank(
   a: Agent,
   { permissionAgents, unread }: Pick<Context, "permissionAgents" | "unread">,
 ) {
-  return engine.attentionRank(
-    !!a.child, permissionAgents.has(a.id), unread.has(a.id),
-    isFailed(a.status), isWorking(a), isArchived(a),
-  );
+  return engine.attentionRank({
+    child: !!a.child, pending: permissionAgents.has(a.id), replied: unread.has(a.id),
+    failed: isFailed(a.status), working: isWorking(a), archived: isArchived(a),
+  });
 }
 
 const names = new Intl.Collator(undefined, {

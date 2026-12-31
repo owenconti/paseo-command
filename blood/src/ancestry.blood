@@ -3,7 +3,7 @@ namespace kiteford.ancestry
 // Resolve the daemon's parent links as a forest once per snapshot. Daemon
 // IDs are local to one host. The adapter has removed foreign parent links,
 // independent bot handoffs and background metadata helpers before this pass.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Entry {
     id: str
     parent: str = ""
@@ -13,7 +13,7 @@ pub struct Entry {
     created: i64 = 0
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Placement {
     listed: bool
     child: bool
@@ -22,7 +22,7 @@ pub struct Placement {
     owner: u64
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Forest {
     entries: Vec<Placement> = []
     roots: Vec<u64> = []

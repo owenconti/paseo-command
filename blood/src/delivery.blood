@@ -2,7 +2,7 @@ namespace kiteford.delivery
 
 // Queue storage, Web Locks and the SDK live in the host. The scheduling and
 // retry decisions here see no message text, attachments or credentials.
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Message {
     sending: bool = false
     local_flight: bool = false
@@ -14,7 +14,7 @@ pub struct Message {
     known: bool = true
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Pass {
     messages: Vec<Message>
     pending: bool
@@ -46,7 +46,7 @@ pub fn queue_next(input: [u8], mut output: [u8]) -> i32 {
     kiteford.reply(next(pass), mut output)
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Request {
     message: Message
     manual: bool
@@ -88,7 +88,7 @@ pub fn refused(status: i32) -> bool {
     }
 }
 
-@derive(std.Json)
+@derive(std.Json, std.JsonSchema)
 pub struct Receipt {
     outcome: str
     same_message: bool

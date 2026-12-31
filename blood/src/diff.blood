@@ -1,0 +1,254 @@
+namespace kiteford.diff
+
+// The host retains all source lines. A body line crosses the boundary only
+// as its leading marker. Keep full header candidates so a hunk can distinguish
+// a deletion that looks like "--- a/path" from a genuine file boundary.
+@derive(std.Json, std.JsonSchema)
+pub struct Patch {
+    lines: Vec<str>
+    fileLines: u64
+    totalLines: u64
+    files: u64
+}
+
+@derive(std.Json)
+pub struct Hunk {
+    oldStart: u64
+    oldCount: u64
+    newStart: u64
+    newCount: u64
+    lines: Vec<u64> = []
+}
+
+@derive(std.Json)
+pub struct File {
+    path: str = ""
+    @std.Json(omit_empty) oldPath: str = ""
+    isNew: bool = false
+    isDeleted: bool = false
+    additions: u64 = 0
+    deletions: u64 = 0
+    status: str = "ok"
+    hunks: Vec<Hunk> = []
+}
+
+@derive(std.Json)
+pub struct View { files: Vec<File> = [], tooLarge: bool = false }
+
+priv struct Parser {
+    view: View
+    file: File
+    active: bool = false
+    old: u64 = 0
+    new: u64 = 0
+    count: u64 = 0
+    total: u64 = 0
+}
+
+priv fn octal(c: u8) -> bool { '0' <= c && c <= '7' }
+
+priv fn unquote(value: str) -> str {
+    let bytes = std.bytes.Bytes.with_capacity(value.len())
+    let i = 0u64
+    while i < value.len() {
+        let c = value.byte(i)
+        i += 1
+        if c != 92 || i == value.len() { bytes.push_byte(c); continue }
+        let e = value.byte(i)
+        if i + 2 < value.len() && octal(e) && octal(value.byte(i + 1)) && octal(value.byte(i + 2)) {
+            let code = (e - 48).to_u64() * 64 + (value.byte(i + 1) - 48).to_u64() * 8 +
+                       (value.byte(i + 2) - 48).to_u64()
+            bytes.push_byte(code.to_u8())
+            i += 3
+        } else {
+            bytes.push_byte(match e {
+                'n' => 10
+                't' => 9
+                'r' => 13
+                'a' => 7
+                'b' => 8
+                'f' => 12
+                'v' => 11
+                _ => e
+            })
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn path(raw: str) -> str {
+    let name = if raw.len() >= 2 && raw.starts_with("\"") && raw.ends_with("\"") {
+        unquote(raw[1..raw.len() - 1])
+    } else { raw.clone() }
+    if name.starts_with("a/") || name.starts_with("b/") {
+        return name[2..name.len()].clone()
+    }
+    name
+}
+
+priv fn marker(line: str) -> Option<str> {
+    let end = line.find_from("\t", 4) ?? line.len()
+    let raw = line[4..end].clone()
+    if raw == "/dev/null" { .None } else { .Some(path(raw)) }
+}
+
+priv fn quoted_end(raw: str) -> u64 {
+    let i = 1u64
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b == 34 { return i + 1 }
+        i += if b == 92 { 2 } else { 1 }
+    }
+    raw.len()
+}
+
+priv fn begin(raw: str) -> File {
+    let cut = raw.len()
+    if raw.starts_with("\"") {
+        cut = quoted_end(raw)
+    } else if raw.starts_with("a/") {
+        // A path may itself contain " b/". Prefer a split yielding equal names.
+        let half = raw.len() / 2
+        if raw.len() % 2 == 1 && half >= 2 && half + 3 <= raw.len() &&
+           raw.byte(half) == 32 && raw[half..raw.len()].starts_with(" b/") &&
+           raw[2..half] == raw[half + 3..raw.len()] {
+            cut = half
+        } else {
+            cut = raw.find(" b/") ?? (raw.find(" \"b/") ?? raw.len())
+        }
+    }
+    if cut >= raw.len() || raw.byte(cut) != 32 { return File {} }
+    let a = path(raw[0..cut].clone())
+    let b = path(raw[cut + 1..raw.len()].clone())
+    if a == b { File { path: b } } else { File { oldPath: a, path: b } }
+}
+
+priv fn number(s: str) -> Option<u64> {
+    if s.is_empty() { return .None }
+    for i in 0..s.len() { if !std.text.is_ascii_digit(s.byte(i)) { return .None } }
+    let v = std.num.parse_u64(s) ?? { return .None }
+    if v > 9007199254740991 { .None } else { .Some(v) }
+}
+
+priv fn interval(value: str) -> Option<(u64, u64)> {
+    let comma = value.find(",") ?? value.len()
+    let .Some(start) = number(value[0..comma]) else { return .None }
+    if comma == value.len() { return .Some((start, 1)) }
+    let .Some(count) = number(value[comma + 1..value.len()]) else { return .None }
+    .Some((start, count))
+}
+
+priv fn header(line: str, index: u64) -> Option<Hunk> {
+    if !line.starts_with("@@ -") { return .None }
+    let split = line.find_from(" +", 4) ?? { return .None }
+    let end = line.find_from(" @@", split + 2) ?? { return .None }
+    let .Some((a, b)) = interval(line[4..split]) else { return .None }
+    let .Some((c, d)) = interval(line[split + 2..end]) else { return .None }
+    .Some(Hunk { oldStart: a, oldCount: b, newStart: c, newCount: d, lines: [index] })
+}
+
+priv fn finish(mut parser: Parser, patch: Patch) {
+    if !parser.active { return }
+    let file = std.mem.replace(mut parser.file, File {})
+    if file.status == "binary" {
+        file.hunks.clear()
+    } else if parser.count > patch.fileLines {
+        file.status = "too_large"
+        file.hunks.clear()
+    } else {
+        parser.total += parser.count
+    }
+    if parser.total > patch.totalLines || parser.view.files.len() >= patch.files {
+        parser.view.tooLarge = true
+    } else {
+        if file.oldPath == file.path { file.oldPath = "" }
+        if file.path.is_empty() { file.path = file.oldPath.clone() }
+        parser.view.files.push(move file)
+    }
+    parser.count = 0
+    parser.active = false
+    parser.old = 0
+    parser.new = 0
+}
+
+priv fn consume(mut p: Parser, patch: Patch, i: u64) {
+    let line = patch.lines[i]
+    if line.starts_with("\\") { return }
+    if p.old > 0 || p.new > 0 {
+        let add = line.starts_with("+")
+        let remove = line.starts_with("-")
+        if add || remove || line.starts_with(" ") || line.is_empty() {
+            if !add && p.old > 0 { p.old -= 1 }
+            if !remove && p.new > 0 { p.new -= 1 }
+            if add { p.file.additions += 1 }
+            if remove { p.file.deletions += 1 }
+            p.count += 1
+            let n = p.file.hunks.len()
+            if p.count <= patch.fileLines && n > 0 { p.file.hunks[n - 1].lines.push(i) }
+            return
+        }
+        p.old = 0
+        p.new = 0
+    }
+    if line.starts_with("diff --git ") {
+        finish(mut p, patch)
+        if p.view.tooLarge { return }
+        p.file = begin(line[11..line.len()])
+        p.active = true
+        return
+    }
+    if line.starts_with("--- ") {
+        if !p.file.hunks.is_empty() && i + 1 < patch.lines.len() && patch.lines[i + 1].starts_with("+++ ") {
+            finish(mut p, patch)
+        }
+        p.active = true
+    }
+    if !p.active { return }
+    if header(line, i) is .Some(hunk) {
+        p.old = hunk.oldCount
+        p.new = hunk.newCount
+        if p.count <= patch.fileLines { p.file.hunks.push(move hunk) }
+    } else if line.starts_with("new file mode") { p.file.isNew = true }
+    else if line.starts_with("deleted file mode") { p.file.isDeleted = true }
+    else if line.starts_with("rename from ") { p.file.oldPath = line[12..line.len()].clone() }
+    else if line.starts_with("rename to ") { p.file.path = line[10..line.len()].clone() }
+    else if line.starts_with("Binary files ") || line == "GIT binary patch" { p.file.status = "binary" }
+    else if line.starts_with("--- ") {
+        if marker(line) is .Some(name) {
+            if p.file.path.is_empty() { p.file.path = name }
+            else if p.file.path != name && p.file.oldPath.is_empty() { p.file.oldPath = name }
+        } else { p.file.isNew = true }
+    } else if line.starts_with("+++ ") {
+        if marker(line) is .Some(name) { p.file.path = name }
+        else { p.file.isDeleted = true }
+    }
+}
+
+pub fn parse(patch: Patch) -> View {
+    let p = Parser { view: View {}, file: File {} }
+    for i in 0..patch.lines.len() {
+        consume(mut p, patch, i)
+        if p.view.tooLarge { break }
+    }
+    if !p.view.tooLarge { finish(mut p, patch) }
+    p.view
+}
+
+@export("kf_diff")
+pub fn diff(input: [u8], mut output: [u8]) -> i32 {
+    let patch = kiteford.read<Patch>(input) ?? { return 0 }
+    kiteford.reply(parse(patch), mut output)
+}
+
+test "git octal path bytes, Unicode and header lookalikes stay intact" {
+    assert unquote("caf\\303\\251.txt") == "café.txt"
+    assert begin("a/test b/data b/test b/data").path == "test b/data"
+    let result = parse(Patch {
+        lines: ["diff --git a/x b/x", "--- a/x", "+++ b/x", "@@ -1 +1 @@", "--- old", "+++ new"],
+        fileLines: 20, totalLines: 30, files: 2,
+    })
+    assert result.files[0].hunks[0].lines.len() == 3
+    assert result.files[0].deletions == 1 && result.files[0].additions == 1
+    assert result.files[0].path == "x"
+}

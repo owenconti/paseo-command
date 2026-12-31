@@ -3,7 +3,7 @@ namespace kiteford
 // Daemon truth always takes priority over a local read receipt. A completion
 // remains acknowledged only while the daemon reports that exact turn.
 @export("kf_unread")
-pub fn unread(child: bool, viewing: bool, archived: bool, failed: bool, working: bool,
+priv fn unread(child: bool, viewing: bool, archived: bool, failed: bool, working: bool,
               daemon: i32, cleared: bool, local: bool) -> bool {
     if child || viewing || archived || failed || working { return false }
     if daemon < 0 { local } else { daemon == 1 && !cleared }
@@ -42,7 +42,7 @@ pub const IDLE: i32 = 6
 pub const OFFLINE: i32 = 7
 
 @export("kf_agent_state")
-pub fn agent_state(pending: bool, replied: bool, failed: bool, working: bool) -> i32 {
+priv fn agent_state(pending: bool, replied: bool, failed: bool, working: bool) -> i32 {
     if pending { APPROVAL }
     else if replied { DONE }
     else if failed { FAILED }
@@ -51,7 +51,7 @@ pub fn agent_state(pending: bool, replied: bool, failed: bool, working: bool) ->
 }
 
 @export("kf_display_state")
-pub fn display_state(state: i32, stale: bool, question: bool, asking: bool) -> i32 {
+priv fn display_state(state: i32, stale: bool, question: bool, asking: bool) -> i32 {
     if stale { return OFFLINE }
     if state == APPROVAL && question { return QUESTION }
     if asking && (state == DONE || state == IDLE) { return ASKING }
@@ -59,7 +59,7 @@ pub fn display_state(state: i32, stale: bool, question: bool, asking: bool) -> i
 }
 
 @export("kf_attention_rank")
-pub fn attention_rank(child: bool, pending: bool, replied: bool, failed: bool, working: bool, archived: bool) -> i32 {
+priv fn attention_rank(child: bool, pending: bool, replied: bool, failed: bool, working: bool, archived: bool) -> i32 {
     if pending && !child { return 0 }
     if replied && !child && !working { return 1 }
     if failed { return 2 }
@@ -69,7 +69,7 @@ pub fn attention_rank(child: bool, pending: bool, replied: bool, failed: bool, w
 
 // 0 normal, 1 hidden, 2 dimmed search result, 3 dimmed and counted as tucked.
 @export("kf_bot_visibility")
-pub fn bot_visibility(state: i32, hidden: bool, selected: bool, searching: bool, reveal: bool) -> i32 {
+priv fn bot_visibility(state: i32, hidden: bool, selected: bool, searching: bool, reveal: bool) -> i32 {
     if !hidden || selected || (state >= FAILED && state <= RUNNING) { return 0 }
     if searching { return 2 }
     if reveal { 3 } else { 1 }
